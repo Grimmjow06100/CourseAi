@@ -25,7 +25,9 @@ type CourseResponse struct {
 	FinalProjectDescription *string          `json:"finalProjectDescription"`
 	FinalProjectConstraints []string         `json:"finalProjectConstraints"`
 	TotalDurationMinutes    int              `json:"totalDurationMinutes"`
+	ProgressPercent         int              `json:"progressPercent"`
 	Modules                 []ModuleResponse `json:"modules"`
+	Completed               bool             `json:"completed"`
 	CreatedAt               time.Time        `json:"createdAt"`
 	UpdatedAt               time.Time        `json:"updatedAt"`
 }
@@ -52,6 +54,7 @@ type ModuleResponse struct {
 	KeyLearningPoints    []string         `json:"keyLearningPoints"`
 	TotalDurationMinutes int              `json:"totalDurationMinutes"`
 	Lessons              []LessonResponse `json:"lessons"`
+	Completed            bool             `json:"completed"`
 	CreatedAt            time.Time        `json:"createdAt"`
 	UpdatedAt            time.Time        `json:"updatedAt"`
 }
@@ -71,6 +74,8 @@ type LessonResponse struct {
 	Quizzes                  []QuizResponse     `json:"quizzes"`
 	HasContent               bool               `json:"hasContent"`
 	HasStructuredActivities  bool               `json:"hasStructuredActivities"`
+	Completed                bool               `json:"completed"`
+	CompletedAt              *time.Time         `json:"completedAt"`
 	CreatedAt                time.Time          `json:"createdAt"`
 	UpdatedAt                time.Time          `json:"updatedAt"`
 }
@@ -172,7 +177,9 @@ func CourseFromDomain(course domain.Course) CourseResponse {
 		FinalProjectDescription: course.FinalProjectDescription,
 		FinalProjectConstraints: course.FinalProjectConstraints,
 		TotalDurationMinutes:    course.TotalDurationMinutes(),
+		ProgressPercent:         course.ProgressPercent(),
 		Modules:                 modules,
+		Completed:               course.IsCompleted(),
 		CreatedAt:               course.CreatedAt,
 		UpdatedAt:               course.UpdatedAt,
 	}
@@ -193,6 +200,7 @@ func ModuleFromDomain(module domain.Module) ModuleResponse {
 		KeyLearningPoints:    module.KeyLearningPoints,
 		TotalDurationMinutes: module.TotalDurationMinutes(),
 		Lessons:              lessons,
+		Completed:            module.IsCompleted(),
 		CreatedAt:            module.CreatedAt,
 		UpdatedAt:            module.UpdatedAt,
 	}
@@ -224,6 +232,8 @@ func LessonFromDomain(lesson domain.Lesson) LessonResponse {
 		Quizzes:                  quizzes,
 		HasContent:               lesson.HasContent(),
 		HasStructuredActivities:  lesson.HasStructuredActivities(),
+		Completed:                lesson.IsCompleted(),
+		CompletedAt:              lesson.CompletedAt,
 		CreatedAt:                lesson.CreatedAt,
 		UpdatedAt:                lesson.UpdatedAt,
 	}

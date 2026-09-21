@@ -3,10 +3,12 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	dbsqlc "github.com/Grimmjow06100/course-ai/backend-go/internal/db/sqlc"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 type LessonRepository struct {
@@ -29,12 +31,15 @@ func (r *LessonRepository) SaveLesson(ctx context.Context, lesson domain.Lesson)
 	if err != nil {
 		return domain.Lesson{}, err
 	}
-	savedLesson, err := lessonFromSQLC(row)
+	savedLesson, err := lessonFromCreateRow(row)
 	if err != nil {
 		return domain.Lesson{}, err
 	}
 	savedLesson.Exercises = lesson.Exercises
 	savedLesson.Quizzes = lesson.Quizzes
+	if err := savedLesson.Validate(); err != nil {
+		return domain.Lesson{}, err
+	}
 	return savedLesson, nil
 }
 
@@ -77,12 +82,15 @@ func (r *LessonRepository) UpdateLesson(ctx context.Context, lesson domain.Lesso
 	if err != nil {
 		return domain.Lesson{}, mapNoRows(err, ErrLessonNotFound)
 	}
-	updatedLesson, err := lessonFromSQLC(row)
+	updatedLesson, err := lessonFromUpdateRow(row)
 	if err != nil {
 		return domain.Lesson{}, err
 	}
 	updatedLesson.Exercises = lesson.Exercises
 	updatedLesson.Quizzes = lesson.Quizzes
+	if err := updatedLesson.Validate(); err != nil {
+		return domain.Lesson{}, err
+	}
 	return updatedLesson, nil
 }
 
@@ -99,12 +107,15 @@ func (r *LessonRepository) ReplaceLessonContent(ctx context.Context, lesson doma
 	if err != nil {
 		return domain.Lesson{}, mapNoRows(err, ErrLessonNotFound)
 	}
-	updatedLesson, err := lessonFromSQLC(row)
+	updatedLesson, err := lessonFromReplaceContentRow(row)
 	if err != nil {
 		return domain.Lesson{}, err
 	}
 	updatedLesson.Exercises = lesson.Exercises
 	updatedLesson.Quizzes = lesson.Quizzes
+	if err := updatedLesson.Validate(); err != nil {
+		return domain.Lesson{}, err
+	}
 	return updatedLesson, nil
 }
 
@@ -113,7 +124,7 @@ func (r *LessonRepository) FindLessonByID(ctx context.Context, id uuid.UUID) (do
 	if err != nil {
 		return domain.Lesson{}, mapNoRows(err, ErrLessonNotFound)
 	}
-	lesson, err := lessonFromSQLC(row)
+	lesson, err := lessonFromGetRow(row)
 	if err != nil {
 		return domain.Lesson{}, err
 	}
@@ -125,7 +136,7 @@ func (r *LessonRepository) ListLessonsByModuleID(ctx context.Context, moduleID u
 	if err != nil {
 		return nil, err
 	}
-	lessons, err := lessonsFromSQLC(rows)
+	lessons, err := lessonsFromListByModuleIDRows(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +200,34 @@ func updateLessonParams(lesson domain.Lesson) (dbsqlc.UpdateLessonParams, error)
 		TechnicalKeywords:        json.RawMessage(keywords),
 		ContentMarkdown:          lesson.ContentMarkdown,
 		RawContentOutput:         rawJSONFromBytes(lesson.RawContentOutput),
+		CompletedAt:              lesson.CompletedAt,
 		UpdatedAt:                lesson.UpdatedAt,
 		ID:                       lesson.ID,
 	}, nil
+}
+
+func (r *LessonRepository) CompleteLesson(ctx context.Context, lesson domain.Lesson) (domain.Lesson, error) {
+	if err := lesson.Validate(); err != nil {
+		return domain.Lesson{}, err
+	}
+	row, err := r.queries.CompleteLesson(ctx, lesson.ID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			if !lesson.HasGeneratedContent() {
+				return domain.Lesson{}, domain.ErrLessonContentRequired
+			}
+			return domain.Lesson{}, ErrLessonNotFound
+		}
+		return domain.Lesson{}, err
+	}
+	completedLesson, err := lessonFromCompleteRow(row)
+	if err != nil {
+		return domain.Lesson{}, err
+	}
+	completedLesson.Exercises = lesson.Exercises
+	completedLesson.Quizzes = lesson.Quizzes
+	if err := completedLesson.Validate(); err != nil {
+		return domain.Lesson{}, err
+	}
+	return completedLesson, nil
 }

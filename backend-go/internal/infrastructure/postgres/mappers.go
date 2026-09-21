@@ -231,10 +231,154 @@ func lessonFromSQLC(row dbsqlc.Lesson) (domain.Lesson, error) {
 		TechnicalKeywords:        keywords,
 		ContentMarkdown:          row.ContentMarkdown,
 		RawContentOutput:         rawJSONFromBytes(row.RawContentOutput),
+		CompletedAt:              row.CompletedAt,
 		CreatedAt:                row.CreatedAt,
 		UpdatedAt:                row.UpdatedAt,
 	}
-	return lesson, lesson.Validate()
+	return lesson, validatePersistedLessonBase(lesson)
+}
+
+// A lesson row does not include its exercises and quizzes. Defer the
+// completion invariant until relation_loader has hydrated those activities.
+func validatePersistedLessonBase(lesson domain.Lesson) error {
+	if lesson.CompletedAt == nil {
+		return lesson.Validate()
+	}
+	lesson.CompletedAt = nil
+	return lesson.Validate()
+}
+
+func lessonFromCreateRow(row dbsqlc.CreateLessonRow) (domain.Lesson, error) {
+	return lessonFromSQLC(dbsqlc.Lesson{
+		ID:                       row.ID,
+		ModuleID:                 row.ModuleID,
+		LessonOrder:              row.LessonOrder,
+		Title:                    row.Title,
+		Type:                     row.Type,
+		EstimatedDurationMinutes: row.EstimatedDurationMinutes,
+		LearningGoal:             row.LearningGoal,
+		RequiresDiagram:          row.RequiresDiagram,
+		TechnicalKeywords:        row.TechnicalKeywords,
+		ContentMarkdown:          row.ContentMarkdown,
+		RawContentOutput:         row.RawContentOutput,
+		CompletedAt:              row.CompletedAt,
+		CreatedAt:                row.CreatedAt,
+		UpdatedAt:                row.UpdatedAt,
+	})
+}
+
+func lessonFromUpdateRow(row dbsqlc.UpdateLessonRow) (domain.Lesson, error) {
+	return lessonFromSQLC(dbsqlc.Lesson{
+		ID:                       row.ID,
+		ModuleID:                 row.ModuleID,
+		LessonOrder:              row.LessonOrder,
+		Title:                    row.Title,
+		Type:                     row.Type,
+		EstimatedDurationMinutes: row.EstimatedDurationMinutes,
+		LearningGoal:             row.LearningGoal,
+		RequiresDiagram:          row.RequiresDiagram,
+		TechnicalKeywords:        row.TechnicalKeywords,
+		ContentMarkdown:          row.ContentMarkdown,
+		RawContentOutput:         row.RawContentOutput,
+		CompletedAt:              row.CompletedAt,
+		CreatedAt:                row.CreatedAt,
+		UpdatedAt:                row.UpdatedAt,
+	})
+}
+
+func lessonFromReplaceContentRow(row dbsqlc.ReplaceLessonContentRow) (domain.Lesson, error) {
+	return lessonFromSQLC(dbsqlc.Lesson{
+		ID:                       row.ID,
+		ModuleID:                 row.ModuleID,
+		LessonOrder:              row.LessonOrder,
+		Title:                    row.Title,
+		Type:                     row.Type,
+		EstimatedDurationMinutes: row.EstimatedDurationMinutes,
+		LearningGoal:             row.LearningGoal,
+		RequiresDiagram:          row.RequiresDiagram,
+		TechnicalKeywords:        row.TechnicalKeywords,
+		ContentMarkdown:          row.ContentMarkdown,
+		RawContentOutput:         row.RawContentOutput,
+		CompletedAt:              row.CompletedAt,
+		CreatedAt:                row.CreatedAt,
+		UpdatedAt:                row.UpdatedAt,
+	})
+}
+
+func lessonFromGetRow(row dbsqlc.GetLessonByIDRow) (domain.Lesson, error) {
+	return lessonFromSQLC(dbsqlc.Lesson{
+		ID:                       row.ID,
+		ModuleID:                 row.ModuleID,
+		LessonOrder:              row.LessonOrder,
+		Title:                    row.Title,
+		Type:                     row.Type,
+		EstimatedDurationMinutes: row.EstimatedDurationMinutes,
+		LearningGoal:             row.LearningGoal,
+		RequiresDiagram:          row.RequiresDiagram,
+		TechnicalKeywords:        row.TechnicalKeywords,
+		ContentMarkdown:          row.ContentMarkdown,
+		RawContentOutput:         row.RawContentOutput,
+		CompletedAt:              row.CompletedAt,
+		CreatedAt:                row.CreatedAt,
+		UpdatedAt:                row.UpdatedAt,
+	})
+}
+
+func lessonFromListRow(row dbsqlc.ListLessonsByModuleIDRow) (domain.Lesson, error) {
+	return lessonFromSQLC(dbsqlc.Lesson{
+		ID:                       row.ID,
+		ModuleID:                 row.ModuleID,
+		LessonOrder:              row.LessonOrder,
+		Title:                    row.Title,
+		Type:                     row.Type,
+		EstimatedDurationMinutes: row.EstimatedDurationMinutes,
+		LearningGoal:             row.LearningGoal,
+		RequiresDiagram:          row.RequiresDiagram,
+		TechnicalKeywords:        row.TechnicalKeywords,
+		ContentMarkdown:          row.ContentMarkdown,
+		RawContentOutput:         row.RawContentOutput,
+		CompletedAt:              row.CompletedAt,
+		CreatedAt:                row.CreatedAt,
+		UpdatedAt:                row.UpdatedAt,
+	})
+}
+
+func lessonFromListByModuleIDsRow(row dbsqlc.ListLessonsByModuleIDsRow) (domain.Lesson, error) {
+	return lessonFromSQLC(dbsqlc.Lesson{
+		ID:                       row.ID,
+		ModuleID:                 row.ModuleID,
+		LessonOrder:              row.LessonOrder,
+		Title:                    row.Title,
+		Type:                     row.Type,
+		EstimatedDurationMinutes: row.EstimatedDurationMinutes,
+		LearningGoal:             row.LearningGoal,
+		RequiresDiagram:          row.RequiresDiagram,
+		TechnicalKeywords:        row.TechnicalKeywords,
+		ContentMarkdown:          row.ContentMarkdown,
+		RawContentOutput:         row.RawContentOutput,
+		CompletedAt:              row.CompletedAt,
+		CreatedAt:                row.CreatedAt,
+		UpdatedAt:                row.UpdatedAt,
+	})
+}
+
+func lessonFromCompleteRow(row dbsqlc.CompleteLessonRow) (domain.Lesson, error) {
+	return lessonFromSQLC(dbsqlc.Lesson{
+		ID:                       row.ID,
+		ModuleID:                 row.ModuleID,
+		LessonOrder:              row.LessonOrder,
+		Title:                    row.Title,
+		Type:                     row.Type,
+		EstimatedDurationMinutes: row.EstimatedDurationMinutes,
+		LearningGoal:             row.LearningGoal,
+		RequiresDiagram:          row.RequiresDiagram,
+		TechnicalKeywords:        row.TechnicalKeywords,
+		ContentMarkdown:          row.ContentMarkdown,
+		RawContentOutput:         row.RawContentOutput,
+		CompletedAt:              row.CompletedAt,
+		CreatedAt:                row.CreatedAt,
+		UpdatedAt:                row.UpdatedAt,
+	})
 }
 
 func exerciseFromSQLC(row dbsqlc.LessonExercise) (domain.Exercise, error) {
@@ -332,10 +476,22 @@ func modulesFromSQLC(rows []dbsqlc.Module) ([]domain.Module, error) {
 	return modules, nil
 }
 
-func lessonsFromSQLC(rows []dbsqlc.Lesson) ([]domain.Lesson, error) {
+func lessonsFromListByModuleIDRows(rows []dbsqlc.ListLessonsByModuleIDRow) ([]domain.Lesson, error) {
 	lessons := make([]domain.Lesson, 0, len(rows))
 	for _, row := range rows {
-		lesson, err := lessonFromSQLC(row)
+		lesson, err := lessonFromListRow(row)
+		if err != nil {
+			return nil, err
+		}
+		lessons = append(lessons, lesson)
+	}
+	return lessons, nil
+}
+
+func lessonsFromListByModuleIDsRows(rows []dbsqlc.ListLessonsByModuleIDsRow) ([]domain.Lesson, error) {
+	lessons := make([]domain.Lesson, 0, len(rows))
+	for _, row := range rows {
+		lesson, err := lessonFromListByModuleIDsRow(row)
 		if err != nil {
 			return nil, err
 		}

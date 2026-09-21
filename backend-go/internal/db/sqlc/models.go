@@ -600,6 +600,7 @@ type Lesson struct {
 	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
 	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
 	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
 }
 
 type LessonExercise struct {

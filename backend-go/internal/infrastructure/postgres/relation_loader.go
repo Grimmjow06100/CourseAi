@@ -51,7 +51,7 @@ func (l relationLoader) hydrateModules(ctx context.Context, modules []domain.Mod
 	if err != nil {
 		return nil, err
 	}
-	lessons, err := lessonsFromSQLC(rows)
+	lessons, err := lessonsFromListByModuleIDsRows(rows)
 	if err != nil {
 		return nil, err
 	}

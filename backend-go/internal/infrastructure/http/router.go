@@ -111,5 +111,6 @@ func registerCourseRoutes(router gin.IRouter, handler *handlers.CourseHandler) {
 
 	lessons := router.Group("/lessons")
 	lessons.GET("/:lessonID", handler.GetLesson)
+	lessons.POST("/:lessonID/complete", handler.CompleteLesson)
 	lessons.GET("/:lessonID/solutions", handler.GetLessonSolutions)
 }

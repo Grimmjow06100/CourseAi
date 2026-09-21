@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/contract"
@@ -99,6 +100,27 @@ func (s *CourseCatalogService) ListLessonsByModuleID(ctx context.Context, module
 	}
 	return queryOwnedResource(ctx, s.uow, owner, ownedModule, moduleID, func(ctx context.Context, repositories contract.TransactionalRepositories) ([]domain.Lesson, error) {
 		return repositories.Lessons().ListLessonsByModuleID(ctx, moduleID)
+	})
+}
+
+func (s *CourseCatalogService) CompleteLesson(ctx context.Context, id uuid.UUID) (domain.Lesson, error) {
+	owner, err := s.requestOwner(ctx)
+	if err != nil {
+		return domain.Lesson{}, err
+	}
+	return queryOwnedResource(ctx, s.uow, owner, ownedLesson, id, func(ctx context.Context, repositories contract.TransactionalRepositories) (domain.Lesson, error) {
+		lesson, err := repositories.Lessons().FindLessonByID(ctx, id)
+		if err != nil {
+			return domain.Lesson{}, err
+		}
+		if err := lesson.MarkCompleted(); err != nil {
+			return domain.Lesson{}, contract.ErrLessonCompletionNotReady
+		}
+		completed, err := repositories.Lessons().CompleteLesson(ctx, lesson)
+		if errors.Is(err, domain.ErrLessonContentRequired) {
+			return domain.Lesson{}, contract.ErrLessonCompletionNotReady
+		}
+		return completed, err
 	})
 }
 

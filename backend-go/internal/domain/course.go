@@ -253,6 +253,40 @@ func (c Course) HasCompleteContent() bool {
 	return true
 }
 
+// IsCompleted reports whether every module and lesson in the course is completed.
+// A course without modules is never completed.
+func (c Course) IsCompleted() bool {
+	if len(c.Modules) == 0 {
+		return false
+	}
+	for _, module := range c.Modules {
+		if !module.IsCompleted() {
+			return false
+		}
+	}
+	return true
+}
+
+// ProgressPercent returns the learner progress across every lesson in the
+// hydrated course. Lessons without generated content remain in the total and
+// cannot be counted as completed.
+func (c Course) ProgressPercent() int {
+	totalLessons := 0
+	completedLessons := 0
+	for _, module := range c.Modules {
+		for _, lesson := range module.Lessons {
+			totalLessons++
+			if lesson.IsCompleted() {
+				completedLessons++
+			}
+		}
+	}
+	if totalLessons == 0 {
+		return 0
+	}
+	return completedLessons * 100 / totalLessons
+}
+
 func validateUniqueModuleOrders(modules []Module) error {
 	seen := make(map[int]struct{}, len(modules))
 	for _, module := range modules {

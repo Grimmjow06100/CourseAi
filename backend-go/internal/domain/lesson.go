@@ -32,6 +32,7 @@ type Lesson struct {
 	TechnicalKeywords        []string
 	ContentMarkdown          *string
 	RawContentOutput         json.RawMessage
+	CompletedAt              *time.Time
 	Exercises                []Exercise
 	Quizzes                  []Quiz
 	CreatedAt                time.Time
@@ -93,6 +94,9 @@ func (l Lesson) Validate() error {
 	if l.ContentMarkdown != nil && strings.TrimSpace(*l.ContentMarkdown) == "" {
 		return fmt.Errorf("%w: content markdown", ErrBlankField)
 	}
+	if l.CompletedAt != nil && !l.HasGeneratedContent() {
+		return ErrLessonContentRequired
+	}
 	for _, exercise := range l.Exercises {
 		if exercise.LessonID != l.ID {
 			return fmt.Errorf("%w: exercise lesson id does not match lesson id", ErrInvalidCollection)
@@ -118,14 +122,50 @@ func (l *Lesson) AttachContent(markdown string) error {
 		return fmt.Errorf("%w: content markdown", ErrBlankField)
 	}
 	l.ContentMarkdown = &markdown
+	l.CompletedAt = nil
 	l.UpdatedAt = time.Now()
 	return nil
 }
 
 func (l Lesson) HasContent() bool {
+	return l.HasGeneratedContent()
+}
+
+// HasGeneratedContent reports whether the lesson has Markdown or at least one
+// structured activity that can be presented to the learner.
+func (l Lesson) HasGeneratedContent() bool {
 	return (l.ContentMarkdown != nil && strings.TrimSpace(*l.ContentMarkdown) != "") ||
 		len(l.Exercises) > 0 ||
 		len(l.Quizzes) > 0
+}
+
+// IsCompleted reports whether the learner completed a lesson with generated content.
+func (l Lesson) IsCompleted() bool {
+	return l.CompletedAt != nil && l.HasGeneratedContent()
+}
+
+// MarkCompleted marks a generated lesson as completed by the learner.
+func (l *Lesson) MarkCompleted() error {
+	return l.MarkCompletedAt(time.Now())
+}
+
+// MarkCompletedAt marks a generated lesson as completed at a deterministic time.
+func (l *Lesson) MarkCompletedAt(now time.Time) error {
+	if !l.HasGeneratedContent() {
+		return ErrLessonContentRequired
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	l.CompletedAt = &now
+	l.UpdatedAt = now
+	return nil
+}
+
+// MarkIncomplete clears learner completion when lesson content changes.
+func (l *Lesson) MarkIncomplete() {
+	l.CompletedAt = nil
+	l.UpdatedAt = time.Now()
 }
 
 func (l Lesson) HasStructuredActivities() bool {
@@ -151,6 +191,7 @@ func (l *Lesson) AddExercise(exercise Exercise) error {
 		return err
 	}
 	l.Exercises = append(l.Exercises, exercise)
+	l.CompletedAt = nil
 	l.UpdatedAt = time.Now()
 	return nil
 }
@@ -166,6 +207,7 @@ func (l *Lesson) AddQuiz(quiz Quiz) error {
 		return err
 	}
 	l.Quizzes = append(l.Quizzes, quiz)
+	l.CompletedAt = nil
 	l.UpdatedAt = time.Now()
 	return nil
 }

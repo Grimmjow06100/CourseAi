@@ -24,6 +24,7 @@ var (
 	ErrDuplicateQuestionOrder       = errors.New("duplicate question order")
 	ErrDuplicateOptionOrder         = errors.New("duplicate option order")
 	ErrMissingCourseContent         = errors.New("course has missing generated content")
+	ErrLessonContentRequired        = errors.New("lesson content must be generated before completion")
 	ErrNewUUIDCreation              = errors.New("une erreur est survenue dans la creation de l'UUID")
 	ErrInvalidClarification         = errors.New("invalid clarification question")
 	ErrInvalidClarificationAnswer   = errors.New("invalid clarification answer")

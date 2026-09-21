@@ -13,6 +13,81 @@ import (
 	"github.com/google/uuid"
 )
 
+const completeLesson = `-- name: CompleteLesson :one
+UPDATE lessons AS l
+SET
+  completed_at = COALESCE(l.completed_at, CURRENT_TIMESTAMP),
+  updated_at = CURRENT_TIMESTAMP
+WHERE l.id = $1
+  AND (
+    btrim(COALESCE(l.content_markdown, '')) <> ''
+    OR EXISTS (
+      SELECT 1
+      FROM lesson_exercises e
+      WHERE e.lesson_id = l.id
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM lesson_quizzes q
+      WHERE q.lesson_id = l.id
+    )
+  )
+RETURNING
+  l.id,
+  l.module_id,
+  l.lesson_order,
+  l.title,
+  l.type,
+  l.estimated_duration_minutes,
+  l.learning_goal,
+  l.requires_diagram,
+  l.technical_keywords,
+  l.content_markdown,
+  l.raw_content_output,
+  l.completed_at,
+  l.created_at,
+  l.updated_at
+`
+
+type CompleteLessonRow struct {
+	ID                       uuid.UUID       `db:"id" json:"id"`
+	ModuleID                 uuid.UUID       `db:"module_id" json:"module_id"`
+	LessonOrder              int32           `db:"lesson_order" json:"lesson_order"`
+	Title                    string          `db:"title" json:"title"`
+	Type                     LessonType      `db:"type" json:"type"`
+	EstimatedDurationMinutes int32           `db:"estimated_duration_minutes" json:"estimated_duration_minutes"`
+	LearningGoal             string          `db:"learning_goal" json:"learning_goal"`
+	RequiresDiagram          bool            `db:"requires_diagram" json:"requires_diagram"`
+	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
+	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
+	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
+	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) CompleteLesson(ctx context.Context, id uuid.UUID) (CompleteLessonRow, error) {
+	row := q.db.QueryRow(ctx, completeLesson, id)
+	var i CompleteLessonRow
+	err := row.Scan(
+		&i.ID,
+		&i.ModuleID,
+		&i.LessonOrder,
+		&i.Title,
+		&i.Type,
+		&i.EstimatedDurationMinutes,
+		&i.LearningGoal,
+		&i.RequiresDiagram,
+		&i.TechnicalKeywords,
+		&i.ContentMarkdown,
+		&i.RawContentOutput,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createLesson = `-- name: CreateLesson :one
 INSERT INTO lessons (
   id,
@@ -26,6 +101,7 @@ INSERT INTO lessons (
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 )
@@ -41,6 +117,7 @@ VALUES (
   $9::jsonb,
   $10,
   $11::jsonb,
+  NULL,
   $12,
   $13
 )
@@ -56,6 +133,7 @@ RETURNING
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 `
@@ -76,7 +154,24 @@ type CreateLessonParams struct {
 	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
 }
 
-func (q *Queries) CreateLesson(ctx context.Context, arg CreateLessonParams) (Lesson, error) {
+type CreateLessonRow struct {
+	ID                       uuid.UUID       `db:"id" json:"id"`
+	ModuleID                 uuid.UUID       `db:"module_id" json:"module_id"`
+	LessonOrder              int32           `db:"lesson_order" json:"lesson_order"`
+	Title                    string          `db:"title" json:"title"`
+	Type                     LessonType      `db:"type" json:"type"`
+	EstimatedDurationMinutes int32           `db:"estimated_duration_minutes" json:"estimated_duration_minutes"`
+	LearningGoal             string          `db:"learning_goal" json:"learning_goal"`
+	RequiresDiagram          bool            `db:"requires_diagram" json:"requires_diagram"`
+	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
+	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
+	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
+	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) CreateLesson(ctx context.Context, arg CreateLessonParams) (CreateLessonRow, error) {
 	row := q.db.QueryRow(ctx, createLesson,
 		arg.ID,
 		arg.ModuleID,
@@ -92,7 +187,7 @@ func (q *Queries) CreateLesson(ctx context.Context, arg CreateLessonParams) (Les
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
-	var i Lesson
+	var i CreateLessonRow
 	err := row.Scan(
 		&i.ID,
 		&i.ModuleID,
@@ -105,6 +200,7 @@ func (q *Queries) CreateLesson(ctx context.Context, arg CreateLessonParams) (Les
 		&i.TechnicalKeywords,
 		&i.ContentMarkdown,
 		&i.RawContentOutput,
+		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -153,15 +249,33 @@ SELECT
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 FROM lessons
 WHERE id = $1
 `
 
-func (q *Queries) GetLessonByID(ctx context.Context, id uuid.UUID) (Lesson, error) {
+type GetLessonByIDRow struct {
+	ID                       uuid.UUID       `db:"id" json:"id"`
+	ModuleID                 uuid.UUID       `db:"module_id" json:"module_id"`
+	LessonOrder              int32           `db:"lesson_order" json:"lesson_order"`
+	Title                    string          `db:"title" json:"title"`
+	Type                     LessonType      `db:"type" json:"type"`
+	EstimatedDurationMinutes int32           `db:"estimated_duration_minutes" json:"estimated_duration_minutes"`
+	LearningGoal             string          `db:"learning_goal" json:"learning_goal"`
+	RequiresDiagram          bool            `db:"requires_diagram" json:"requires_diagram"`
+	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
+	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
+	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
+	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) GetLessonByID(ctx context.Context, id uuid.UUID) (GetLessonByIDRow, error) {
 	row := q.db.QueryRow(ctx, getLessonByID, id)
-	var i Lesson
+	var i GetLessonByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.ModuleID,
@@ -174,6 +288,7 @@ func (q *Queries) GetLessonByID(ctx context.Context, id uuid.UUID) (Lesson, erro
 		&i.TechnicalKeywords,
 		&i.ContentMarkdown,
 		&i.RawContentOutput,
+		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -193,6 +308,7 @@ SELECT
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 FROM lessons
@@ -200,15 +316,32 @@ WHERE module_id = $1
 ORDER BY lesson_order ASC, id ASC
 `
 
-func (q *Queries) ListLessonsByModuleID(ctx context.Context, moduleID uuid.UUID) ([]Lesson, error) {
+type ListLessonsByModuleIDRow struct {
+	ID                       uuid.UUID       `db:"id" json:"id"`
+	ModuleID                 uuid.UUID       `db:"module_id" json:"module_id"`
+	LessonOrder              int32           `db:"lesson_order" json:"lesson_order"`
+	Title                    string          `db:"title" json:"title"`
+	Type                     LessonType      `db:"type" json:"type"`
+	EstimatedDurationMinutes int32           `db:"estimated_duration_minutes" json:"estimated_duration_minutes"`
+	LearningGoal             string          `db:"learning_goal" json:"learning_goal"`
+	RequiresDiagram          bool            `db:"requires_diagram" json:"requires_diagram"`
+	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
+	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
+	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
+	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) ListLessonsByModuleID(ctx context.Context, moduleID uuid.UUID) ([]ListLessonsByModuleIDRow, error) {
 	rows, err := q.db.Query(ctx, listLessonsByModuleID, moduleID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Lesson{}
+	items := []ListLessonsByModuleIDRow{}
 	for rows.Next() {
-		var i Lesson
+		var i ListLessonsByModuleIDRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ModuleID,
@@ -221,6 +354,7 @@ func (q *Queries) ListLessonsByModuleID(ctx context.Context, moduleID uuid.UUID)
 			&i.TechnicalKeywords,
 			&i.ContentMarkdown,
 			&i.RawContentOutput,
+			&i.CompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -247,6 +381,7 @@ SELECT
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 FROM lessons
@@ -254,15 +389,32 @@ WHERE module_id = ANY($1::uuid[])
 ORDER BY module_id ASC, lesson_order ASC, id ASC
 `
 
-func (q *Queries) ListLessonsByModuleIDs(ctx context.Context, moduleIds []uuid.UUID) ([]Lesson, error) {
+type ListLessonsByModuleIDsRow struct {
+	ID                       uuid.UUID       `db:"id" json:"id"`
+	ModuleID                 uuid.UUID       `db:"module_id" json:"module_id"`
+	LessonOrder              int32           `db:"lesson_order" json:"lesson_order"`
+	Title                    string          `db:"title" json:"title"`
+	Type                     LessonType      `db:"type" json:"type"`
+	EstimatedDurationMinutes int32           `db:"estimated_duration_minutes" json:"estimated_duration_minutes"`
+	LearningGoal             string          `db:"learning_goal" json:"learning_goal"`
+	RequiresDiagram          bool            `db:"requires_diagram" json:"requires_diagram"`
+	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
+	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
+	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
+	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) ListLessonsByModuleIDs(ctx context.Context, moduleIds []uuid.UUID) ([]ListLessonsByModuleIDsRow, error) {
 	rows, err := q.db.Query(ctx, listLessonsByModuleIDs, moduleIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Lesson{}
+	items := []ListLessonsByModuleIDsRow{}
 	for rows.Next() {
-		var i Lesson
+		var i ListLessonsByModuleIDsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ModuleID,
@@ -275,6 +427,7 @@ func (q *Queries) ListLessonsByModuleIDs(ctx context.Context, moduleIds []uuid.U
 			&i.TechnicalKeywords,
 			&i.ContentMarkdown,
 			&i.RawContentOutput,
+			&i.CompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -300,6 +453,7 @@ UPDATE lessons AS l
 SET
   content_markdown = $1,
   raw_content_output = $2::jsonb,
+  completed_at = NULL,
   updated_at = $3
 WHERE l.id = $4
 RETURNING
@@ -314,6 +468,7 @@ RETURNING
   l.technical_keywords,
   l.content_markdown,
   l.raw_content_output,
+  l.completed_at,
   l.created_at,
   l.updated_at
 `
@@ -325,14 +480,31 @@ type ReplaceLessonContentParams struct {
 	ID               uuid.UUID       `db:"id" json:"id"`
 }
 
-func (q *Queries) ReplaceLessonContent(ctx context.Context, arg ReplaceLessonContentParams) (Lesson, error) {
+type ReplaceLessonContentRow struct {
+	ID                       uuid.UUID       `db:"id" json:"id"`
+	ModuleID                 uuid.UUID       `db:"module_id" json:"module_id"`
+	LessonOrder              int32           `db:"lesson_order" json:"lesson_order"`
+	Title                    string          `db:"title" json:"title"`
+	Type                     LessonType      `db:"type" json:"type"`
+	EstimatedDurationMinutes int32           `db:"estimated_duration_minutes" json:"estimated_duration_minutes"`
+	LearningGoal             string          `db:"learning_goal" json:"learning_goal"`
+	RequiresDiagram          bool            `db:"requires_diagram" json:"requires_diagram"`
+	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
+	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
+	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
+	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) ReplaceLessonContent(ctx context.Context, arg ReplaceLessonContentParams) (ReplaceLessonContentRow, error) {
 	row := q.db.QueryRow(ctx, replaceLessonContent,
 		arg.ContentMarkdown,
 		arg.RawContentOutput,
 		arg.UpdatedAt,
 		arg.ID,
 	)
-	var i Lesson
+	var i ReplaceLessonContentRow
 	err := row.Scan(
 		&i.ID,
 		&i.ModuleID,
@@ -345,6 +517,7 @@ func (q *Queries) ReplaceLessonContent(ctx context.Context, arg ReplaceLessonCon
 		&i.TechnicalKeywords,
 		&i.ContentMarkdown,
 		&i.RawContentOutput,
+		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -364,8 +537,9 @@ SET
   technical_keywords = $8::jsonb,
   content_markdown = $9,
   raw_content_output = $10::jsonb,
-  updated_at = $11
-WHERE l.id = $12
+  completed_at = $11,
+  updated_at = $12
+WHERE l.id = $13
 RETURNING
   l.id,
   l.module_id,
@@ -378,6 +552,7 @@ RETURNING
   l.technical_keywords,
   l.content_markdown,
   l.raw_content_output,
+  l.completed_at,
   l.created_at,
   l.updated_at
 `
@@ -393,11 +568,29 @@ type UpdateLessonParams struct {
 	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
 	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
 	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
 	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
 	ID                       uuid.UUID       `db:"id" json:"id"`
 }
 
-func (q *Queries) UpdateLesson(ctx context.Context, arg UpdateLessonParams) (Lesson, error) {
+type UpdateLessonRow struct {
+	ID                       uuid.UUID       `db:"id" json:"id"`
+	ModuleID                 uuid.UUID       `db:"module_id" json:"module_id"`
+	LessonOrder              int32           `db:"lesson_order" json:"lesson_order"`
+	Title                    string          `db:"title" json:"title"`
+	Type                     LessonType      `db:"type" json:"type"`
+	EstimatedDurationMinutes int32           `db:"estimated_duration_minutes" json:"estimated_duration_minutes"`
+	LearningGoal             string          `db:"learning_goal" json:"learning_goal"`
+	RequiresDiagram          bool            `db:"requires_diagram" json:"requires_diagram"`
+	TechnicalKeywords        json.RawMessage `db:"technical_keywords" json:"technical_keywords"`
+	ContentMarkdown          *string         `db:"content_markdown" json:"content_markdown"`
+	RawContentOutput         json.RawMessage `db:"raw_content_output" json:"raw_content_output"`
+	CompletedAt              *time.Time      `db:"completed_at" json:"completed_at"`
+	CreatedAt                time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) UpdateLesson(ctx context.Context, arg UpdateLessonParams) (UpdateLessonRow, error) {
 	row := q.db.QueryRow(ctx, updateLesson,
 		arg.ModuleID,
 		arg.LessonOrder,
@@ -409,10 +602,11 @@ func (q *Queries) UpdateLesson(ctx context.Context, arg UpdateLessonParams) (Les
 		arg.TechnicalKeywords,
 		arg.ContentMarkdown,
 		arg.RawContentOutput,
+		arg.CompletedAt,
 		arg.UpdatedAt,
 		arg.ID,
 	)
-	var i Lesson
+	var i UpdateLessonRow
 	err := row.Scan(
 		&i.ID,
 		&i.ModuleID,
@@ -425,6 +619,7 @@ func (q *Queries) UpdateLesson(ctx context.Context, arg UpdateLessonParams) (Les
 		&i.TechnicalKeywords,
 		&i.ContentMarkdown,
 		&i.RawContentOutput,
+		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

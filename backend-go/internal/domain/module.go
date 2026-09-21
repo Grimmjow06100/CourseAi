@@ -123,6 +123,20 @@ func (m Module) HasCompleteLessons() bool {
 	return true
 }
 
+// IsCompleted reports whether every lesson in the module is completed.
+// An empty module is never completed.
+func (m Module) IsCompleted() bool {
+	if len(m.Lessons) == 0 {
+		return false
+	}
+	for _, lesson := range m.Lessons {
+		if !lesson.IsCompleted() {
+			return false
+		}
+	}
+	return true
+}
+
 func validateUniqueLessonOrders(lessons []Lesson) error {
 	seen := make(map[int]struct{}, len(lessons))
 	for _, lesson := range lessons {

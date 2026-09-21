@@ -124,6 +124,7 @@ var applicationErrorMappings = []errorMapping{
 	{contract.ErrGenerationQueueSaturated, http.StatusServiceUnavailable, "generation_queue_saturated", "generation capacity is temporarily exhausted"},
 	{contract.ErrModuleNotFound, http.StatusNotFound, "module_not_found", "module not found"},
 	{contract.ErrLessonNotFound, http.StatusNotFound, "lesson_not_found", "lesson not found"},
+	{contract.ErrLessonCompletionNotReady, http.StatusConflict, "lesson_completion_not_ready", "lesson content must be generated before completion"},
 	{contract.ErrPromptRequired, http.StatusBadRequest, "prompt_required", ""},
 	{contract.ErrPromptTooLong, http.StatusBadRequest, "prompt_too_long", ""},
 	{contract.ErrGenerationOutOfScope, http.StatusUnprocessableEntity, "generation_out_of_scope", ""},

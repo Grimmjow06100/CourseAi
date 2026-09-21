@@ -15,4 +15,5 @@ type CourseCatalogService interface {
 	ListModulesByCourseID(ctx context.Context, courseID uuid.UUID) ([]domain.Module, error)
 	GetLesson(ctx context.Context, id uuid.UUID) (domain.Lesson, error)
 	ListLessonsByModuleID(ctx context.Context, moduleID uuid.UUID) ([]domain.Lesson, error)
+	CompleteLesson(ctx context.Context, id uuid.UUID) (domain.Lesson, error)
 }

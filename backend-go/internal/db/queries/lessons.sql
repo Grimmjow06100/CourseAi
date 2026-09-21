@@ -11,6 +11,7 @@ INSERT INTO lessons (
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 )
@@ -26,6 +27,7 @@ VALUES (
   @technical_keywords::jsonb,
   sqlc.narg('content_markdown'),
   sqlc.narg('raw_content_output')::jsonb,
+  NULL,
   @created_at,
   @updated_at
 )
@@ -41,6 +43,7 @@ RETURNING
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at;
 
@@ -89,6 +92,7 @@ SET
   technical_keywords = @technical_keywords::jsonb,
   content_markdown = sqlc.narg('content_markdown'),
   raw_content_output = sqlc.narg('raw_content_output')::jsonb,
+  completed_at = sqlc.narg('completed_at'),
   updated_at = @updated_at
 WHERE l.id = @id
 RETURNING
@@ -103,6 +107,7 @@ RETURNING
   l.technical_keywords,
   l.content_markdown,
   l.raw_content_output,
+  l.completed_at,
   l.created_at,
   l.updated_at;
 
@@ -118,6 +123,7 @@ UPDATE lessons AS l
 SET
   content_markdown = sqlc.narg('content_markdown'),
   raw_content_output = sqlc.narg('raw_content_output')::jsonb,
+  completed_at = NULL,
   updated_at = @updated_at
 WHERE l.id = @id
 RETURNING
@@ -132,6 +138,42 @@ RETURNING
   l.technical_keywords,
   l.content_markdown,
   l.raw_content_output,
+  l.completed_at,
+  l.created_at,
+  l.updated_at;
+
+-- name: CompleteLesson :one
+UPDATE lessons AS l
+SET
+  completed_at = COALESCE(l.completed_at, CURRENT_TIMESTAMP),
+  updated_at = CURRENT_TIMESTAMP
+WHERE l.id = @id
+  AND (
+    btrim(COALESCE(l.content_markdown, '')) <> ''
+    OR EXISTS (
+      SELECT 1
+      FROM lesson_exercises e
+      WHERE e.lesson_id = l.id
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM lesson_quizzes q
+      WHERE q.lesson_id = l.id
+    )
+  )
+RETURNING
+  l.id,
+  l.module_id,
+  l.lesson_order,
+  l.title,
+  l.type,
+  l.estimated_duration_minutes,
+  l.learning_goal,
+  l.requires_diagram,
+  l.technical_keywords,
+  l.content_markdown,
+  l.raw_content_output,
+  l.completed_at,
   l.created_at,
   l.updated_at;
 
@@ -148,6 +190,7 @@ SELECT
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 FROM lessons
@@ -166,6 +209,7 @@ SELECT
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 FROM lessons
@@ -185,6 +229,7 @@ SELECT
   technical_keywords,
   content_markdown,
   raw_content_output,
+  completed_at,
   created_at,
   updated_at
 FROM lessons

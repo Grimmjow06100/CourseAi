@@ -40,6 +40,7 @@ func TestCourseHandlerRoutes(t *testing.T) {
 		{method: http.MethodGet, path: "/api/modules/" + moduleID.String(), wantStatus: http.StatusOK},
 		{method: http.MethodGet, path: "/api/modules/" + moduleID.String() + "/lessons", wantStatus: http.StatusOK},
 		{method: http.MethodGet, path: "/api/lessons/" + lessonID.String(), wantStatus: http.StatusOK},
+		{method: http.MethodPost, path: "/api/lessons/" + lessonID.String() + "/complete", wantStatus: http.StatusOK},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -104,6 +105,7 @@ func courseTestRouter(service contract.CourseCatalogService) *gin.Engine {
 	router.GET("/api/modules/:moduleID", handler.GetModule)
 	router.GET("/api/modules/:moduleID/lessons", handler.ListModuleLessons)
 	router.GET("/api/lessons/:lessonID", handler.GetLesson)
+	router.POST("/api/lessons/:lessonID/complete", handler.CompleteLesson)
 	return router
 }
 
@@ -141,4 +143,7 @@ func (s *courseCatalogStub) GetLesson(context.Context, uuid.UUID) (domain.Lesson
 }
 func (s *courseCatalogStub) ListLessonsByModuleID(context.Context, uuid.UUID) ([]domain.Lesson, error) {
 	return s.lessons, s.err
+}
+func (s *courseCatalogStub) CompleteLesson(context.Context, uuid.UUID) (domain.Lesson, error) {
+	return s.lesson, s.err
 }

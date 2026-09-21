@@ -1050,6 +1050,49 @@
         }
       }
     },
+    "/api/lessons/{lessonID}/complete": {
+      "post": {
+        "tags": ["Lessons"],
+        "operationId": "completeLesson",
+        "summary": "Marquer une leçon comme terminée",
+        "description": "Marque la leçon comme terminée si son contenu a été généré. La complétion d'un module et d'une formation est dérivée de celle de toutes leurs leçons.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LessonID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Leçon marquée comme terminée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/lessons/{lessonID}/solutions": {
       "get": {
         "tags": ["Lessons"],
@@ -2506,7 +2549,9 @@
           "finalProjectDescription",
           "finalProjectConstraints",
           "totalDurationMinutes",
+          "progressPercent",
           "modules",
+          "completed",
           "createdAt",
           "updatedAt"
         ],
@@ -2581,11 +2626,20 @@
             "minimum": 0,
             "description": "Somme calculée des durées estimées des leçons."
           },
+          "progressPercent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Pourcentage de leçons terminées parmi toutes les leçons de la formation. Les leçons sans contenu restent comptées dans le total."
+          },
           "modules": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ModuleResponse"
             }
+          },
+          "completed": {
+            "type": "boolean"
           },
           "createdAt": {
             "type": "string",
@@ -2608,6 +2662,7 @@
           "keyLearningPoints",
           "totalDurationMinutes",
           "lessons",
+          "completed",
           "createdAt",
           "updatedAt"
         ],
@@ -2647,6 +2702,9 @@
               "$ref": "#/components/schemas/LessonResponse"
             }
           },
+          "completed": {
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2674,6 +2732,8 @@
           "quizzes",
           "hasContent",
           "hasStructuredActivities",
+          "completed",
+          "completedAt",
           "createdAt",
           "updatedAt"
         ],
@@ -2733,6 +2793,14 @@
           },
           "hasStructuredActivities": {
             "type": "boolean"
+          },
+          "completed": {
+            "type": "boolean"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "createdAt": {
             "type": "string",

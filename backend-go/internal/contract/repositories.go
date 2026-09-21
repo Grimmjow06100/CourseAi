@@ -81,6 +81,7 @@ type LessonRepository interface {
 	SaveLesson(ctx context.Context, lesson domain.Lesson) (domain.Lesson, error)
 	SaveLessons(ctx context.Context, lessons []domain.Lesson) ([]domain.Lesson, error)
 	UpdateLesson(ctx context.Context, lesson domain.Lesson) (domain.Lesson, error)
+	CompleteLesson(ctx context.Context, lesson domain.Lesson) (domain.Lesson, error)
 	ReplaceLessonContent(ctx context.Context, lesson domain.Lesson) (domain.Lesson, error)
 	FindLessonByID(ctx context.Context, id uuid.UUID) (domain.Lesson, error)
 	ListLessonsByModuleID(ctx context.Context, moduleID uuid.UUID) ([]domain.Lesson, error)

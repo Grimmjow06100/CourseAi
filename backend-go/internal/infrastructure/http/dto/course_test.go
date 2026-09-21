@@ -91,6 +91,32 @@ func TestCoursePageFromDomainPreservesPagination(t *testing.T) {
 	}
 }
 
+func TestCourseFromDomainMapsProgressPercent(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(100, 0).UTC()
+	course := domain.Course{
+		ID: uuid.New(),
+		Modules: []domain.Module{{
+			ID: uuid.New(),
+			Lessons: []domain.Lesson{
+				{ID: uuid.New(), CompletedAt: &now, ContentMarkdown: stringPointer("# One")},
+				{ID: uuid.New()},
+				{ID: uuid.New()},
+			},
+		}},
+	}
+
+	response := CourseFromDomain(course)
+	if response.ProgressPercent != 33 {
+		t.Fatalf("ProgressPercent = %d, want 33", response.ProgressPercent)
+	}
+}
+
+func stringPointer(value string) *string {
+	return &value
+}
+
 func TestLessonSolutionsFromDomainUsesEmptyAnswersArray(t *testing.T) {
 	t.Parallel()
 

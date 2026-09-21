@@ -135,6 +135,7 @@ GET    /api/courses/:courseID/modules
 GET    /api/modules/:moduleID
 GET    /api/modules/:moduleID/lessons
 GET    /api/lessons/:lessonID
+POST   /api/lessons/:lessonID/complete
 GET    /api/lessons/:lessonID/solutions
 ```
 
@@ -166,6 +167,8 @@ GET  /api/generation-jobs/:jobID
 `DELETE /api/generations/:requestID` supprime la request, ses jobs et tout son graphe de cours par cascade. Supprimer un cours applique la meme politique. Un worker deja dans un appel OpenAI peut terminer cet appel, mais ses ecritures sont ensuite refusees car son claim a disparu.
 
 `GET /api/courses` retourne uniquement des resumes et ne charge pas modules, lessons, contenus et activites. Le graphe complet reste reserve a `GET /api/courses/:courseID`. Les payloads ordinaires de cours/lecon ne contiennent ni corrections d'exercices, ni bonnes reponses de quiz ; la revelation explicite passe par `/api/lessons/:lessonID/solutions`.
+
+`POST /api/lessons/:lessonID/complete` marque une lecon comme terminee de facon idempotente, uniquement si son contenu a deja ete genere (Markdown, exercice ou quiz). Une modification ou une regeneration du contenu remet la lecon a incomplete. Les champs `completed` d'un module et d'une formation sont derives : ils valent `true` seulement lorsque toutes leurs lecons, puis tous leurs modules, sont termines. `CourseResponse.progressPercent` est calcule comme `lecons terminees / toutes les lecons * 100`, avec une division entiere : les lecons sans contenu restent donc dans le denominateur et une formation partiellement generee ne peut pas atteindre 100 %. Cette progression utilisateur est distincte du statut de generation IA du cours.
 
 Toutes les routes longues retournent immediatement `202 Accepted` :
 

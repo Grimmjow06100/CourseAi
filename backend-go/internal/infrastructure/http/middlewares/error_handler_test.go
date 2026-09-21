@@ -27,6 +27,7 @@ func TestClassifyError(t *testing.T) {
 		{name: "idempotency conflict", err: contract.ErrGenerationJobIdempotencyConflict, status: http.StatusConflict, code: "idempotency_conflict"},
 		{name: "module missing", err: contract.ErrModuleNotFound, status: http.StatusNotFound, code: "module_not_found"},
 		{name: "lesson missing", err: contract.ErrLessonNotFound, status: http.StatusNotFound, code: "lesson_not_found"},
+		{name: "lesson completion not ready", err: contract.ErrLessonCompletionNotReady, status: http.StatusConflict, code: "lesson_completion_not_ready"},
 		{name: "authentication", err: contract.ErrUnauthenticated, status: http.StatusUnauthorized, code: "unauthenticated"},
 		{name: "out of scope", err: contract.ErrGenerationOutOfScope, status: http.StatusUnprocessableEntity, code: "generation_out_of_scope"},
 		{name: "validation", err: domain.ErrInvalidLevel, status: http.StatusBadRequest, code: "validation_error"},

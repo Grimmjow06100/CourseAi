@@ -16,6 +16,7 @@ sql:
       - "migrations/00011_partial_generation_status.sql"
       - "migrations/00012_generation_tracking.sql"
       - "migrations/00013_generation_event_retention.sql"
+      - "migrations/00014_lesson_completion.sql"
     queries: "internal/db/queries"
     gen:
       go:
