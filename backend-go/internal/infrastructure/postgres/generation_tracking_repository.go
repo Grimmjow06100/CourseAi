@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/contract"
 	dbsqlc "github.com/Grimmjow06100/course-ai/backend-go/internal/db/sqlc"
@@ -65,4 +66,15 @@ func (r *GenerationTrackingRepository) RetryReceipt(ctx context.Context, id uuid
 }
 func (r *GenerationTrackingRepository) SaveRetryReceipt(ctx context.Context, id uuid.UUID, key string, payload, result json.RawMessage) error {
 	return r.queries.SaveGenerationRetryReceipt(ctx, dbsqlc.SaveGenerationRetryReceiptParams{RequestID: id, IdempotencyKey: key, Payload: payload, Result: result})
+}
+
+func (r *GenerationTrackingRepository) RetireAnalysis(ctx context.Context, id uuid.UUID, version int, now time.Time) error {
+	n, err := r.queries.RetireRequirementsAnalysis(ctx, dbsqlc.RetireRequirementsAnalysisParams{ID: id, OperationVersion: int32(version), CompletedAt: now})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return contract.ErrGenerationJobIdempotencyConflict
+	}
+	return nil
 }

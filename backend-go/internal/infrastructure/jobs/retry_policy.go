@@ -104,6 +104,13 @@ func classifyRetryableError(cause error) (bool, string) {
 		return false, "explicitly_permanent"
 	}
 
+	// Structured Outputs guarantees JSON shape, not semantic consistency.
+	// Invalid generated analysis/brief/questionnaire values may improve on the
+	// next model call; Decide still enforces the durable attempt budget.
+	if errors.Is(cause, domain.ErrInvalidGenerationAnalysis) || errors.Is(cause, domain.ErrInvalidTargetBrief) || errors.Is(cause, domain.ErrInvalidQuestionnaire) {
+		return true, "invalid_generated_requirements"
+	}
+
 	var postgresError *pgconn.PgError
 	if errors.As(cause, &postgresError) {
 		if isTransientPostgresCode(postgresError.Code) {
@@ -148,7 +155,6 @@ func isPermanentApplicationError(cause error) bool {
 		domain.ErrInvalidQuizAnswer,
 		domain.ErrInvalidLevel,
 		domain.ErrInvalidOrder,
-		domain.ErrInvalidProgress,
 		domain.ErrInvalidDuration,
 		domain.ErrInvalidStatusTransition,
 		domain.ErrInvalidGenerationJobStatus,

@@ -4,6 +4,7 @@ package testkit
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -18,14 +19,18 @@ import (
 func OpenPostgres(t *testing.T, timeout time.Duration) (context.Context, *pgxpool.Pool) {
 	t.Helper()
 
-	if value, _ := config.GetEnv[int]("COURSE_AI_INTEGRATION_TEST"); value != 1 {
+	if os.Getenv("COURSE_AI_INTEGRATION_TEST") != "1" {
 		t.Skip("set COURSE_AI_INTEGRATION_TEST=1 to run PostgreSQL integration tests")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
 
-	pool, err := appdb.Open(ctx)
+	databaseConfig, err := config.LoadDatabase()
+	if err != nil {
+		t.Fatalf("load PostgreSQL test configuration: %v", err)
+	}
+	pool, err := appdb.Open(ctx, databaseConfig)
 	if err != nil {
 		t.Fatalf("open PostgreSQL test database: %v", err)
 	}

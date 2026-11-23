@@ -34,7 +34,7 @@ type GenerationJobExecutor struct {
 
 // NewGenerationJobExecutor builds the application executor used by the worker pool.
 func NewGenerationJobExecutor(generator *CourseGeneratorService) *GenerationJobExecutor {
-	if generator == nil {
+	if generator.validateExecutionDependencies() != nil {
 		return &GenerationJobExecutor{}
 	}
 	return &GenerationJobExecutor{runner: generator}

@@ -12,22 +12,22 @@ type StartGenerationParams struct {
 	IdempotencyKey string
 }
 
+// GenerateStructureParams identifies a request whose confirmed brief is the
+// sole source of architecture requirements.
 type GenerateStructureParams struct {
-	RequestID    uuid.UUID
-	Title        string
-	Synopsis     string
-	CurrentLevel domain.Level
-	TargetLevel  domain.Level
-	Goals        []string
-	Language     domain.CourseLanguage
+	RequestID uuid.UUID
 }
 
-type SubmitClarificationsParams struct {
-	RequestID uuid.UUID
-	Answers   []domain.ClarificationAnswer
-	Title     string
-	Synopsis  string
-	Language  domain.CourseLanguage
+type SubmitRequirementsAnswersParams struct {
+	RequestID           uuid.UUID
+	RoundID             uuid.UUID
+	RequirementsVersion int
+	Answers             []domain.QuestionnaireAnswer
+}
+
+type ConfirmRequirementsParams struct {
+	RequestID           uuid.UUID
+	RequirementsVersion int
 }
 
 type GenerationStarted struct {
@@ -40,32 +40,54 @@ type GenerationStarted struct {
 	ResultURL    string
 }
 
+// GenerationStatus is a sanitized application projection. Raw provider output
+// remains available only through persistence and worker diagnostics.
 type GenerationStatus struct {
-	GenerationAttempt      int
-	ContentComplete        bool
-	RequestID              uuid.UUID
-	CourseID               *uuid.UUID
-	PipelineStatus         domain.GenerationPipelineStatus
-	CourseStatus           *domain.CourseGenerationStatus
-	CurrentStep            *string
-	ProgressPercent        int
-	FailureMessage         *string
-	IsOutOfScope           bool
-	ErrorMessage           *string
-	WarningMessage         *string
-	SuggestedTitle         *string
-	ShortSynopsis          *string
-	DetectedCurrentLevel   *domain.Level
-	DetectedTargetLevel    *domain.Level
-	DetectedGoal           *string
-	DetectedLanguage       *domain.CourseLanguage
-	ClarificationQuestions []domain.ClarificationQuestion
-	ActionRequired         *GenerationActionRequired
+	GenerationAttempt int
+	ContentComplete   bool
+	RequestID         uuid.UUID
+	CourseID          *uuid.UUID
+	PipelineStatus    domain.GenerationPipelineStatus
+	CourseStatus      *domain.CourseGenerationStatus
+	CurrentStep       *string
+	FailureMessage    *string
+	Analysis          *GenerationAnalysisStatus
+	Requirements      RequirementsCollectionStatus
+	ConfirmedBrief    *domain.TargetBrief
+	ActionRequired    *GenerationActionRequired
+}
+
+type GenerationAnalysisStatus struct {
+	Version          int
+	Decision         domain.AnalysisDecision
+	FieldsToClarify  []domain.BriefFieldPath
+	OutOfScopeReason *string
+	WarningMessage   *string
+}
+
+type RequirementsCollectionStatus struct {
+	StopReason            *domain.RequirementsStopReason
+	Version               int
+	Status                domain.RequirementsSessionStatus
+	DraftBrief            domain.TargetBrief
+	MissingRequiredFields []domain.BriefFieldPath
+	Assumptions           []domain.BriefAssumption
+	Conflicts             []domain.BriefConflict
+	CurrentQuestionnaire  *ActiveQuestionnaire
+}
+
+type ActiveQuestionnaire struct {
+	RoundID   uuid.UUID
+	Sequence  int
+	Version   int
+	Questions []domain.QuestionnaireQuestion
 }
 
 type GenerationActionRequired struct {
-	Type string
-	URL  string
+	Type                string
+	URL                 string
+	RequirementsVersion int
+	RoundID             *uuid.UUID
 }
 
 type GenerationResult struct {
@@ -75,7 +97,8 @@ type GenerationResult struct {
 
 type GenerationCommandService interface {
 	StartFullCourseGeneration(ctx context.Context, params StartGenerationParams) (GenerationStarted, error)
-	SubmitClarifications(ctx context.Context, params SubmitClarificationsParams) (GenerationStarted, error)
+	SubmitRequirementsAnswers(ctx context.Context, params SubmitRequirementsAnswersParams) (GenerationStarted, error)
+	ConfirmRequirements(ctx context.Context, params ConfirmRequirementsParams) (GenerationStarted, error)
 	EnqueueCourseStructure(ctx context.Context, params GenerateStructureParams) (GenerationStarted, error)
 	EnqueueStructureRetry(ctx context.Context, params GenerateStructureParams) (GenerationStarted, error)
 	EnqueueLessonContentGeneration(ctx context.Context, lessonID uuid.UUID) (GenerationStarted, error)

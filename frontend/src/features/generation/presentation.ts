@@ -1,5 +1,4 @@
 import type { GenerationSummary } from '@/shared/api/types'
-import { shouldPollQuery } from '@/shared/api/polling'
 
 type GenerationState = Pick<
   GenerationSummary,
@@ -7,21 +6,31 @@ type GenerationState = Pick<
 >
 
 export function hasCompleteCourse(state: GenerationState) {
-  return Boolean(state.courseId) && (state.contentComplete ?? state.courseStatus === 'completed')
+  return Boolean(state.courseId) && state.contentComplete
 }
 
-export function generationLabel(state: GenerationState) {
+export function generationLabel(state: GenerationSummary) {
+  if (state.requirementsStatus === 'out_of_scope') return 'requirements.states.outOfScope'
+  if (state.requirementsStatus === 'exhausted') return 'requirements.states.exhausted'
+  if (state.requirementsStatus === 'cancelled') return 'requirements.states.cancelled'
+  if (state.requirementsStatus === 'ready_for_confirmation') return 'requirements.states.ready'
+  if (state.requiresUserAction) return 'requirements.states.awaiting'
   if (hasCompleteCourse(state) && state.pipelineStatus !== 'completed') return 'generation.contentAvailable'
   return `generation.status.${state.pipelineStatus}`
 }
 
-export function shouldPollGenerations(
-  states: GenerationState[],
-  query: Parameters<typeof shouldPollQuery>[0],
-) {
-  return shouldPollQuery(
-    query,
-    states.some((state) => state.pipelineStatus === 'running' || state.pipelineStatus === 'queued'),
-    states.some((state) => hasCompleteCourse(state) && state.pipelineStatus === 'failed'),
+export function shouldPollGenerations(states: GenerationSummary[]) {
+  return states.some(
+    (state) =>
+      !state.requiresUserAction &&
+      ![
+        'awaiting_answer',
+        'ready_for_confirmation',
+        'out_of_scope',
+        'exhausted',
+        'cancelled',
+        'failed',
+      ].includes(state.requirementsStatus) &&
+      (state.pipelineStatus === 'running' || state.pipelineStatus === 'queued'),
   )
 }

@@ -77,7 +77,7 @@ func (s *CourseGeneratorService) ReconcileCompletedGeneration(ctx context.Contex
 		if err != nil {
 			return err
 		}
-		if request.IsOutOfScope || request.PipelineStatus == domain.PipelineStatusAwaitingClarification {
+		if request.LatestAnalysis != nil && request.LatestAnalysis.Decision == domain.AnalysisDecisionOutOfScope || request.PipelineStatus == domain.PipelineStatusAwaitingClarification {
 			return nil
 		}
 		jobs, err := r.GenerationJobs().ListByRequestID(ctx, id)
@@ -166,7 +166,7 @@ func (s *CourseGeneratorService) handleTerminalJobFailure(ctx context.Context, j
 		if err != nil {
 			return err
 		}
-		if request.GenerationAttempt != job.GenerationAttempt || request.PipelineStatus.IsTerminal() {
+		if request.GenerationAttempt != job.GenerationAttempt || request.PipelineStatus.IsTerminal() || request.PipelineStatus == domain.PipelineStatusAwaitingClarification {
 			return nil
 		}
 		current, err := repositories.GenerationJobs().FindByID(ctx, job.ID)

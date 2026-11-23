@@ -30,7 +30,18 @@ func TestStagedGenerationJobsCompletePersistedPipeline(t *testing.T) {
 	if err := service.runAnalysisJob(authenticatedTestContext(), analysisJob); err != nil {
 		t.Fatalf("runAnalysisJob() error = %v", err)
 	}
-	architectureJob := pipelineJobByKind(t, store, requestID, domain.GenerationJobKindArchitecture)
+	ready := store.requests[requestID]
+	confirmed, err := service.ConfirmRequirements(authenticatedTestContext(), contract.ConfirmRequirementsParams{
+		RequestID:           requestID,
+		RequirementsVersion: ready.RequirementsSession.Version,
+	})
+	if err != nil {
+		t.Fatalf("ConfirmRequirements() error = %v", err)
+	}
+	architectureJob, err := store.jobs.FindByID(authenticatedTestContext(), confirmed.JobID)
+	if err != nil || architectureJob.Kind != domain.GenerationJobKindArchitecture {
+		t.Fatalf("architecture continuation = %+v, %v", architectureJob, err)
+	}
 	if err := service.runArchitectureJob(authenticatedTestContext(), architectureJob); err != nil {
 		t.Fatalf("runArchitectureJob() error = %v", err)
 	}
@@ -47,7 +58,7 @@ func TestStagedGenerationJobsCompletePersistedPipeline(t *testing.T) {
 		t.Fatalf("runFinalizeCourseJob() error = %v", err)
 	}
 	completedRequest := store.requests[requestID]
-	if completedRequest.PipelineStatus != domain.PipelineStatusCompleted || completedRequest.ProgressPercent != 100 {
+	if completedRequest.PipelineStatus != domain.PipelineStatusCompleted {
 		t.Fatalf("unexpected request state: %+v", completedRequest)
 	}
 	course, err := store.courseByRequestID(requestID)
@@ -91,7 +102,9 @@ func TestAnalysisJobWaitsForClarificationsBeforeEnqueuingArchitecture(t *testing
 	}
 
 	waiting := store.requests[started.RequestID]
-	if waiting.PipelineStatus != domain.PipelineStatusAwaitingClarification || len(waiting.ClarificationQuestions) != 1 {
+	if waiting.PipelineStatus != domain.PipelineStatusAwaitingClarification ||
+		waiting.RequirementsSession == nil || waiting.RequirementsSession.CurrentRound == nil ||
+		len(waiting.RequirementsSession.CurrentRound.Questions) != 1 {
 		t.Fatalf("request should wait for clarification: %+v", waiting)
 	}
 	jobs, err := store.jobs.ListByRequestID(authenticatedTestContext(), started.RequestID)
@@ -107,33 +120,81 @@ func TestAnalysisJobWaitsForClarificationsBeforeEnqueuingArchitecture(t *testing
 		t.Fatalf("unexpected work while waiting: jobs=%d analysisCalls=%d", store.jobs.count(), ai.analysisCalls)
 	}
 
-	accepted, err := service.SubmitClarifications(authenticatedTestContext(), contract.SubmitClarificationsParams{
-		RequestID: started.RequestID,
-		Answers: []domain.ClarificationAnswer{{
-			QuestionID:     domain.ClarificationIDCurrentLevel,
+	round := waiting.RequirementsSession.CurrentRound
+	accepted, err := service.SubmitRequirementsAnswers(authenticatedTestContext(), contract.SubmitRequirementsAnswersParams{
+		RequestID:           started.RequestID,
+		RoundID:             round.ID,
+		RequirementsVersion: waiting.RequirementsSession.Version,
+		Answers: []domain.QuestionnaireAnswer{{
+			QuestionID:     "current-level",
 			SelectedValues: []string{"beginner"},
 		}},
-		Title:    "Linux fundamentals",
-		Synopsis: "Learn Linux progressively",
-		Language: domain.CourseLanguageEN,
 	})
 	if err != nil {
-		t.Fatalf("SubmitClarifications() error = %v", err)
+		t.Fatalf("SubmitRequirementsAnswers() error = %v", err)
 	}
-	architectureJob, err := store.jobs.FindByID(authenticatedTestContext(), accepted.JobID)
+	analysisContinuation, err := store.jobs.FindByID(authenticatedTestContext(), accepted.JobID)
+	if err != nil || analysisContinuation.Kind != domain.GenerationJobKindAnalysis {
+		t.Fatalf("analysis continuation = %+v, %v", analysisContinuation, err)
+	}
+	if err := service.runAnalysisJob(authenticatedTestContext(), analysisContinuation); err != nil {
+		t.Fatalf("run follow-up analysis: %v", err)
+	}
+	ready := store.requests[started.RequestID]
+	if ready.RequirementsSession.Status != domain.RequirementsReadyForConfirmation || ready.ConfirmedBrief != nil {
+		t.Fatalf("request should require explicit brief confirmation: %+v", ready)
+	}
+	confirmed, err := service.ConfirmRequirements(authenticatedTestContext(), contract.ConfirmRequirementsParams{
+		RequestID:           started.RequestID,
+		RequirementsVersion: ready.RequirementsSession.Version,
+	})
+	if err != nil {
+		t.Fatalf("ConfirmRequirements() error = %v", err)
+	}
+	architectureJob, err := store.jobs.FindByID(authenticatedTestContext(), confirmed.JobID)
 	if err != nil || architectureJob.Kind != domain.GenerationJobKindArchitecture {
 		t.Fatalf("architecture continuation = %+v, %v", architectureJob, err)
 	}
 	resumed := store.requests[started.RequestID]
-	if resumed.PipelineStatus != domain.PipelineStatusQueued || resumed.ConfirmedBrief == nil || resumed.ClarificationVersion != 1 {
+	if resumed.PipelineStatus != domain.PipelineStatusQueued || resumed.ConfirmedBrief == nil {
 		t.Fatalf("request was not resumed with a confirmed brief: %+v", resumed)
 	}
-	if ai.analysisCalls != 1 {
-		t.Fatalf("clarification submission should not repeat analysis, calls=%d", ai.analysisCalls)
+	if ai.analysisCalls != 2 {
+		t.Fatalf("answer submission must trigger one follow-up analysis, calls=%d", ai.analysisCalls)
 	}
 }
 
-func TestRetryResumesPersistedClarificationWithoutCallingAIAgain(t *testing.T) {
+func TestAnalysisJobStopsBeforeProviderCallWhenRequirementsBudgetIsExhausted(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.August, 13, 15, 30, 0, 0, time.UTC)
+	store := newPipelineMemoryStore()
+	ai := &pipelineAIStub{}
+	service := NewCourseGeneratorService(ai, pipelineMemoryUnitOfWork{store: store}, fixedClock{now: now}, CourseGeneratorConfig{})
+
+	started, err := service.StartFullCourseGeneration(authenticatedTestContext(), contract.StartGenerationParams{Prompt: "Build a Linux course"})
+	if err != nil {
+		t.Fatalf("start generation: %v", err)
+	}
+	request := store.requests[started.RequestID]
+	request.RequirementsSession.Usage.AgentTurns = request.RequirementsSession.Policy.MaxAgentTurns
+	request.RequirementsSession.Policy.UnlimitedCollection = false
+	store.requests[started.RequestID] = request
+
+	analysisJob := pipelineJobByKind(t, store, started.RequestID, domain.GenerationJobKindAnalysis)
+	if err := service.runAnalysisJob(authenticatedTestContext(), analysisJob); err != nil {
+		t.Fatalf("runAnalysisJob() error = %v", err)
+	}
+	failed := store.requests[started.RequestID]
+	if failed.PipelineStatus != domain.PipelineStatusFailed || failed.RequirementsSession.Status != domain.RequirementsExhausted {
+		t.Fatalf("request should stop at the bounded collection policy: %+v", failed)
+	}
+	if ai.analysisCalls != 0 {
+		t.Fatalf("provider must not be called after exhaustion, calls=%d", ai.analysisCalls)
+	}
+}
+
+func TestRetryRejectsFailedRequestWithPendingQuestionnaire(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, time.August, 13, 16, 0, 0, 0, time.UTC)
@@ -155,20 +216,12 @@ func TestRetryResumesPersistedClarificationWithoutCallingAIAgain(t *testing.T) {
 	}
 	store.requests[started.RequestID] = failed
 
-	retry, err := service.RetryFullCourseGeneration(authenticatedTestContext(), started.RequestID)
-	if err != nil {
-		t.Fatalf("retry generation: %v", err)
+	_, err = service.RetryFullCourseGeneration(authenticatedTestContext(), started.RequestID)
+	if !errors.Is(err, ErrGenerationNotRetryable) {
+		t.Fatalf("retry error = %v, want %v", err, ErrGenerationNotRetryable)
 	}
-	retryJob, err := store.jobs.FindByID(authenticatedTestContext(), retry.JobID)
-	if err != nil || retryJob.Kind != domain.GenerationJobKindAnalysis {
-		t.Fatalf("clarification resume job = %+v, %v", retryJob, err)
-	}
-	if err := service.runAnalysisJob(authenticatedTestContext(), retryJob); err != nil {
-		t.Fatalf("resume analysis state: %v", err)
-	}
-	resumed := store.requests[started.RequestID]
-	if resumed.PipelineStatus != domain.PipelineStatusAwaitingClarification || ai.analysisCalls != 1 {
-		t.Fatalf("unexpected resumed clarification: request=%+v analysisCalls=%d", resumed, ai.analysisCalls)
+	if ai.analysisCalls != 1 {
+		t.Fatalf("retry must not duplicate analysis while answers are pending, calls=%d", ai.analysisCalls)
 	}
 }
 
@@ -206,7 +259,8 @@ func TestAnalysisJobHandlesProviderFailureAndOutOfScopeCompletion(t *testing.T) 
 			t.Fatalf("runAnalysisJob() error = %v", err)
 		}
 		request := store.requests[started.RequestID]
-		if !request.IsOutOfScope || request.PipelineStatus != domain.PipelineStatusCompleted {
+		if request.LatestAnalysis == nil || request.LatestAnalysis.Decision != domain.AnalysisDecisionOutOfScope ||
+			request.PipelineStatus != domain.PipelineStatusCompleted {
 			t.Fatalf("unexpected out-of-scope result: %+v", request)
 		}
 	})
@@ -222,36 +276,56 @@ type pipelineAIStub struct {
 	needsClarification bool
 }
 
-func (a *pipelineAIStub) AnalyzePrompt(context.Context, contract.AnalysisInput) (contract.AnalysisOutput, error) {
+func (a *pipelineAIStub) AnalyzeRequirements(context.Context, contract.RequirementsAnalysisInput) (contract.RequirementsAnalysisOutput, error) {
 	a.analysisCalls++
 	if a.analysisErr != nil {
-		return contract.AnalysisOutput{}, a.analysisErr
+		return contract.RequirementsAnalysisOutput{}, a.analysisErr
 	}
-	current := domain.LevelBeginner
-	questions := []domain.ClarificationQuestion(nil)
-	if a.needsClarification {
-		current = domain.LevelUnknown
-		questions = []domain.ClarificationQuestion{{
-			ID:       domain.ClarificationIDCurrentLevel,
-			Question: "What is your current Linux level?",
-			Options: []domain.ClarificationOption{
-				{Value: "beginner", Label: "Beginner"},
-				{Value: "intermediate", Label: "Intermediate"},
+	if a.outOfScope {
+		reason := "The request is outside the IT training scope."
+		return contract.RequirementsAnalysisOutput{
+			Decision:         domain.AnalysisDecisionOutOfScope,
+			OutOfScopeReason: &reason,
+			Update:           domain.RequirementsUpdate{DraftBrief: domain.TargetBrief{}},
+			Raw:              json.RawMessage(`{"decision":"out_of_scope"}`),
+			PromptVersion:    "requirements-v2",
+		}, nil
+	}
+	if a.needsClarification && a.analysisCalls == 1 {
+		brief := pipelineTargetBrief()
+		brief.CurrentLevel = domain.LevelUnknown
+		return contract.RequirementsAnalysisOutput{
+			Decision:        domain.AnalysisDecisionAskQuestions,
+			FieldsToClarify: []domain.BriefFieldPath{"currentLevel"},
+			Update: domain.RequirementsUpdate{
+				DraftBrief:            brief,
+				MissingRequiredFields: []domain.BriefFieldPath{"currentLevel"},
 			},
-		}}
+			Questionnaire: &domain.QuestionnaireDraft{
+				Version: 1,
+				Questions: []domain.QuestionnaireQuestion{{
+					ID:           "current-level",
+					TargetFields: []domain.BriefFieldPath{"currentLevel"},
+					Type:         domain.QuestionnaireQuestionSingleChoice,
+					Question:     "What is your current Linux level?",
+					Required:     true,
+					Options: []domain.QuestionnaireOption{
+						{Value: "beginner", Label: "Beginner"},
+						{Value: "intermediate", Label: "Intermediate"},
+					},
+				}},
+				RawOutput:     json.RawMessage(`{"questions":[{"id":"current-level"}]}`),
+				PromptVersion: "requirements-v2",
+			},
+			Raw:           json.RawMessage(`{"decision":"ask_questions"}`),
+			PromptVersion: "requirements-v2",
+		}, nil
 	}
-	target := domain.LevelIntermediate
-	language := domain.CourseLanguageEN
-	title := "Linux fundamentals"
-	synopsis := "Learn Linux progressively"
-	goal := "Use Linux autonomously"
-	return contract.AnalysisOutput{
-		Summary: domain.AnalysisSummary{
-			IsOutOfScope: a.outOfScope, SuggestedTitle: &title, ShortSynopsis: &synopsis,
-			DetectedCurrentLevel: &current, DetectedTargetLevel: &target,
-			DetectedGoal: &goal, DetectedLanguage: &language, ClarificationQuestions: questions,
-		},
-		Raw: json.RawMessage(`{"analysis":true}`),
+	return contract.RequirementsAnalysisOutput{
+		Decision:      domain.AnalysisDecisionReadyForConfirmation,
+		Update:        domain.RequirementsUpdate{DraftBrief: pipelineTargetBrief()},
+		Raw:           json.RawMessage(`{"decision":"ready_for_confirmation"}`),
+		PromptVersion: "requirements-v2",
 	}, nil
 }
 
@@ -259,13 +333,40 @@ func (a *pipelineAIStub) GenerateArchitecture(_ context.Context, input contract.
 	a.architectureCalls++
 	return contract.ArchitectureOutput{
 		Course: domain.Course{
-			Language: input.Language, InitialUserPrompt: input.Request.InitialUserPrompt,
-			Title: input.Title, Synopsis: input.Synopsis, CurrentLevel: input.CurrentLevel,
-			TargetLevel: input.TargetLevel, Goals: input.Goals,
+			Language: input.Brief.Language,
+			Title:    input.Brief.Title, Synopsis: input.Brief.Synopsis, CurrentLevel: input.Brief.CurrentLevel,
+			TargetLevel: input.Brief.TargetLevel, Goals: input.Brief.Goals,
 			Modules: []domain.Module{{Order: 1, Title: "Linux basics", Description: "Filesystem and shell"}},
 		},
 		Raw: json.RawMessage(`{"architecture":true}`),
 	}, nil
+}
+
+func pipelineTargetBrief() domain.TargetBrief {
+	audience := "Developers"
+	return domain.TargetBrief{
+		Title:          "Linux fundamentals",
+		Synopsis:       "Learn Linux progressively",
+		Subject:        "Linux",
+		CurrentLevel:   domain.LevelBeginner,
+		TargetLevel:    domain.LevelIntermediate,
+		Goals:          []string{"Use Linux autonomously"},
+		Language:       domain.CourseLanguageEN,
+		TargetAudience: &audience,
+		Scope:          domain.ScopeDefinition{Depth: domain.ScopeDepthProfessional},
+		Schedule: domain.ScheduleConstraints{
+			Mode: domain.ScheduleModeFlexible,
+			Pace: domain.LearningPaceStandard,
+		},
+		Pedagogy: domain.PedagogyPreferences{
+			Format:       domain.LearningFormatTheory,
+			FeedbackMode: domain.FeedbackOnDemand,
+		},
+		Assessment: domain.AssessmentDefinition{
+			Methods:         []domain.AssessmentMethod{domain.AssessmentSelfCheck},
+			SuccessCriteria: []string{"Navigate Linux independently"},
+		},
+	}
 }
 
 func (a *pipelineAIStub) GenerateLessonPlan(_ context.Context, input contract.LessonPlanInput) (contract.LessonPlanOutput, error) {
@@ -550,4 +651,25 @@ func (r pipelineQuizRepository) SaveQuizzes(_ context.Context, quizzes []domain.
 		r.store.quizzes[quiz.LessonID] = append(r.store.quizzes[quiz.LessonID], quiz)
 	}
 	return quizzes, nil
+}
+
+func (r pipelineMemoryRepositories) Tracking() contract.GenerationTrackingRepository {
+	return pipelineTrackingRepository{store: r.store}
+}
+
+type pipelineTrackingRepository struct {
+	contract.GenerationTrackingRepository
+	store *pipelineMemoryStore
+}
+
+func (r pipelineTrackingRepository) RetireAnalysis(_ context.Context, id uuid.UUID, version int, now time.Time) error {
+	job := r.store.jobs.jobs[id]
+	if !job.IsCurrent || job.OperationVersion != version {
+		return contract.ErrGenerationJobIdempotencyConflict
+	}
+	job.IsCurrent = false
+	job.Status = domain.GenerationJobStatusCompleted
+	job.CompletedAt = &now
+	r.store.jobs.jobs[id] = job
+	return nil
 }

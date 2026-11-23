@@ -1,9 +1,13 @@
+import { requirementsFr, requirementsEn } from './requirements'
+import { learningFr, learningEn } from './learning'
 import { trackingFr, trackingEn } from './tracking'
 
 export const resources = {
   fr: {
     translation: {
       tracking: trackingFr,
+      requirements: requirementsFr,
+      learning: learningFr,
       design: {
         workspace: 'Mon espace',
         navigation: 'APPRENDRE',
@@ -262,6 +266,8 @@ export const resources = {
   en: {
     translation: {
       tracking: trackingEn,
+      requirements: requirementsEn,
+      learning: learningEn,
       design: {
         workspace: 'My workspace',
         navigation: 'LEARN',

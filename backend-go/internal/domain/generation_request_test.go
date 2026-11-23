@@ -4,47 +4,52 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
-func TestGenerationRequestLifecycleWithoutClarification(t *testing.T) {
+func TestGenerationRequestConfirmsSessionDraftBeforeGeneration(t *testing.T) {
 	t.Parallel()
 
-	createdAt := time.Date(2026, time.August, 13, 9, 0, 0, 0, time.UTC)
-	request, err := NewGenerationRequestAt("  create   a Linux course ", "user_test", createdAt)
+	createdAt := time.Date(2026, time.October, 5, 9, 0, 0, 0, time.UTC)
+	request, err := NewGenerationRequestAt("  create a Linux course  ", "user_test", createdAt)
 	if err != nil {
 		t.Fatalf("NewGenerationRequestAt() error = %v", err)
 	}
-	runningAt := createdAt.Add(time.Minute)
-	if err := request.MarkRunning(" analysis ", runningAt); err != nil {
+	if err := request.MarkRunning("requirements_analysis", createdAt.Add(time.Minute)); err != nil {
 		t.Fatalf("MarkRunning() error = %v", err)
 	}
 
-	currentLevel := LevelBeginner
-	targetLevel := LevelAdvanced
-	language := CourseLanguageFR
-	title := " Linux essentials "
-	synopsis := " Learn Linux "
-	goal := "Administer Linux"
-	analysisAt := runningAt.Add(time.Minute)
-	if err := request.ApplyAnalysis(AnalysisSummary{
-		SuggestedTitle:       &title,
-		ShortSynopsis:        &synopsis,
-		DetectedCurrentLevel: &currentLevel,
-		DetectedTargetLevel:  &targetLevel,
-		DetectedGoal:         &goal,
-		DetectedLanguage:     &language,
-	}, analysisAt); err != nil {
-		t.Fatalf("ApplyAnalysis() error = %v", err)
+	analysisAt := createdAt.Add(2 * time.Minute)
+	analysis := readyAnalysis(request, analysisAt)
+	if err := request.ApplyRequirementsAnalysis(
+		analysis,
+		RequirementsUpdate{DraftBrief: completeBriefForTest()},
+		nil,
+		analysisAt,
+	); err != nil {
+		t.Fatalf("ApplyRequirementsAnalysis() error = %v", err)
 	}
-	if err := request.ConfirmDetectedBrief(analysisAt); err != nil {
-		t.Fatalf("ConfirmDetectedBrief() error = %v", err)
+	if request.RequirementsSession.Status != RequirementsReadyForConfirmation {
+		t.Fatalf("session status = %s", request.RequirementsSession.Status)
 	}
-	if request.ConfirmedBrief == nil || request.ConfirmedBrief.Title != "Linux essentials" {
-		t.Fatalf("confirmed brief was not normalized: %+v", request.ConfirmedBrief)
+	if err := request.ConfirmRequirements(request.RequirementsSession.Version-1, analysisAt); !errors.Is(err, ErrStaleRequirementsVersion) {
+		t.Fatalf("stale confirmation error = %v", err)
+	}
+	if err := request.ConfirmRequirements(request.RequirementsSession.Version, analysisAt.Add(time.Minute)); err != nil {
+		t.Fatalf("ConfirmRequirements() error = %v", err)
+	}
+	if request.ConfirmedBrief == nil || request.ConfirmedBrief.Title != "Go backend" {
+		t.Fatalf("confirmed brief = %+v", request.ConfirmedBrief)
+	}
+	if request.RequirementsSession.Status != RequirementsCompleted || request.PipelineStatus != PipelineStatusQueued {
+		t.Fatalf("unexpected confirmed state: %+v", request)
 	}
 
-	completedAt := analysisAt.Add(time.Minute)
-	if err := request.MarkCompleted(completedAt); err != nil {
+	if err := request.MarkRunning("architecture", analysisAt.Add(2*time.Minute)); err != nil {
+		t.Fatalf("MarkRunning(architecture) error = %v", err)
+	}
+	if err := request.MarkCompleted(analysisAt.Add(3 * time.Minute)); err != nil {
 		t.Fatalf("MarkCompleted() error = %v", err)
 	}
 	if err := request.Validate(); err != nil {
@@ -52,62 +57,137 @@ func TestGenerationRequestLifecycleWithoutClarification(t *testing.T) {
 	}
 }
 
-func TestGenerationRequestClarificationPauseAndResume(t *testing.T) {
+func TestGenerationRequestAdaptiveQuestionnaireLifecycle(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, time.August, 13, 10, 0, 0, 0, time.UTC)
-	request, err := NewGenerationRequestAt("Linux", "user_test", now)
+	now := time.Date(2026, time.October, 5, 10, 0, 0, 0, time.UTC)
+	request, err := NewGenerationRequestAt("Je veux apprendre Go", "user_test", now)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
-	if err := request.MarkRunning("analysis", now); err != nil {
+	if err := request.MarkRunning("requirements_analysis", now); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
-	unknown := LevelUnknown
-	advanced := LevelAdvanced
-	language := CourseLanguageFR
-	title := "Linux"
-	synopsis := "Linux course"
-	goal := "Administer Linux"
-	questions := []ClarificationQuestion{{
-		ID: ClarificationIDCurrentLevel, Question: "Current level?", AllowMultiple: false,
-		Options: []ClarificationOption{{Value: "beginner", Label: "Beginner"}, {Value: "intermediate", Label: "Intermediate"}},
-	}}
-	if err := request.ApplyAnalysis(AnalysisSummary{
-		SuggestedTitle: &title, ShortSynopsis: &synopsis,
-		DetectedCurrentLevel: &unknown, DetectedTargetLevel: &advanced,
-		DetectedGoal: &goal, DetectedLanguage: &language, ClarificationQuestions: questions,
-	}, now); err != nil {
-		t.Fatalf("apply analysis: %v", err)
+
+	firstAnalysis := GenerationAnalysis{
+		ID:                         uuid.New(),
+		RequestID:                  request.ID,
+		Version:                    1,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   AnalysisDecisionAskQuestions,
+		FieldsToClarify:            []BriefFieldPath{"currentLevel"},
+		RawOutput:                  []byte(`{"decision":"ask_questions"}`),
+		PromptVersion:              "requirements-v2",
+		CompletedAt:                now.Add(time.Minute),
 	}
-	questions[0].Options[0].Label = "changed"
-	if request.ClarificationQuestions[0].Options[0].Label != "Beginner" {
-		t.Fatal("clarification questions were not defensively copied")
+	draft := completeBriefForTest()
+	draft.CurrentLevel = LevelUnknown
+	questionnaire := QuestionnaireDraft{
+		Version: 1,
+		Questions: []QuestionnaireQuestion{{
+			ID:           "current-level",
+			TargetFields: []BriefFieldPath{"currentLevel"},
+			Type:         QuestionnaireQuestionSingleChoice,
+			Question:     "Quel est votre niveau actuel ?",
+			Required:     true,
+			Options: []QuestionnaireOption{
+				{Value: "beginner", Label: "Debutant"},
+				{Value: "intermediate", Label: "Intermediaire"},
+			},
+		}},
+		RawOutput:     []byte(`{"questions":[{"id":"current-level"}]}`),
+		PromptVersion: "requirements-v2",
 	}
-	if err := request.MarkAwaitingClarification(now); err != nil {
-		t.Fatalf("mark awaiting: %v", err)
-	}
-	if request.PipelineStatus != PipelineStatusAwaitingClarification || request.CompletedAt != nil {
-		t.Fatalf("unexpected awaiting state: %+v", request)
-	}
-	if err := request.SubmitClarifications(
-		[]ClarificationAnswer{{QuestionID: ClarificationIDCurrentLevel, SelectedValues: []string{"beginner"}}},
-		"Linux", "Linux course", CourseLanguageFR, now.Add(time.Minute),
+	if err := request.ApplyRequirementsAnalysis(
+		firstAnalysis,
+		RequirementsUpdate{
+			DraftBrief:            draft,
+			MissingRequiredFields: []BriefFieldPath{"currentLevel"},
+		},
+		&questionnaire,
+		now.Add(time.Minute),
 	); err != nil {
-		t.Fatalf("submit clarifications: %v", err)
+		t.Fatalf("apply first analysis: %v", err)
 	}
-	if request.PipelineStatus != PipelineStatusQueued || request.ConfirmedBrief == nil || request.ConfirmedBrief.CurrentLevel != LevelBeginner {
-		t.Fatalf("unexpected resumed state: %+v", request)
+	if request.RequirementsSession.Status != RequirementsAwaitingAnswer ||
+		request.RequirementsSession.CurrentRound.SourceAnalysisID != firstAnalysis.ID {
+		t.Fatalf("unexpected questionnaire state: %+v", request.RequirementsSession)
+	}
+
+	roundID := request.RequirementsSession.CurrentRound.ID
+	if err := request.SubmitRequirementsAnswers(roundID, []QuestionnaireAnswer{{
+		QuestionID:     "current-level",
+		SelectedValues: []string{"beginner"},
+	}}, now.Add(2*time.Minute)); err != nil {
+		t.Fatalf("submit answers: %v", err)
+	}
+	if err := request.MarkRunning("requirements_analysis", now.Add(3*time.Minute)); err != nil {
+		t.Fatalf("start follow-up analysis: %v", err)
+	}
+
+	secondAnalysis := readyAnalysis(request, now.Add(3*time.Minute))
+	secondAnalysis.Version = 2
+	if err := request.ApplyRequirementsAnalysis(
+		secondAnalysis,
+		RequirementsUpdate{DraftBrief: completeBriefForTest()},
+		nil,
+		now.Add(3*time.Minute),
+	); err != nil {
+		t.Fatalf("apply second analysis: %v", err)
+	}
+	if request.RequirementsSession.Status != RequirementsReadyForConfirmation ||
+		len(request.RequirementsSession.Rounds) != 1 || len(request.RequirementsSession.Answers) != 1 {
+		t.Fatalf("questionnaire history was not retained: %+v", request.RequirementsSession)
+	}
+	if err := request.ConfirmRequirements(request.RequirementsSession.Version, now.Add(4*time.Minute)); err != nil {
+		t.Fatalf("confirm requirements: %v", err)
 	}
 	if err := request.Validate(); err != nil {
-		t.Fatalf("resumed request is invalid: %v", err)
+		t.Fatalf("confirmed request is invalid: %v", err)
+	}
+}
+
+func TestGenerationRequestOutOfScopeEndsDuringLaterAnalysis(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.October, 5, 11, 0, 0, 0, time.UTC)
+	request, err := NewGenerationRequestAt("Formation", "user_test", now)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	if err := request.MarkRunning("requirements_analysis", now); err != nil {
+		t.Fatalf("mark running: %v", err)
+	}
+
+	reason := "La demande revele un objectif hors du perimetre IT."
+	analysis := GenerationAnalysis{
+		ID:                         uuid.New(),
+		RequestID:                  request.ID,
+		Version:                    1,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   AnalysisDecisionOutOfScope,
+		OutOfScopeReason:           &reason,
+		RawOutput:                  []byte(`{"decision":"out_of_scope"}`),
+		PromptVersion:              "requirements-v2",
+		CompletedAt:                now.Add(time.Minute),
+	}
+	if err := request.ApplyRequirementsAnalysis(
+		analysis,
+		RequirementsUpdate{DraftBrief: TargetBrief{}},
+		nil,
+		now.Add(time.Minute),
+	); err != nil {
+		t.Fatalf("apply out-of-scope analysis: %v", err)
+	}
+	if request.PipelineStatus != PipelineStatusCompleted || request.CompletedAt == nil || !request.isOutOfScope() {
+		t.Fatalf("unexpected out-of-scope state: %+v", request)
 	}
 }
 
 func TestGenerationRequestFailureCanBeRestarted(t *testing.T) {
 	t.Parallel()
 
-	request, err := NewGenerationRequestAt("Linux", "user_test", time.Unix(0, 0))
+	request, err := NewGenerationRequestAt("Linux", "user_test", time.Unix(1, 0))
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -116,7 +196,7 @@ func TestGenerationRequestFailureCanBeRestarted(t *testing.T) {
 		t.Fatalf("MarkFailed() error = %v", err)
 	}
 	restartedAt := time.Unix(120, 0)
-	if err := request.RestartFromFailure(" architecture ", 25, restartedAt); err != nil {
+	if err := request.RestartFromFailure(" architecture ", restartedAt); err != nil {
 		t.Fatalf("RestartFromFailure() error = %v", err)
 	}
 	if request.PipelineStatus != PipelineStatusRunning || request.FailureMessage != nil || request.CompletedAt != nil {
@@ -124,50 +204,68 @@ func TestGenerationRequestFailureCanBeRestarted(t *testing.T) {
 	}
 }
 
-func TestGenerationRequestRejectsInvalidTransitionsAndData(t *testing.T) {
-	t.Parallel()
-
-	request, err := NewGenerationRequestAt("Linux", "user_test", time.Unix(0, 0))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	if err := request.UpdateProgress("analysis", 10, time.Now()); !errors.Is(err, ErrGenerationRequestNotReady) {
-		t.Fatalf("queued progress error = %v", err)
-	}
-	if err := request.MarkRunning(" ", time.Now()); !errors.Is(err, ErrBlankField) {
-		t.Fatalf("blank step error = %v", err)
-	}
-	if err := request.MarkRunning("analysis", time.Now()); err != nil {
-		t.Fatalf("mark running: %v", err)
-	}
-	if err := request.UpdateProgress("analysis", 101, time.Now()); !errors.Is(err, ErrInvalidProgress) {
-		t.Fatalf("invalid progress error = %v", err)
-	}
-	if err := request.MarkAwaitingClarification(time.Now()); !errors.Is(err, ErrGenerationRequestNotReady) {
-		t.Fatalf("empty clarification error = %v", err)
+func readyAnalysis(request GenerationRequest, completedAt time.Time) GenerationAnalysis {
+	return GenerationAnalysis{
+		ID:                         uuid.New(),
+		RequestID:                  request.ID,
+		Version:                    1,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   AnalysisDecisionReadyForConfirmation,
+		RawOutput:                  []byte(`{"decision":"ready_for_confirmation"}`),
+		PromptVersion:              "requirements-v2",
+		CompletedAt:                completedAt,
 	}
 }
 
-func TestClarificationQuestionAndAnswerValidation(t *testing.T) {
-	t.Parallel()
+func completeBriefForTest() TargetBrief {
+	audience := "Developers"
+	return TargetBrief{
+		Title:          "Go backend",
+		Synopsis:       "Construire un backend",
+		Subject:        "Go",
+		CurrentLevel:   LevelBeginner,
+		TargetLevel:    LevelIntermediate,
+		Goals:          []string{"Construire une API"},
+		Language:       CourseLanguageFR,
+		TargetAudience: &audience,
+		Scope:          ScopeDefinition{Depth: ScopeDepthProfessional},
+		Schedule: ScheduleConstraints{
+			Mode: ScheduleModeFlexible,
+			Pace: LearningPaceStandard,
+		},
+		Pedagogy: PedagogyPreferences{
+			Format:       LearningFormatTheory,
+			FeedbackMode: FeedbackOnDemand,
+		},
+		Assessment: AssessmentDefinition{
+			Methods:         []AssessmentMethod{AssessmentSelfCheck},
+			SuccessCriteria: []string{"API fonctionnelle"},
+		},
+	}
+}
 
-	question := ClarificationQuestion{
-		ID: ClarificationIDGoals, Question: "What is your goal?", AllowMultiple: true,
-		Options: []ClarificationOption{{Value: "Admin", Label: "Administer"}, {Value: "DevOps", Label: "DevOps"}},
+func TestReconciliationRepairsLegacyContentWithoutAuthorizingGeneration(t *testing.T) {
+	now := time.Now()
+	request, err := NewGenerationRequestAt("Legacy Linux course", "user_legacy", now)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := question.Validate(); err != nil {
-		t.Fatalf("valid question rejected: %v", err)
+	if err := request.MarkRunning("content_generation", now); err != nil {
+		t.Fatal(err)
 	}
-	if err := ValidateClarificationAnswers(
-		[]ClarificationQuestion{question},
-		[]ClarificationAnswer{{QuestionID: ClarificationIDGoals, SelectedValues: []string{"Admin", "DevOps"}}},
-	); err != nil {
-		t.Fatalf("valid answers rejected: %v", err)
+	if err := request.MarkCompleted(now); err != ErrGenerationBriefIncomplete {
+		t.Fatalf("ordinary completion bypassed confirmation: %v", err)
 	}
-	if err := ValidateClarificationAnswers(
-		[]ClarificationQuestion{question},
-		[]ClarificationAnswer{{QuestionID: ClarificationIDGoals, SelectedValues: []string{"Unknown"}}},
-	); !errors.Is(err, ErrClarificationValueNotAllowed) {
-		t.Fatalf("unexpected invalid answer error: %v", err)
+	if err := request.ReconcileCompletedCourse(false, now); err != ErrGenerationRequestNotReady {
+		t.Fatalf("incomplete content accepted: %v", err)
+	}
+	if err := request.ReconcileCompletedCourse(true, now); err != nil {
+		t.Fatal(err)
+	}
+	if request.PipelineStatus != PipelineStatusCompleted || request.ConfirmedBrief != nil {
+		t.Fatal("legacy repair invented confirmation or did not complete")
+	}
+	if err := request.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }

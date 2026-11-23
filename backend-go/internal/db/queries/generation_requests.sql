@@ -6,32 +6,10 @@ INSERT INTO generation_requests (
   initial_user_prompt,
   pipeline_status,
   current_step,
-  progress_percent,
   failure_message,
   started_at,
   completed_at,
-  is_out_of_scope,
-  error_message,
-  warning_message,
-  suggested_title,
-  short_synopsis,
-  detected_current_level,
-  detected_target_level,
-  detected_goal,
-  detected_language,
-  clarification_questions,
-  raw_analysis_output,
-  analysis_completed_at,
-  clarification_answers,
-  confirmed_title,
-  confirmed_synopsis,
-  confirmed_current_level,
-  confirmed_target_level,
-  confirmed_goals,
-  confirmed_language,
-  brief_confirmed_at,
-  clarifications_submitted_at,
-  clarification_version,
+  confirmed_brief,
   created_at,
   updated_at
 )
@@ -42,32 +20,10 @@ VALUES (
   @initial_user_prompt,
   @pipeline_status::generation_pipeline_status,
   sqlc.narg('current_step'),
-  @progress_percent,
   sqlc.narg('failure_message'),
   sqlc.narg('started_at'),
   sqlc.narg('completed_at'),
-  @is_out_of_scope,
-  sqlc.narg('error_message'),
-  sqlc.narg('warning_message'),
-  sqlc.narg('suggested_title'),
-  sqlc.narg('short_synopsis'),
-  sqlc.narg('detected_current_level')::level,
-  sqlc.narg('detected_target_level')::level,
-  sqlc.narg('detected_goal'),
-  sqlc.narg('detected_language')::course_language,
-  @clarification_questions::jsonb,
-  sqlc.narg('raw_analysis_output')::jsonb,
-  sqlc.narg('analysis_completed_at'),
-  @clarification_answers::jsonb,
-  sqlc.narg('confirmed_title'),
-  sqlc.narg('confirmed_synopsis'),
-  sqlc.narg('confirmed_current_level')::level,
-  sqlc.narg('confirmed_target_level')::level,
-  @confirmed_goals::jsonb,
-  sqlc.narg('confirmed_language')::course_language,
-  sqlc.narg('brief_confirmed_at'),
-  sqlc.narg('clarifications_submitted_at'),
-  @clarification_version,
+  sqlc.narg('confirmed_brief')::jsonb,
   @created_at,
   @updated_at
 )
@@ -81,32 +37,10 @@ SET
   initial_user_prompt = @initial_user_prompt,
   pipeline_status = @pipeline_status::generation_pipeline_status,
   current_step = sqlc.narg('current_step'),
-  progress_percent = @progress_percent,
   failure_message = sqlc.narg('failure_message'),
   started_at = sqlc.narg('started_at'),
   completed_at = sqlc.narg('completed_at'),
-  is_out_of_scope = @is_out_of_scope,
-  error_message = sqlc.narg('error_message'),
-  warning_message = sqlc.narg('warning_message'),
-  suggested_title = sqlc.narg('suggested_title'),
-  short_synopsis = sqlc.narg('short_synopsis'),
-  detected_current_level = sqlc.narg('detected_current_level')::level,
-  detected_target_level = sqlc.narg('detected_target_level')::level,
-  detected_goal = sqlc.narg('detected_goal'),
-  detected_language = sqlc.narg('detected_language')::course_language,
-  clarification_questions = @clarification_questions::jsonb,
-  raw_analysis_output = sqlc.narg('raw_analysis_output')::jsonb,
-  analysis_completed_at = sqlc.narg('analysis_completed_at'),
-  clarification_answers = @clarification_answers::jsonb,
-  confirmed_title = sqlc.narg('confirmed_title'),
-  confirmed_synopsis = sqlc.narg('confirmed_synopsis'),
-  confirmed_current_level = sqlc.narg('confirmed_current_level')::level,
-  confirmed_target_level = sqlc.narg('confirmed_target_level')::level,
-  confirmed_goals = @confirmed_goals::jsonb,
-  confirmed_language = sqlc.narg('confirmed_language')::course_language,
-  brief_confirmed_at = sqlc.narg('brief_confirmed_at'),
-  clarifications_submitted_at = sqlc.narg('clarifications_submitted_at'),
-  clarification_version = @clarification_version,
+  confirmed_brief = sqlc.narg('confirmed_brief')::jsonb,
   updated_at = @updated_at
 WHERE id = @id
 RETURNING *;
@@ -129,18 +63,8 @@ SELECT
   COALESCE(cs.content_complete, false)::boolean AS content_complete,
   gr.pipeline_status,
   gr.current_step,
-  gr.progress_percent,
   gr.failure_message,
-  gr.is_out_of_scope,
-	gr.error_message,
-	gr.warning_message,
-	gr.suggested_title,
-	gr.short_synopsis,
-	gr.detected_current_level,
-	gr.detected_target_level,
-	gr.detected_goal,
-	gr.detected_language,
-  gr.clarification_questions,
+  gr.confirmed_brief,
   c.id AS course_id,
   c.status AS course_status
 FROM generation_requests gr
@@ -164,18 +88,20 @@ SELECT
   COALESCE(cs.content_complete, false)::boolean AS content_complete,
   course.id AS course_id,
   request.initial_user_prompt,
-  COALESCE(course.title, request.confirmed_title, request.suggested_title, request.initial_user_prompt) AS title,
+  COALESCE(course.title, request.confirmed_brief->>'Title', request.initial_user_prompt) AS title,
   request.pipeline_status,
+  COALESCE(session.status, 'collecting')::text AS requirements_status,
   course.status AS course_status,
   request.current_step,
-  request.progress_percent,
-  request.is_out_of_scope,
+  (COALESCE(session.status, 'collecting') = 'out_of_scope')::boolean AS is_out_of_scope,
+  (request.pipeline_status = 'awaiting_clarification')::boolean AS requires_user_action,
   request.failure_message,
   request.created_at,
   request.updated_at
 FROM generation_requests AS request
 LEFT JOIN courses AS course ON course.request_id = request.id
 LEFT JOIN course_content_states cs ON cs.course_id = course.id
+LEFT JOIN requirements_sessions AS session ON session.request_id = request.id
 WHERE request.clerk_user_id = @clerk_user_id
   AND (
     sqlc.narg('pipeline_status')::generation_pipeline_status IS NULL
@@ -243,7 +169,10 @@ WHERE (cs.content_complete OR (
     )
   ))
   AND gr.pipeline_status <> 'awaiting_clarification'
-  AND NOT gr.is_out_of_scope
+  AND NOT EXISTS (
+    SELECT 1 FROM requirements_sessions session
+    WHERE session.request_id = gr.id AND session.status = 'out_of_scope'
+  )
   AND (gr.pipeline_status NOT IN ('completed', 'partial') OR c.status <> 'completed' AND cs.content_complete)
   AND NOT EXISTS (
     SELECT 1 FROM generation_jobs j
@@ -260,7 +189,12 @@ WITH eligible_requests AS MATERIALIZED (
   WHERE retained_request.pipeline_status IN ('completed', 'partial', 'failed')
     AND retained_request.updated_at < @cutoff
     AND (
-      retained_request.raw_analysis_output IS NOT NULL
+      EXISTS (
+        SELECT 1
+        FROM generation_analyses AS retained_analysis
+        WHERE retained_analysis.request_id = retained_request.id
+          AND retained_analysis.raw_output <> '{}'::jsonb
+      )
       OR EXISTS (
         SELECT 1
         FROM courses AS retained_course
@@ -304,10 +238,11 @@ WITH eligible_requests AS MATERIALIZED (
   ORDER BY retained_request.updated_at ASC, retained_request.id ASC
   LIMIT @limit_rows
 ),
-purged_requests AS (
-  UPDATE generation_requests
-  SET raw_analysis_output = NULL
-  WHERE id IN (SELECT id FROM eligible_requests)
+purged_analyses AS (
+  UPDATE generation_analyses
+  SET raw_output = '{}'::jsonb
+  WHERE request_id IN (SELECT id FROM eligible_requests)
+    AND raw_output <> '{}'::jsonb
 ),
 purged_courses AS (
   UPDATE courses

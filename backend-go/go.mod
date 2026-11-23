@@ -3,6 +3,7 @@ module github.com/Grimmjow06100/course-ai/backend-go
 go 1.27.0
 
 require (
+	github.com/caarlos0/env/v11 v11.4.1
 	github.com/clerk/clerk-sdk-go/v2 v2.7.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-jose/go-jose/v3 v3.0.5

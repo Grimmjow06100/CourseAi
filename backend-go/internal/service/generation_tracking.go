@@ -104,7 +104,7 @@ func enrichTracking(t *contract.GenerationTracking) {
 		if op.Status == domain.GenerationJobStatusCompleted {
 			t.Counts.JobsCompleted++
 		}
-		op.Retryable = (op.Status == domain.GenerationJobStatusFailed || op.Status == domain.GenerationJobStatusCancelled) && !t.IsOutOfScope && t.PipelineStatus != domain.PipelineStatusCompleted
+		op.Retryable = (op.Status == domain.GenerationJobStatusFailed || op.Status == domain.GenerationJobStatusCancelled) && !t.IsOutOfScope && t.PipelineStatus != domain.PipelineStatusCompleted && t.PipelineStatus != domain.PipelineStatusAwaitingClarification
 		if op.FailureCode != nil && *op.FailureCode == "operator_action_required" {
 			op.Retryable = false
 		}

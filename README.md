@@ -23,7 +23,7 @@ Le backend Go contient aujourd'hui :
 - une authentification Clerk avec ownership des demandes, jobs et formations ;
 - une base PostgreSQL locale via Docker Compose.
 
-La generation IA est cablee dans `cmd/api/app.go` via `internal/infrastructure/openai` et les prompts Markdown de `backend-go/prompts`.
+La generation IA est cablee dans le service separe `cmd/worker/app.go` via `internal/infrastructure/openai` et les prompts Markdown de `backend-go/prompts`.
 
 ## Stack
 
@@ -40,6 +40,7 @@ La generation IA est cablee dans `cmd/api/app.go` via `internal/infrastructure/o
 .
 ├── backend-go/           # backend Go officiel
 │   ├── cmd/api/          # point d'entree HTTP
+│   ├── cmd/worker/       # execution des jobs et appels IA
 │   ├── internal/         # code applicatif Go
 │   │   ├── contract/     # interfaces entre couches
 │   │   ├── domain/       # entites et regles metier pures
@@ -97,6 +98,10 @@ go mod download
 make migrate-up
 go run ./cmd/api
 ```
+
+Dans un second terminal depuis `backend-go`, lancer `go run ./cmd/worker`. Les deux services utilisent la meme base PostgreSQL. Le worker expose sa sante sur le port 8081 ; l’API reste disponible quand le worker est arrete.
+
+Le [guide de deploiement API/worker](backend-go/docs/api-worker-deployment.md) detaille les deux services Railway, leurs variables et la bascule.
 
 L'API demarre par defaut sur :
 
@@ -176,7 +181,7 @@ GENERATION_MAX_DAILY_PER_USER=10
 
 ```
 
-`OPENAI_API_KEY` est requise pour utiliser les routes de generation IA.
+`OPENAI_API_KEY` est requise uniquement pour le service worker, qui execute les jobs de generation IA.
 
 ## Routes HTTP
 
@@ -202,7 +207,8 @@ Generation IA :
 ```http
 GET  /api/generations
 POST /api/generations
-POST /api/generations/:requestID/clarifications
+POST /api/generations/:requestID/requirements/answers
+POST /api/generations/:requestID/requirements/confirm
 POST /api/generations/:requestID/structure
 POST /api/generations/:requestID/structure/retry
 POST /api/generations/lessons/:lessonID/content
@@ -214,13 +220,14 @@ DELETE /api/generations/:requestID
 GET  /api/generation-jobs/:jobID
 ```
 
-`POST /api/generations` persiste la demande, enfile un job d'analyse et retourne immediatement `202 Accepted`. Si l'analyse manque d'informations, le statut passe a `awaiting_clarification` sans conserver de worker actif. Sinon, la pipeline enfile automatiquement l'architecture.
-`POST /api/generations/:requestID/clarifications` valide et persiste les reponses ainsi que le brief confirme, puis enfile atomiquement le job d'architecture. Les valeurs envoyees doivent correspondre aux champs `value` des options retournees par le statut.
-`POST /api/generations/:requestID/structure` enfile la formation, ses modules et le plan des lessons. Cette route ne genere pas le contenu Markdown.
-`POST /api/generations/:requestID/structure/retry` relance uniquement l'etape structure sur une request `failed` dont l'echec vient de `architecture_generation` ou `lesson_plan_generation`; le body est le meme que `/structure` et les donnees partielles sont supprimees avant relance.
+`POST /api/generations` persiste la demande, sa session de collecte et un job d'analyse, puis retourne immediatement `202 Accepted`. L'analyse peut produire plusieurs questionnaires bornes avant de proposer un brief a confirmer.
+`POST /api/generations/:requestID/requirements/answers` valide et persiste les reponses du round courant, puis enfile un nouveau job d'analyse. Les valeurs envoyees doivent correspondre au type et aux options de chaque question.
+`POST /api/generations/:requestID/requirements/confirm` fige exactement la version courante du brief et enfile atomiquement le job d'architecture.
+`POST /api/generations/:requestID/structure` enfile la formation, ses modules et le plan des lessons a partir du brief deja confirme. Cette route ne prend pas de body et ne genere pas le contenu Markdown.
+`POST /api/generations/:requestID/structure/retry` relance uniquement l'etape structure sur une request `failed` dont l'echec vient de `architecture_generation` ou `lesson_plan_generation`; la route ne prend pas de body et les donnees partielles sont supprimees avant relance.
 `POST /api/generations/lessons/:lessonID/content` et `POST /api/generations/modules/:moduleID/contents` retournent aussi `202`; suivre leur etat avec `GET /api/generation-jobs/:jobID`.
 
-Le header `Idempotency-Key` est recommande sur `POST /api/generations` et est scope par Clerk User ID. Les migrations `00001` a `00009` doivent etre appliquees avant le demarrage. `00008` ajoute la reconciliation durable des echecs de jobs et les index operationnels ; `00009` indexe l'historique chronologique par proprietaire.
+Le header `Idempotency-Key` est recommande sur `POST /api/generations` et est scope par Clerk User ID. Toutes les migrations Goose, jusqu'a `00015_progressive_requirements.sql`, doivent etre appliquees avant le demarrage.
 
 ## Exemples rapides
 
@@ -244,55 +251,42 @@ Content-Type: application/json
 Repondre aux questions retournees lorsque `pipelineStatus` vaut `awaiting_clarification` :
 
 ```http
-POST /api/generations/:requestID/clarifications
+POST /api/generations/:requestID/requirements/answers
 Content-Type: application/json
 
 {
+  "roundId": "uuid",
+  "requirementsVersion": 4,
   "answers": [
-    { "questionId": "currentLevel", "selectedValues": ["beginner"] },
-    { "questionId": "targetLevel", "selectedValues": ["intermediate"] },
-    { "questionId": "goals", "selectedValues": ["deploy_applications"] }
-  ],
-  "title": "Formation Docker pour deployer une API backend",
-  "synopsis": "Une progression pratique pour comprendre Docker, creer des images et deployer une API conteneurisee.",
-  "language": "fr"
+    { "questionId": "current-level", "selectedValues": ["beginner"] },
+    { "questionId": "deployment-context", "text": "Une API Go en production" }
+  ]
 }
 ```
 
-Le backend reconstruit les niveaux et objectifs du brief a partir des reponses validees. Cette commande retourne le `jobId` du job d'architecture avec un statut `queued`.
+Le backend enfile un nouveau job d'analyse qui met a jour le brief, detecte les contradictions et decide s'il faut un autre questionnaire. Il ne confirme jamais implicitement le brief.
 
-Le polling de `GET /api/generations/:requestID/status` expose aussi `suggestedTitle`, `shortSynopsis`, les niveaux, l'objectif et la langue detectes. Le frontend dispose ainsi du premier jet complet avant d'envoyer les clarifications.
+Le polling de `GET /api/generations/:requestID/status` expose `analysis`, `requirements.draftBrief`, le questionnaire actif et `actionRequired`. Lorsque `actionRequired.type` vaut `confirm_requirements`, confirmer la version proposee :
 
-Generer la structure apres confirmation du premier jet :
+```http
+POST /api/generations/:requestID/requirements/confirm
+Content-Type: application/json
+
+{ "requirementsVersion": 6 }
+```
+
+La confirmation retourne le `jobId` du job d'architecture. La request de generation n'a pas de pourcentage artificiel : suivre `pipelineStatus`, `currentStep`, `requirements.status`, les jobs et `actionRequired`.
+
+Reenfiler la structure deja confirmee, si necessaire :
 
 ```http
 POST /api/generations/:requestID/structure
-Content-Type: application/json
-
-{
-  "title": "Formation Docker pour deployer une API backend",
-  "synopsis": "Une progression pratique pour comprendre Docker, creer des images et deployer une API conteneurisee.",
-  "currentLevel": "beginner",
-  "targetLevel": "intermediate",
-  "goals": ["Comprendre Docker", "Conteneuriser une API", "Preparer un deploiement"],
-  "language": "fr"
-}
 ```
 
 Relancer uniquement la structure apres un echec `architecture_generation` ou `lesson_plan_generation` :
 
 ```http
 POST /api/generations/:requestID/structure/retry
-Content-Type: application/json
-
-{
-  "title": "Formation Docker pour deployer une API backend",
-  "synopsis": "Une progression pratique pour comprendre Docker, creer des images et deployer une API conteneurisee.",
-  "currentLevel": "beginner",
-  "targetLevel": "intermediate",
-  "goals": ["Comprendre Docker", "Conteneuriser une API", "Preparer un deploiement"],
-  "language": "fr"
-}
 ```
 Generer le contenu d'une lesson :
 

@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useGenerationTracking } from '@/features/generation/tracking-api'
 import { CourseCurriculum } from './course-curriculum'
+import { CourseProgress } from './course-progress'
 
 function ListSection({
   title,
@@ -40,7 +41,9 @@ function ListSection({
 export function CourseOverview({ course }: { course: Course }) {
   const { t, i18n } = useTranslation()
   const lessons = course.modules.flatMap((module) => module.lessons)
-  const firstLesson = lessons.find((lesson) => lesson.hasContent)
+  const firstLesson =
+    lessons.find((lesson) => lesson.hasContent && !lesson.completed) ??
+    lessons.find((lesson) => lesson.hasContent)
   const available = lessons.filter((lesson) => lesson.hasContent).length
   useGenerationTracking(course.requestId)
   return (
@@ -67,7 +70,7 @@ export function CourseOverview({ course }: { course: Course }) {
               to="/courses/$courseId/lessons/$lessonId"
               params={{ courseId: course.id, lessonId: firstLesson.id }}
             >
-              {t('course.start')}
+              {t(course.progressPercent > 0 ? 'learning.resume' : 'course.start')}
             </Link>
           </Button>
         ) : null}
@@ -88,6 +91,7 @@ export function CourseOverview({ course }: { course: Course }) {
       <div className="grid gap-10 py-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div>
           <h2 className="mb-4 text-xl font-semibold">{t('course.curriculum')}</h2>
+          <CourseProgress course={course} />
           <CourseCurriculum course={course} />
         </div>
         <aside>
@@ -115,25 +119,6 @@ export function CourseOverview({ course }: { course: Course }) {
                 icon={CheckCircle2}
               />
               <ListSection title={t('course.skills')} values={course.acquiredSkills} icon={Flag} />
-              {course.finalProjectTitle ? (
-                <section className="border-l-2 border-border pl-4">
-                  <h2 className="flex items-center gap-2 text-base font-semibold">
-                    <Flag className="size-4 text-muted-foreground" />
-                    {t('course.finalProject')}
-                  </h2>
-                  <h3 className="mt-3 text-sm font-semibold">{course.finalProjectTitle}</h3>
-                  <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                    {course.finalProjectDescription}
-                  </p>
-                  {course.finalProjectConstraints.length ? (
-                    <ul className="mt-3 list-disc space-y-2 pl-4 text-xs leading-5 text-muted-foreground">
-                      {course.finalProjectConstraints.map((constraint) => (
-                        <li key={constraint}>{constraint}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </section>
-              ) : null}
             </CardContent>
           </Card>
         </aside>

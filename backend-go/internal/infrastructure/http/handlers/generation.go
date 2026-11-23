@@ -4,11 +4,9 @@ import (
 	"net/http"
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/infrastructure/http/dto"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/infrastructure/http/middlewares"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 type GenerationHandler struct {
@@ -68,7 +66,7 @@ func (h *GenerationHandler) Start(c *gin.Context) {
 	c.JSON(http.StatusAccepted, dto.GenerationStartedFromContract(started))
 }
 
-func (h *GenerationHandler) SubmitClarifications(c *gin.Context) {
+func (h *GenerationHandler) SubmitRequirementsAnswers(c *gin.Context) {
 	if h.commands == nil {
 		middlewares.AbortWithError(c, middlewares.ServiceUnavailable("generation service is unavailable", nil))
 		return
@@ -77,28 +75,38 @@ func (h *GenerationHandler) SubmitClarifications(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var request dto.SubmitClarificationsRequest
+	var request dto.SubmitRequirementsAnswersRequest
 	if !bindJSON(c, &request) {
 		return
 	}
-	language, err := domain.ParseCourseLanguage(request.Language)
+	params, err := request.ToContract(requestID)
 	if err != nil {
 		middlewares.AbortWithError(c, err)
 		return
 	}
-	answers := make([]domain.ClarificationAnswer, 0, len(request.Answers))
-	for _, answer := range request.Answers {
-		answers = append(answers, domain.ClarificationAnswer{
-			QuestionID:     answer.QuestionID,
-			SelectedValues: answer.SelectedValues,
-		})
+	started, err := h.commands.SubmitRequirementsAnswers(c.Request.Context(), params)
+	if err != nil {
+		middlewares.AbortWithError(c, err)
+		return
 	}
-	started, err := h.commands.SubmitClarifications(c.Request.Context(), contract.SubmitClarificationsParams{
-		RequestID: requestID,
-		Answers:   answers,
-		Title:     request.Title,
-		Synopsis:  request.Synopsis,
-		Language:  language,
+	c.JSON(http.StatusAccepted, dto.GenerationStartedFromContract(started))
+}
+
+func (h *GenerationHandler) ConfirmRequirements(c *gin.Context) {
+	if h.commands == nil {
+		middlewares.AbortWithError(c, middlewares.ServiceUnavailable("generation service is unavailable", nil))
+		return
+	}
+	requestID, ok := parseUUIDParam(c, "requestID")
+	if !ok {
+		return
+	}
+	var request dto.ConfirmRequirementsRequest
+	if !bindJSON(c, &request) {
+		return
+	}
+	started, err := h.commands.ConfirmRequirements(c.Request.Context(), contract.ConfirmRequirementsParams{
+		RequestID: requestID, RequirementsVersion: request.RequirementsVersion,
 	})
 	if err != nil {
 		middlewares.AbortWithError(c, err)
@@ -126,18 +134,10 @@ func (h *GenerationHandler) handleStructure(c *gin.Context, operation structureO
 		return
 	}
 
-	var request dto.GenerateStructureRequest
-	if !bindJSON(c, &request) {
-		return
-	}
-
-	params, err := generateStructureParamsFromRequest(requestID, request)
-	if err != nil {
-		middlewares.AbortWithError(c, err)
-		return
-	}
+	params := contract.GenerateStructureParams{RequestID: requestID}
 
 	var started contract.GenerationStarted
+	var err error
 	if operation == retryStructure {
 		started, err = h.commands.EnqueueStructureRetry(c.Request.Context(), params)
 	} else {
@@ -303,29 +303,4 @@ func (h *GenerationHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func generateStructureParamsFromRequest(requestID uuid.UUID, request dto.GenerateStructureRequest) (contract.GenerateStructureParams, error) {
-	currentLevel, err := domain.ParseLevel(request.CurrentLevel)
-	if err != nil {
-		return contract.GenerateStructureParams{}, err
-	}
-	targetLevel, err := domain.ParseLevel(request.TargetLevel)
-	if err != nil {
-		return contract.GenerateStructureParams{}, err
-	}
-	language, err := domain.ParseCourseLanguage(request.Language)
-	if err != nil {
-		return contract.GenerateStructureParams{}, err
-	}
-
-	return contract.GenerateStructureParams{
-		RequestID:    requestID,
-		Title:        request.Title,
-		Synopsis:     request.Synopsis,
-		CurrentLevel: currentLevel,
-		TargetLevel:  targetLevel,
-		Goals:        request.Goals,
-		Language:     language,
-	}, nil
 }

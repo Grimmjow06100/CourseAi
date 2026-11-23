@@ -13,7 +13,7 @@ import (
 
 func TestNewRouterRegistersHealthAndAPIRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	router := NewRouter(RouterConfig{AllowedOrigins: []string{"https://app.example.com"}, WorkerEnabled: true})
+	router := NewRouter(RouterConfig{AllowedOrigins: []string{"https://app.example.com"}})
 
 	health := httptest.NewRecorder()
 	router.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/health", nil))

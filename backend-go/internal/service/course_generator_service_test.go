@@ -10,43 +10,24 @@ import (
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/contract"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
-	"github.com/Grimmjow06100/course-ai/backend-go/internal/shared/pointer"
 	"github.com/google/uuid"
 )
 
 func TestNormalizeStructureParamsRequiresRequestID(t *testing.T) {
-	_, err := normalizeStructureParams(contract.GenerateStructureParams{
-		Title:        "Formation Linux",
-		Synopsis:     "Apprendre les bases de Linux.",
-		CurrentLevel: domain.LevelBeginner,
-		TargetLevel:  domain.LevelIntermediate,
-		Goals:        []string{"Comprendre Linux"},
-		Language:     domain.CourseLanguageFR,
-	})
+	_, err := normalizeStructureParams(contract.GenerateStructureParams{})
 	if !errors.Is(err, domain.ErrBlankField) {
 		t.Fatalf("expected blank field error, got %v", err)
 	}
 }
 
-func TestNormalizeStructureParamsNormalizesGoals(t *testing.T) {
+func TestNormalizeStructureParamsPreservesRequestID(t *testing.T) {
 	requestID := uuid.New()
-	params, err := normalizeStructureParams(contract.GenerateStructureParams{
-		RequestID:    requestID,
-		Title:        " Formation Linux ",
-		Synopsis:     " Apprendre Linux. ",
-		CurrentLevel: domain.LevelBeginner,
-		TargetLevel:  domain.LevelIntermediate,
-		Goals:        []string{" ", "Shell", " Administration "},
-		Language:     domain.CourseLanguageFR,
-	})
+	params, err := normalizeStructureParams(contract.GenerateStructureParams{RequestID: requestID})
 	if err != nil {
 		t.Fatalf("expected params to be valid: %v", err)
 	}
-	if params.Title != "Formation Linux" {
-		t.Fatalf("unexpected title: %q", params.Title)
-	}
-	if len(params.Goals) != 2 || params.Goals[0] != "Shell" || params.Goals[1] != "Administration" {
-		t.Fatalf("unexpected goals: %#v", params.Goals)
+	if params.RequestID != requestID {
+		t.Fatalf("unexpected request id: %s", params.RequestID)
 	}
 }
 
@@ -142,8 +123,8 @@ func TestEnqueueStructureRetryDeletesPartialCourseAndRestartsRequest(t *testing.
 	if updatedRequest.CompletedAt != nil {
 		t.Fatal("expected completed at to be cleared")
 	}
-	if updatedRequest.CurrentStep == nil || *updatedRequest.CurrentStep != "brief_confirmed" {
-		t.Fatalf("expected confirmed retry brief, got %#v", updatedRequest.CurrentStep)
+	if updatedRequest.CurrentStep == nil || *updatedRequest.CurrentStep != stepAnalysisCompleted {
+		t.Fatalf("expected architecture retry step, got %#v", updatedRequest.CurrentStep)
 	}
 	if updatedRequest.GenerationAttempt != request.GenerationAttempt+1 {
 		t.Fatal("expected a new generation attempt")
@@ -158,7 +139,7 @@ func TestRestartFromFailureClearsFailureState(t *testing.T) {
 	}
 
 	retryTime := now.Add(time.Hour)
-	if err := request.RestartFromFailure(stepAnalysisCompleted, 25, retryTime); err != nil {
+	if err := request.RestartFromFailure(stepAnalysisCompleted, retryTime); err != nil {
 		t.Fatalf("restart from failure: %v", err)
 	}
 
@@ -174,12 +155,9 @@ func TestRestartFromFailureClearsFailureState(t *testing.T) {
 	if request.CurrentStep == nil || *request.CurrentStep != stepAnalysisCompleted {
 		t.Fatalf("expected current step %s, got %#v", stepAnalysisCompleted, request.CurrentStep)
 	}
-	if request.ProgressPercent != 25 {
-		t.Fatalf("expected progress 25, got %d", request.ProgressPercent)
-	}
 }
 
-func TestGetGenerationStatusExposesAnalysisAndClarificationAction(t *testing.T) {
+func TestGetGenerationStatusExposesRequirementsQuestionnaireAction(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, time.August, 15, 10, 0, 0, 0, time.UTC)
@@ -190,32 +168,29 @@ func TestGetGenerationStatusExposesAnalysisAndClarificationAction(t *testing.T) 
 	if err := request.MarkRunning(stepAnalysis, now); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
-	unknown := domain.LevelUnknown
-	target := domain.LevelAdvanced
-	language := domain.CourseLanguageEN
-	title := "Linux administration"
-	synopsis := "Learn Linux progressively"
-	goal := "Administer Linux"
-	if err := request.ApplyAnalysis(domain.AnalysisSummary{
-		SuggestedTitle:       &title,
-		ShortSynopsis:        &synopsis,
-		DetectedCurrentLevel: &unknown,
-		DetectedTargetLevel:  &target,
-		DetectedGoal:         &goal,
-		DetectedLanguage:     &language,
-		ClarificationQuestions: []domain.ClarificationQuestion{{
-			ID:       domain.ClarificationIDCurrentLevel,
-			Question: "What is your current level?",
-			Options: []domain.ClarificationOption{
-				{Value: "beginner", Label: "Beginner"},
-				{Value: "intermediate", Label: "Intermediate"},
-			},
-		}},
-	}, now); err != nil {
-		t.Fatalf("apply analysis: %v", err)
+	brief := pipelineTargetBrief()
+	brief.CurrentLevel = domain.LevelUnknown
+	analysis := domain.GenerationAnalysis{
+		ID: uuid.New(), RequestID: request.ID, Version: 1,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   domain.AnalysisDecisionAskQuestions,
+		FieldsToClarify:            []domain.BriefFieldPath{"currentLevel"},
+		RawOutput:                  json.RawMessage(`{"decision":"ask_questions"}`),
+		PromptVersion:              "requirements-v2", CompletedAt: now,
 	}
-	if err := request.MarkAwaitingClarification(now); err != nil {
-		t.Fatalf("mark awaiting clarification: %v", err)
+	questionnaire := domain.QuestionnaireDraft{
+		Version: 1,
+		Questions: []domain.QuestionnaireQuestion{{
+			ID: "current-level", TargetFields: []domain.BriefFieldPath{"currentLevel"},
+			Type: domain.QuestionnaireQuestionSingleChoice, Question: "What is your current level?", Required: true,
+			Options: []domain.QuestionnaireOption{{Value: "beginner", Label: "Beginner"}, {Value: "intermediate", Label: "Intermediate"}},
+		}},
+		RawOutput: json.RawMessage(`{"questions":[{"id":"current-level"}]}`), PromptVersion: "requirements-v2",
+	}
+	if err := request.ApplyRequirementsAnalysis(analysis, domain.RequirementsUpdate{
+		DraftBrief: brief, MissingRequiredFields: []domain.BriefFieldPath{"currentLevel"},
+	}, &questionnaire, now); err != nil {
+		t.Fatalf("apply requirements analysis: %v", err)
 	}
 
 	service := NewCourseGeneratorService(fakeCourseAI{}, &fakeUnitOfWork{
@@ -225,10 +200,11 @@ func TestGetGenerationStatusExposesAnalysisAndClarificationAction(t *testing.T) 
 	if err != nil {
 		t.Fatalf("GetGenerationStatus() error = %v", err)
 	}
-	if status.SuggestedTitle == nil || *status.SuggestedTitle != title || status.DetectedLanguage == nil || *status.DetectedLanguage != language {
-		t.Fatalf("analysis draft is missing from status: %+v", status)
+	if status.Requirements.DraftBrief.Title != brief.Title || status.Requirements.CurrentQuestionnaire == nil {
+		t.Fatalf("requirements draft is missing from status: %+v", status)
 	}
-	if status.ActionRequired == nil || status.ActionRequired.Type != "submit_clarifications" || status.ActionRequired.URL != "/api/generations/"+request.ID.String()+"/clarifications" {
+	if status.ActionRequired == nil || status.ActionRequired.Type != "submit_requirements_answers" ||
+		status.ActionRequired.URL != "/api/generations/"+request.ID.String()+"/requirements/answers" {
 		t.Fatalf("clarification action is missing from status: %+v", status.ActionRequired)
 	}
 }
@@ -341,15 +317,7 @@ func TestAttachGeneratedContentRejectsActivityPolicyMismatch(t *testing.T) {
 }
 
 func validStructureParams(requestID uuid.UUID) contract.GenerateStructureParams {
-	return contract.GenerateStructureParams{
-		RequestID:    requestID,
-		Title:        "Formation Linux",
-		Synopsis:     "Apprendre les bases de Linux.",
-		CurrentLevel: domain.LevelBeginner,
-		TargetLevel:  domain.LevelIntermediate,
-		Goals:        []string{"Comprendre Linux"},
-		Language:     domain.CourseLanguageFR,
-	}
+	return contract.GenerateStructureParams{RequestID: requestID}
 }
 
 func analyzedGenerationRequest(t *testing.T, now time.Time) domain.GenerationRequest {
@@ -362,22 +330,17 @@ func analyzedGenerationRequest(t *testing.T, now time.Time) domain.GenerationReq
 	if err := request.MarkRunning(stepAnalysis, now); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
-	level := domain.LevelBeginner
-	targetLevel := domain.LevelIntermediate
-	goal := "Comprendre Linux"
-	language := domain.CourseLanguageFR
-	if err := request.ApplyAnalysis(domain.AnalysisSummary{
-		SuggestedTitle:       pointer.To("Formation Linux"),
-		ShortSynopsis:        pointer.To("Apprendre les bases de Linux."),
-		DetectedCurrentLevel: &level,
-		DetectedTargetLevel:  &targetLevel,
-		DetectedGoal:         &goal,
-		DetectedLanguage:     &language,
-	}, now); err != nil {
-		t.Fatalf("apply analysis: %v", err)
+	analysis := domain.GenerationAnalysis{
+		ID: uuid.New(), RequestID: request.ID, Version: 1,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   domain.AnalysisDecisionReadyForConfirmation, RawOutput: json.RawMessage(`{"decision":"ready_for_confirmation"}`),
+		PromptVersion: "requirements-v2", CompletedAt: now,
 	}
-	if err := request.UpdateProgress(stepAnalysisCompleted, 25, now); err != nil {
-		t.Fatalf("update progress: %v", err)
+	if err := request.ApplyRequirementsAnalysis(analysis, domain.RequirementsUpdate{DraftBrief: pipelineTargetBrief()}, nil, now); err != nil {
+		t.Fatalf("apply requirements analysis: %v", err)
+	}
+	if err := request.ConfirmRequirements(request.RequirementsSession.Version, now); err != nil {
+		t.Fatalf("confirm requirements: %v", err)
 	}
 	return request
 }
@@ -392,7 +355,7 @@ func (c fixedClock) Now() time.Time {
 
 type fakeCourseAI struct{}
 
-func (fakeCourseAI) AnalyzePrompt(context.Context, contract.AnalysisInput) (contract.AnalysisOutput, error) {
+func (fakeCourseAI) AnalyzeRequirements(context.Context, contract.RequirementsAnalysisInput) (contract.RequirementsAnalysisOutput, error) {
 	panic("not used")
 }
 
@@ -574,13 +537,22 @@ func (r fakeGenerationRequestRepository) ListGenerationRequests(_ context.Contex
 			continue
 		}
 		title := request.InitialUserPrompt
-		if request.SuggestedTitle != nil {
-			title = *request.SuggestedTitle
+		if request.RequirementsSession != nil && request.RequirementsSession.DraftBrief.Title != "" {
+			title = request.RequirementsSession.DraftBrief.Title
 		}
+		if request.ConfirmedBrief != nil {
+			title = request.ConfirmedBrief.Title
+		}
+		requirementsStatus := domain.RequirementsCollecting
+		if request.RequirementsSession != nil {
+			requirementsStatus = request.RequirementsSession.Status
+		}
+		isOutOfScope := request.LatestAnalysis != nil && request.LatestAnalysis.Decision == domain.AnalysisDecisionOutOfScope
 		items = append(items, contract.GenerationSummary{
 			RequestID: request.ID, InitialUserPrompt: request.InitialUserPrompt, Title: title,
 			PipelineStatus: request.PipelineStatus, CurrentStep: request.CurrentStep,
-			ProgressPercent: request.ProgressPercent, IsOutOfScope: request.IsOutOfScope,
+			GenerationAttempt: request.GenerationAttempt, RequirementsStatus: requirementsStatus,
+			IsOutOfScope: isOutOfScope, RequiresUserAction: request.PipelineStatus == domain.PipelineStatusAwaitingClarification,
 			FailureMessage: request.FailureMessage, CreatedAt: request.CreatedAt, UpdatedAt: request.UpdatedAt,
 		})
 	}
@@ -621,23 +593,37 @@ func (r fakeGenerationRequestRepository) FindGenerationStatusByID(_ context.Cont
 	if !ok {
 		return contract.GenerationStatus{}, contract.ErrGenerationRequestNotFound
 	}
-	return contract.GenerationStatus{
-		RequestID:              request.ID,
-		PipelineStatus:         request.PipelineStatus,
-		CurrentStep:            request.CurrentStep,
-		ProgressPercent:        request.ProgressPercent,
-		FailureMessage:         request.FailureMessage,
-		IsOutOfScope:           request.IsOutOfScope,
-		ErrorMessage:           request.ErrorMessage,
-		WarningMessage:         request.WarningMessage,
-		SuggestedTitle:         request.SuggestedTitle,
-		ShortSynopsis:          request.ShortSynopsis,
-		DetectedCurrentLevel:   request.DetectedCurrentLevel,
-		DetectedTargetLevel:    request.DetectedTargetLevel,
-		DetectedGoal:           request.DetectedGoal,
-		DetectedLanguage:       request.DetectedLanguage,
-		ClarificationQuestions: request.ClarificationQuestions,
-	}, nil
+	status := contract.GenerationStatus{
+		GenerationAttempt: request.GenerationAttempt,
+		RequestID:         request.ID,
+		PipelineStatus:    request.PipelineStatus,
+		CurrentStep:       request.CurrentStep,
+		FailureMessage:    request.FailureMessage,
+		ConfirmedBrief:    request.ConfirmedBrief,
+	}
+	if request.LatestAnalysis != nil {
+		status.Analysis = &contract.GenerationAnalysisStatus{
+			Version: request.LatestAnalysis.Version, Decision: request.LatestAnalysis.Decision,
+			FieldsToClarify:  request.LatestAnalysis.FieldsToClarify,
+			OutOfScopeReason: request.LatestAnalysis.OutOfScopeReason,
+			WarningMessage:   request.LatestAnalysis.WarningMessage,
+		}
+	}
+	if request.RequirementsSession != nil {
+		session := request.RequirementsSession
+		status.Requirements = contract.RequirementsCollectionStatus{
+			Version: session.Version, Status: session.Status, DraftBrief: session.DraftBrief,
+			MissingRequiredFields: session.MissingRequiredFields, Assumptions: session.Assumptions,
+			Conflicts: session.Conflicts,
+		}
+		if session.CurrentRound != nil && session.Status == domain.RequirementsAwaitingAnswer {
+			status.Requirements.CurrentQuestionnaire = &contract.ActiveQuestionnaire{
+				RoundID: session.CurrentRound.ID, Sequence: session.CurrentRound.Sequence,
+				Version: session.CurrentRound.Version, Questions: session.CurrentRound.Questions,
+			}
+		}
+	}
+	return status, nil
 }
 
 func (r fakeGenerationRequestRepository) GetGenerationAdmissionUsage(context.Context, string, time.Time) (contract.GenerationAdmissionUsage, error) {

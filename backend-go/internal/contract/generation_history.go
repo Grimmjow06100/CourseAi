@@ -17,18 +17,19 @@ type GenerationHistoryFilters struct {
 // GenerationSummary is the read projection used to resume a generation without
 // loading raw AI outputs or the complete generated course graph.
 type GenerationSummary struct {
-	GenerationAttempt int
-	ContentComplete   bool
-	RequestID         uuid.UUID
-	CourseID          *uuid.UUID
-	InitialUserPrompt string
-	Title             string
-	PipelineStatus    domain.GenerationPipelineStatus
-	CourseStatus      *domain.CourseGenerationStatus
-	CurrentStep       *string
-	ProgressPercent   int
-	IsOutOfScope      bool
-	FailureMessage    *string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	GenerationAttempt  int
+	ContentComplete    bool
+	RequestID          uuid.UUID
+	CourseID           *uuid.UUID
+	InitialUserPrompt  string
+	Title              string
+	PipelineStatus     domain.GenerationPipelineStatus
+	RequirementsStatus domain.RequirementsSessionStatus
+	CourseStatus       *domain.CourseGenerationStatus
+	CurrentStep        *string
+	IsOutOfScope       bool
+	RequiresUserAction bool
+	FailureMessage     *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }

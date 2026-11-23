@@ -3,6 +3,7 @@
 package postgresintegration_test
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/infrastructure/postgres"
 	"github.com/Grimmjow06100/course-ai/backend-go/tests/testkit"
+	"github.com/google/uuid"
 )
 
 func TestGenerationHistoryIsScopedAndPaginated(t *testing.T) {
@@ -40,7 +42,7 @@ func TestGenerationHistoryIsScopedAndPaginated(t *testing.T) {
 	}
 }
 
-func TestGenerationRequestClarificationRoundTrip(t *testing.T) {
+func TestGenerationRequestRequirementsRoundTrip(t *testing.T) {
 	ctx, pool := testkit.OpenPostgres(t, 30*time.Second)
 	tx := testkit.BeginRollback(t, ctx, pool)
 	repository := postgres.NewGenerationRequestRepository(tx)
@@ -53,32 +55,27 @@ func TestGenerationRequestClarificationRoundTrip(t *testing.T) {
 	if err := request.MarkRunning("analysis", now); err != nil {
 		t.Fatalf("mark analysis running: %v", err)
 	}
-	unknown := domain.LevelUnknown
-	target := domain.LevelAdvanced
-	language := domain.CourseLanguageEN
-	title := "Linux administration"
-	synopsis := "Learn to administer Linux in production"
-	goal := "Administer Linux systems"
-	if err := request.ApplyAnalysis(domain.AnalysisSummary{
-		SuggestedTitle:       &title,
-		ShortSynopsis:        &synopsis,
-		DetectedCurrentLevel: &unknown,
-		DetectedTargetLevel:  &target,
-		DetectedGoal:         &goal,
-		DetectedLanguage:     &language,
-		ClarificationQuestions: []domain.ClarificationQuestion{{
-			ID:       domain.ClarificationIDCurrentLevel,
-			Question: "What is your current Linux level?",
-			Options: []domain.ClarificationOption{
-				{Value: "beginner", Label: "Beginner"},
-				{Value: "intermediate", Label: "Intermediate"},
-			},
-		}},
-	}, now); err != nil {
-		t.Fatalf("apply analysis: %v", err)
+	draft := integrationTargetBrief()
+	draft.CurrentLevel = domain.LevelUnknown
+	firstAnalysis := domain.GenerationAnalysis{
+		ID: uuid.New(), RequestID: request.ID, Version: 1,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   domain.AnalysisDecisionAskQuestions, FieldsToClarify: []domain.BriefFieldPath{"currentLevel"},
+		RawOutput: json.RawMessage(`{"decision":"ask_questions"}`), PromptVersion: "requirements-v2", CompletedAt: now,
 	}
-	if err := request.MarkAwaitingClarification(now); err != nil {
-		t.Fatalf("mark awaiting clarification: %v", err)
+	questionnaire := domain.QuestionnaireDraft{
+		Version: 1,
+		Questions: []domain.QuestionnaireQuestion{{
+			ID: "current-level", TargetFields: []domain.BriefFieldPath{"currentLevel"},
+			Type: domain.QuestionnaireQuestionSingleChoice, Question: "What is your current Linux level?", Required: true,
+			Options: []domain.QuestionnaireOption{{Value: "beginner", Label: "Beginner"}, {Value: "intermediate", Label: "Intermediate"}},
+		}},
+		RawOutput: json.RawMessage(`{"questions":[{"id":"current-level"}]}`), PromptVersion: "requirements-v2",
+	}
+	if err := request.ApplyRequirementsAnalysis(firstAnalysis, domain.RequirementsUpdate{
+		DraftBrief: draft, MissingRequiredFields: []domain.BriefFieldPath{"currentLevel"},
+	}, &questionnaire, now); err != nil {
+		t.Fatalf("apply requirements analysis: %v", err)
 	}
 	if _, err := repository.SaveGenerationRequest(ctx, request); err != nil {
 		t.Fatalf("save awaiting request: %v", err)
@@ -88,41 +85,80 @@ func TestGenerationRequestClarificationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lock awaiting request: %v", err)
 	}
-	if locked.PipelineStatus != domain.PipelineStatusAwaitingClarification || len(locked.ClarificationQuestions) != 1 {
+	if locked.PipelineStatus != domain.PipelineStatusAwaitingClarification || locked.RequirementsSession == nil ||
+		locked.RequirementsSession.CurrentRound == nil || len(locked.RequirementsSession.CurrentRound.Questions) != 1 {
 		t.Fatalf("unexpected awaiting request: %+v", locked)
 	}
-	if err := locked.SubmitClarifications([]domain.ClarificationAnswer{{
-		QuestionID:     domain.ClarificationIDCurrentLevel,
+	roundID := locked.RequirementsSession.CurrentRound.ID
+	if err := locked.SubmitRequirementsAnswers(roundID, []domain.QuestionnaireAnswer{{
+		QuestionID:     "current-level",
 		SelectedValues: []string{"beginner"},
-	}}, title, synopsis, language, now.Add(time.Second)); err != nil {
-		t.Fatalf("submit clarifications: %v", err)
+	}}, now.Add(time.Second)); err != nil {
+		t.Fatalf("submit requirements answers: %v", err)
 	}
 	if _, err := repository.UpdateGenerationRequest(ctx, locked); err != nil {
-		t.Fatalf("persist clarifications: %v", err)
+		t.Fatalf("persist requirements answers: %v", err)
+	}
+
+	answered, err := repository.FindGenerationRequestByID(ctx, request.ID)
+	if err != nil {
+		t.Fatalf("reload answered request: %v", err)
+	}
+	if answered.PipelineStatus != domain.PipelineStatusQueued || answered.ConfirmedBrief != nil ||
+		answered.RequirementsSession.Status != domain.RequirementsCollecting || len(answered.RequirementsSession.Answers) != 1 {
+		t.Fatalf("answered request was not resumed: %+v", answered)
+	}
+	if err := answered.MarkRunning("analysis", now.Add(2*time.Second)); err != nil {
+		t.Fatalf("mark follow-up analysis running: %v", err)
+	}
+	secondAnalysis := domain.GenerationAnalysis{
+		ID: uuid.New(), RequestID: answered.ID, Version: 2,
+		BasedOnRequirementsVersion: answered.RequirementsSession.Version,
+		Decision:                   domain.AnalysisDecisionReadyForConfirmation,
+		RawOutput:                  json.RawMessage(`{"decision":"ready_for_confirmation"}`), PromptVersion: "requirements-v2",
+		CompletedAt: now.Add(2 * time.Second),
+	}
+	completeBrief := integrationTargetBrief()
+	if err := answered.ApplyRequirementsAnalysis(secondAnalysis, domain.RequirementsUpdate{DraftBrief: completeBrief}, nil, now.Add(2*time.Second)); err != nil {
+		t.Fatalf("apply final requirements analysis: %v", err)
+	}
+	if err := answered.ConfirmRequirements(answered.RequirementsSession.Version, now.Add(3*time.Second)); err != nil {
+		t.Fatalf("confirm requirements: %v", err)
+	}
+	if _, err := repository.UpdateGenerationRequest(ctx, answered); err != nil {
+		t.Fatalf("persist confirmed requirements: %v", err)
 	}
 
 	persisted, err := repository.FindGenerationRequestByID(ctx, request.ID)
 	if err != nil {
-		t.Fatalf("reload clarified request: %v", err)
+		t.Fatalf("reload confirmed request: %v", err)
 	}
-	if persisted.PipelineStatus != domain.PipelineStatusQueued || persisted.ConfirmedBrief == nil {
-		t.Fatalf("clarified request was not resumed: %+v", persisted)
-	}
-	if persisted.ConfirmedBrief.CurrentLevel != domain.LevelBeginner || persisted.ConfirmedBrief.TargetLevel != domain.LevelAdvanced {
-		t.Fatalf("unexpected persisted brief: %+v", persisted.ConfirmedBrief)
-	}
-	if len(persisted.ClarificationAnswers) != 1 || persisted.ClarificationVersion != 1 || persisted.ClarificationsSubmittedAt == nil {
-		t.Fatalf("clarification metadata was not persisted: %+v", persisted)
+	if persisted.PipelineStatus != domain.PipelineStatusQueued || persisted.ConfirmedBrief == nil ||
+		persisted.RequirementsSession.Status != domain.RequirementsCompleted || persisted.LatestAnalysis.Version != 2 {
+		t.Fatalf("confirmed requirements were not persisted: %+v", persisted)
 	}
 
 	status, err := repository.FindGenerationStatusByID(ctx, request.ID)
 	if err != nil {
 		t.Fatalf("read generation status: %v", err)
 	}
-	if status.PipelineStatus != domain.PipelineStatusQueued || len(status.ClarificationQuestions) != 1 ||
-		status.SuggestedTitle == nil || *status.SuggestedTitle != title ||
-		status.DetectedCurrentLevel == nil || *status.DetectedCurrentLevel != domain.LevelUnknown ||
-		status.DetectedLanguage == nil || *status.DetectedLanguage != language {
+	if status.PipelineStatus != domain.PipelineStatusQueued || status.Requirements.Status != domain.RequirementsCompleted ||
+		status.ConfirmedBrief == nil || status.Analysis == nil || status.Analysis.Decision != domain.AnalysisDecisionReadyForConfirmation {
 		t.Fatalf("unexpected generation status: %+v", status)
+	}
+}
+
+func integrationTargetBrief() domain.TargetBrief {
+	audience := "System administrators"
+	return domain.TargetBrief{
+		Title: "Linux administration", Synopsis: "Learn to administer Linux in production", Subject: "Linux",
+		CurrentLevel: domain.LevelBeginner, TargetLevel: domain.LevelAdvanced,
+		Goals: []string{"Administer Linux systems"}, Language: domain.CourseLanguageEN, TargetAudience: &audience,
+		Scope:    domain.ScopeDefinition{Depth: domain.ScopeDepthProfessional},
+		Schedule: domain.ScheduleConstraints{Mode: domain.ScheduleModeFlexible, Pace: domain.LearningPaceStandard},
+		Pedagogy: domain.PedagogyPreferences{Format: domain.LearningFormatTheory, FeedbackMode: domain.FeedbackOnDemand},
+		Assessment: domain.AssessmentDefinition{
+			Methods: []domain.AssessmentMethod{domain.AssessmentSelfCheck}, SuccessCriteria: []string{"Administer a Linux host"},
+		},
 	}
 }

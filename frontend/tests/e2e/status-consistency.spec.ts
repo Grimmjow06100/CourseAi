@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { courseId, mockApi, requestId, tracking } from './mock-api'
+import { mockTrackingStatus, courseId, mockApi, requestId, tracking } from './mock-api'
 
 test('keeps completed content accessible and refreshes status without retrying generation', async ({
   page,
@@ -7,6 +7,7 @@ test('keeps completed content accessible and refreshes status without retrying g
   await page.addInitScript(() => localStorage.setItem('course-ai-language', 'fr'))
   await mockApi(page)
   let complete = false
+  await mockTrackingStatus(page, () => tracking(complete ? 'completed' : 'failed'))
   let mutations = 0
   page.on('request', (request) => {
     if (request.method() === 'POST') mutations++

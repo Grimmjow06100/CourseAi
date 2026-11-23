@@ -1,5 +1,6 @@
+import { statusFixture } from '../../src/test/requirements-fixture'
 import { expect, test } from '@playwright/test'
-import { mockApi, requestId, tracking } from './mock-api'
+import { mockApi, requestId } from './mock-api'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('course-ai-language', 'fr'))
@@ -44,9 +45,16 @@ test('retries the generation with the original prompt and idempotency key after 
 
 test('continues generation polling after refreshing a rejected token', async ({ page }) => {
   let reads = 0
-  await page.route(`**/api/generations/${requestId}/tracking`, async (route) => {
+  await page.route(`**/api/generations/${requestId}/status`, async (route) => {
     reads++
-    if (reads === 1) return route.fulfill({ json: tracking('running') })
+    if (reads === 1) {
+      const status = statusFixture()
+      status.pipelineStatus = 'running'
+      status.actionRequired = null
+      status.requirements.status = 'collecting'
+      status.requirements.currentQuestionnaire = null
+      return route.fulfill({ json: status })
+    }
     if (reads === 2)
       return route.fulfill({ status: 401, json: { code: 'unauthenticated', message: 'Invalid token' } })
     return route.fallback()

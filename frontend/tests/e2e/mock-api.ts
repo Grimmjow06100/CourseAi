@@ -1,3 +1,4 @@
+import { accepted, statusFixture, readyFixture, completeFixture } from '../../src/test/requirements-fixture'
 import type { GenerationTracking } from '../../src/shared/api/types'
 import type { Page } from '@playwright/test'
 
@@ -24,6 +25,8 @@ const lessonBase = {
 function lesson(hasContent: boolean) {
   return {
     ...lessonBase,
+    completed: false,
+    completedAt: null,
     hasContent,
     hasStructuredActivities: hasContent,
     contentMarkdown: hasContent
@@ -75,6 +78,8 @@ export function course(hasContent: boolean) {
     finalProjectDescription: 'Configurer un serveur.',
     finalProjectConstraints: ['Documenter les commandes'],
     totalDurationMinutes: 35,
+    progressPercent: 0,
+    completed: false,
     modules: [
       {
         id: moduleId,
@@ -85,6 +90,7 @@ export function course(hasContent: boolean) {
         keyLearningPoints: ['Shell'],
         totalDurationMinutes: 35,
         lessons: [lesson(hasContent)],
+        completed: false,
         createdAt: '2026-09-04T10:00:00Z',
         updatedAt: '2026-09-04T10:00:00Z',
       },
@@ -174,6 +180,8 @@ export function tracking(
 
 export async function mockApi(page: Page) {
   let clarified = false
+  let answered = false
+  let analysisReads = 0
   let contentGenerated = false
   let solutionRequests = 0
   await page.route('http://api.course-ai.test/**', async (route) => {
@@ -238,78 +246,37 @@ export async function mockApi(page: Page) {
         ),
       )
     if (url.pathname === `/api/generations/${requestId}/events`) return json({ items: [], nextCursor: null })
-    if (url.pathname === `/api/generations/${requestId}/status`)
-      return json(
-        clarified
-          ? {
-              requestId,
-              courseId,
-              pipelineStatus: 'completed',
-              courseStatus: 'completed',
-              currentStep: 'completed',
-              progressPercent: 100,
-              failureMessage: null,
-              isOutOfScope: false,
-              errorMessage: null,
-              warningMessage: null,
-              suggestedTitle: 'Linux de zéro à autonome',
-              shortSynopsis: 'Un parcours Linux.',
-              detectedCurrentLevel: 'beginner',
-              detectedTargetLevel: 'intermediate',
-              detectedGoal: 'Administrer Linux',
-              detectedLanguage: 'fr',
-              clarificationQuestions: [],
-              actionRequired: null,
-            }
-          : {
-              requestId,
-              courseId: null,
-              pipelineStatus: 'awaiting_clarification',
-              courseStatus: null,
-              currentStep: 'awaiting_clarification',
-              progressPercent: 25,
-              failureMessage: null,
-              isOutOfScope: false,
-              errorMessage: null,
-              warningMessage: null,
-              suggestedTitle: 'Linux de zéro à autonome',
-              shortSynopsis: 'Un parcours Linux pratique.',
-              detectedCurrentLevel: 'unknown',
-              detectedTargetLevel: 'intermediate',
-              detectedGoal: 'Administrer Linux',
-              detectedLanguage: 'fr',
-              clarificationQuestions: [
-                {
-                  id: 'currentLevel',
-                  question: 'Quel est votre niveau actuel ?',
-                  options: [
-                    { value: 'beginner', label: 'Débutant' },
-                    { value: 'intermediate', label: 'Intermédiaire' },
-                  ],
-                  allowMultiple: false,
-                },
-              ],
-              actionRequired: {
-                type: 'submit_clarifications',
-                url: `/api/generations/${requestId}/clarifications`,
-              },
-            },
-      )
-    if (url.pathname === `/api/generations/${requestId}/clarifications` && request.method() === 'POST') {
+    if (url.pathname === `/api/generations/${requestId}/status`) {
+      if (clarified) return json(completeFixture())
+      if (answered) {
+        if (analysisReads++ === 0) {
+          const current = readyFixture()
+          return json({
+            ...current,
+            pipelineStatus: 'running',
+            currentStep: 'analysis',
+            actionRequired: null,
+            requirements: { ...current.requirements, status: 'collecting' },
+          })
+        }
+        return json(readyFixture())
+      }
+      return json(statusFixture())
+    }
+    if (
+      url.pathname === `/api/generations/${requestId}/requirements/answers` &&
+      request.method() === 'POST'
+    ) {
+      answered = true
+      return json(accepted, 202)
+    }
+    if (
+      url.pathname === `/api/generations/${requestId}/requirements/confirm` &&
+      request.method() === 'POST'
+    ) {
       clarified = true
       contentGenerated = true
-      return json(
-        {
-          jobId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-          requestId,
-          status: 'running',
-          jobStatus: 'queued',
-          statusUrl: `/api/generations/${requestId}/status`,
-          jobStatusUrl: '/api/generation-jobs/job',
-          resultUrl: `/api/generations/${requestId}/result`,
-        },
-        202,
-      )
+      return json(accepted, 202)
     }
     if (url.pathname === `/api/generations/${requestId}/jobs`) return json([])
     if (url.pathname === `/api/courses/${courseId}`) return json(course(contentGenerated))
@@ -346,4 +313,21 @@ export async function mockApi(page: Page) {
       contentGenerated = value
     },
   }
+}
+
+// Keep the primary status projection consistent with tracking in non-questionnaire scenarios.
+export async function mockTrackingStatus(page: Page, snapshot: () => GenerationTracking) {
+  await page.route(`**/api/generations/${requestId}/status`, (route) => {
+    const tracking = snapshot()
+    return route.fulfill({
+      json: {
+        ...completeFixture(),
+        courseId: tracking.courseId,
+        pipelineStatus: tracking.pipelineStatus,
+        contentComplete: tracking.contentComplete,
+        generationAttempt: tracking.generationAttempt,
+        currentStep: 'lesson_content_generation',
+      },
+    })
+  })
 }

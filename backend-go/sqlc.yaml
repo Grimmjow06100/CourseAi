@@ -17,6 +17,8 @@ sql:
       - "migrations/00012_generation_tracking.sql"
       - "migrations/00013_generation_event_retention.sql"
       - "migrations/00014_lesson_completion.sql"
+      - "migrations/00015_progressive_requirements.sql"
+      - "migrations/00017_generation_request_timestamps.sql"
     queries: "internal/db/queries"
     gen:
       go:

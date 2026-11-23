@@ -1,12 +1,156 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestLoadAPIPopulatesNestedConfiguration(t *testing.T) {
+	setAPIEnvironment(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("PORT", "9090")
+	t.Setenv("HTTP_READ_TIMEOUT", "12s")
+	t.Setenv("CORS_ALLOWED_ORIGINS", " https://app.example.com,https://admin.example.com ")
+	t.Setenv("CLERK_AUTHORIZED_PARTIES", "https://app.example.com")
+	t.Setenv("GENERATION_MAX_PENDING_JOBS", "750")
+
+	// Worker-only settings must not be parsed by the API process.
+	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
+	t.Setenv("GENERATION_WORKER_CONCURRENCY", "invalid-and-unused")
+
+	cfg, err := LoadAPI()
+	if err != nil {
+		t.Fatalf("LoadAPI() error = %v", err)
+	}
+	if cfg.HTTP.Address != ":9090" || cfg.HTTP.ReadTimeout != 12*time.Second {
+		t.Fatalf("unexpected HTTP config: %+v", cfg.HTTP)
+	}
+	if len(cfg.HTTP.AllowedOrigins) != 2 || cfg.Clerk.SecretKey != "sk_test_fixture" {
+		t.Fatalf("unexpected API security config: HTTP=%+v Clerk=%+v", cfg.HTTP, cfg.Clerk)
+	}
+	if cfg.Generation.Queue.MaxPendingJobs != 750 || cfg.Database.MaxConnections != 10 {
+		t.Fatalf("unexpected nested config: %+v", cfg)
+	}
+}
+
+func TestLoadWorkerPopulatesNestedConfiguration(t *testing.T) {
+	setWorkerEnvironment(t)
+	t.Setenv("PORT", "9010")
+	t.Setenv("GENERATION_WORKER_CONCURRENCY", "2")
+	t.Setenv("GENERATION_JOB_POLL_INTERVAL", "20ms")
+	t.Setenv("GENERATION_JOB_LEASE_DURATION", "2s")
+	t.Setenv("GENERATION_JOB_HEARTBEAT_INTERVAL", "200ms")
+	t.Setenv("GENERATION_JOB_DEFAULT_TIMEOUT", "4s")
+	t.Setenv("GENERATION_JOB_REAPER_INTERVAL", "500ms")
+	t.Setenv("GENERATION_JOB_RETRY_BASE_DELAY", "30ms")
+	t.Setenv("GENERATION_JOB_RETRY_MAX_DELAY", "1s")
+
+	// API-only settings must not be parsed by the worker process.
+	t.Setenv("HTTP_READ_TIMEOUT", "invalid-and-unused")
+
+	cfg, err := LoadWorker()
+	if err != nil {
+		t.Fatalf("LoadWorker() error = %v", err)
+	}
+	if cfg.Worker.HealthAddress != ":9010" || cfg.Worker.Concurrency != 2 || cfg.Worker.PollInterval != 20*time.Millisecond {
+		t.Fatalf("unexpected worker config: %+v", cfg.Worker)
+	}
+	if cfg.OpenAI.Model != "test-model" || cfg.Generation.Queue.MaxPendingJobs != 500 {
+		t.Fatalf("unexpected worker dependencies: OpenAI=%+v Generation=%+v", cfg.OpenAI, cfg.Generation)
+	}
+}
+
+func TestExplicitAddressesOverrideRailwayPort(t *testing.T) {
+	setAPIEnvironment(t)
+	t.Setenv("PORT", "9090")
+	t.Setenv("HTTP_ADDR", ":7070")
+	apiConfig, err := LoadAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if apiConfig.HTTP.Address != ":7070" {
+		t.Fatalf("API address = %q, want :7070", apiConfig.HTTP.Address)
+	}
+
+	setWorkerEnvironment(t)
+	t.Setenv("PORT", "9010")
+	t.Setenv("WORKER_HEALTH_ADDR", ":9011")
+	workerConfig, err := LoadWorker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if workerConfig.Worker.HealthAddress != ":9011" {
+		t.Fatalf("worker health address = %q, want :9011", workerConfig.Worker.HealthAddress)
+	}
+}
+
+func TestLoadAPIRejectsUnsafeProductionOrigin(t *testing.T) {
+	setAPIEnvironment(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
+	if _, err := LoadAPI(); err == nil {
+		t.Fatal("expected an HTTP production origin to be rejected")
+	}
+}
+
+func TestLoadWorkerRejectsInvalidExecutionConfiguration(t *testing.T) {
+	tests := []struct{ key, value string }{
+		{"GENERATION_MAX_PENDING_JOBS", "0"},
+		{"GENERATION_WORKER_ENABLED", "false"},
+		{"GENERATION_WORKER_CONCURRENCY", "0"},
+		{"OPENAI_API_KEY", ""},
+		{"OPENAI_MODEL", " "},
+		{"PROMPTS_DIR", " "},
+		{"OPENAI_MAX_OUTPUT_TOKENS", "255"},
+		{"OPENAI_MAX_RETRIES", "2"},
+	}
+	for _, test := range tests {
+		t.Run(test.key+test.value, func(t *testing.T) {
+			setWorkerEnvironment(t)
+			t.Setenv(test.key, test.value)
+			if _, err := LoadWorker(); err == nil {
+				t.Fatal("expected configuration rejection")
+			}
+		})
+	}
+}
+
+func TestLoadRejectsMalformedTaggedValue(t *testing.T) {
+	setAPIEnvironment(t)
+	t.Setenv("DB_MAX_CONNS", "many")
+	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "MaxConnections") {
+		t.Fatalf("error = %v, want tagged parse error", err)
+	}
+}
+
+func TestLoadDatabaseRequiresURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	if _, err := LoadDatabase(); err == nil {
+		t.Fatal("expected DATABASE_URL to be required")
+	}
+}
+
+func TestDefaultWorkerConfigIsValid(t *testing.T) {
+	cfg := DefaultWorkerConfig()
+	if cfg.HealthAddress != defaultWorkerHealthAddress {
+		t.Fatalf("health address = %q", cfg.HealthAddress)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("default worker config: %v", err)
+	}
+}
+
+func TestWorkerConfigRejectsUnsafeHeartbeat(t *testing.T) {
+	cfg := DefaultWorkerConfig()
+	cfg.HeartbeatInterval = cfg.LeaseDuration / 2
+	if err := cfg.Validate(); !errors.Is(err, ErrInvalidWorkerConfig) {
+		t.Fatalf("error = %v, want ErrInvalidWorkerConfig", err)
+	}
+}
 
 func TestLoadDotEnvLoadsValuesWithoutOverwritingEnvironment(t *testing.T) {
 	directory := t.TempDir()
@@ -20,14 +164,8 @@ func TestLoadDotEnvLoadsValuesWithoutOverwritingEnvironment(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("write dotenv: %v", err)
 	}
-	t.Setenv("COURSE_AI_TEST_DOTENV", "")
-	if err := os.Unsetenv("COURSE_AI_TEST_DOTENV"); err != nil {
-		t.Fatalf("unset dotenv key: %v", err)
-	}
-	t.Setenv("COURSE_AI_TEST_QUOTED", "")
-	if err := os.Unsetenv("COURSE_AI_TEST_QUOTED"); err != nil {
-		t.Fatalf("unset quoted key: %v", err)
-	}
+	unsetEnvironment(t, "COURSE_AI_TEST_DOTENV")
+	unsetEnvironment(t, "COURSE_AI_TEST_QUOTED")
 	t.Setenv("COURSE_AI_TEST_EXISTING", "process")
 
 	if err := loadDotEnv(path); err != nil {
@@ -44,122 +182,53 @@ func TestLoadDotEnvLoadsValuesWithoutOverwritingEnvironment(t *testing.T) {
 	}
 }
 
-func TestLoadDotEnvAcceptsMissingFile(t *testing.T) {
+func TestLoadDotEnvAcceptsMissingFileAndRejectsMalformedLines(t *testing.T) {
 	if err := loadDotEnv(filepath.Join(t.TempDir(), "missing.env")); err != nil {
 		t.Fatalf("missing dotenv should be optional: %v", err)
 	}
-}
-
-func TestLoadDotEnvRejectsMalformedLines(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-	}{
-		{name: "missing separator", content: "INVALID"},
-		{name: "empty key", content: " =value"},
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("INVALID"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), ".env")
-			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
-				t.Fatalf("write dotenv: %v", err)
-			}
-			if err := loadDotEnv(path); err == nil {
-				t.Fatal("expected malformed dotenv error")
-			}
-		})
+	if err := loadDotEnv(path); err == nil {
+		t.Fatal("expected malformed dotenv error")
 	}
 }
 
-func TestGetEnvRequiresValue(t *testing.T) {
-	t.Setenv("COURSE_AI_TEST_REQUIRED", "")
-	if _, err := GetEnv[string]("COURSE_AI_TEST_REQUIRED"); err == nil {
-		t.Fatal("expected missing required value error")
-	}
-}
-
-func TestGetEnvParsesSupportedTypes(t *testing.T) {
-	tests := []struct {
-		name string
-		run  func(t *testing.T)
-	}{
-		{name: "string", run: func(t *testing.T) { t.Setenv("TEST_VALUE", "value"); assertEnvValue(t, "value") }},
-		{name: "integer", run: func(t *testing.T) { t.Setenv("TEST_VALUE", "42"); assertEnvValue(t, 42) }},
-		{name: "boolean", run: func(t *testing.T) { t.Setenv("TEST_VALUE", "true"); assertEnvValue(t, true) }},
-		{name: "float", run: func(t *testing.T) { t.Setenv("TEST_VALUE", "2.5"); assertEnvValue(t, 2.5) }},
-		{name: "duration", run: func(t *testing.T) { t.Setenv("TEST_VALUE", "45s"); assertEnvValue(t, 45*time.Second) }},
-	}
-	for _, test := range tests {
-		t.Run(test.name, test.run)
-	}
-}
-
-func assertEnvValue[T EnvParsable](t *testing.T, want T) {
+func setAPIEnvironment(t *testing.T) {
 	t.Helper()
-	got, err := GetEnv[T]("TEST_VALUE")
-	if err != nil {
-		t.Fatalf("GetEnv() error = %v", err)
-	}
-	if got != want {
-		t.Fatalf("GetEnv() = %v, want %v", got, want)
-	}
-}
-
-func TestGetEnvWithDefaultUsesFallbackWhenVariableIsMissing(t *testing.T) {
-	t.Setenv("COURSE_AI_TEST_MISSING_DURATION", "")
-
-	value, err := GetEnvWithDefault("COURSE_AI_TEST_MISSING_DURATION", 30*time.Second)
-	if err != nil {
-		t.Fatalf("get environment with default: %v", err)
-	}
-	if value != 30*time.Second {
-		t.Fatalf("value = %s, want 30s", value)
+	t.Setenv("DATABASE_URL", "postgresql://course_ai:secret@localhost:5433/course_ai?sslmode=disable")
+	t.Setenv("CLERK_SECRET_KEY", "sk_test_fixture")
+	t.Setenv("CLERK_AUTHORIZED_PARTIES", "http://localhost:5173")
+	for _, key := range []string{"PORT", "HTTP_ADDR", "APP_ENV", "CORS_ALLOWED_ORIGINS"} {
+		t.Setenv(key, "")
 	}
 }
 
-func TestGetEnvWithDefaultParsesConfiguredValue(t *testing.T) {
-	t.Setenv("COURSE_AI_TEST_CONCURRENCY", "4")
-
-	value, err := GetEnvWithDefault("COURSE_AI_TEST_CONCURRENCY", 1)
-	if err != nil {
-		t.Fatalf("get environment with default: %v", err)
-	}
-	if value != 4 {
-		t.Fatalf("value = %d, want 4", value)
-	}
-}
-
-func TestGetEnvWithDefaultRejectsMalformedValue(t *testing.T) {
-	t.Setenv("COURSE_AI_TEST_CONCURRENCY", "many")
-
-	if _, err := GetEnvWithDefault("COURSE_AI_TEST_CONCURRENCY", 1); err == nil {
-		t.Fatal("expected malformed environment value to be rejected")
+func setWorkerEnvironment(t *testing.T) {
+	t.Helper()
+	t.Setenv("DATABASE_URL", "postgresql://course_ai:secret@localhost:5433/course_ai?sslmode=disable")
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	t.Setenv("OPENAI_MODEL", "test-model")
+	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "12000")
+	t.Setenv("PROMPTS_DIR", "./prompts")
+	t.Setenv("GENERATION_WORKER_ENABLED", "true")
+	for _, key := range []string{"PORT", "WORKER_HEALTH_ADDR"} {
+		t.Setenv(key, "")
 	}
 }
 
-func TestLoadReadsDotEnvFromWorkingDirectory(t *testing.T) {
-	directory := t.TempDir()
-	path := filepath.Join(directory, ".env")
-	if err := os.WriteFile(path, []byte("COURSE_AI_TEST_LOAD=value\n"), 0o600); err != nil {
-		t.Fatalf("write dotenv: %v", err)
+func unsetEnvironment(t *testing.T, key string) {
+	t.Helper()
+	previous, exists := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("COURSE_AI_TEST_LOAD", "")
-	if err := os.Unsetenv("COURSE_AI_TEST_LOAD"); err != nil {
-		t.Fatalf("unset environment: %v", err)
-	}
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("get working directory: %v", err)
-	}
-	if err := os.Chdir(directory); err != nil {
-		t.Fatalf("change working directory: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(workingDirectory) })
-
-	if err := Load(); err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if got := os.Getenv("COURSE_AI_TEST_LOAD"); got != "value" {
-		t.Fatalf("loaded value = %q", got)
-	}
+	t.Cleanup(func() {
+		if exists {
+			_ = os.Setenv(key, previous)
+		} else {
+			_ = os.Unsetenv(key)
+		}
+	})
 }

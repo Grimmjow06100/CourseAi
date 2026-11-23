@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -70,6 +71,12 @@ func TestRetryPolicyClassifiesInfrastructureAndApplicationErrors(t *testing.T) {
 		cause error
 		want  bool
 	}{
+		{name: "inconsistent analysis", cause: fmt.Errorf("persist: %w", domain.ErrInvalidGenerationAnalysis), want: true},
+		{name: "invalid generated brief", cause: domain.ErrInvalidTargetBrief, want: true},
+		{name: "invalid generated questionnaire", cause: domain.ErrInvalidQuestionnaire, want: true},
+		{name: "requirements expired", cause: domain.ErrQuestionnaireTimeout, want: false},
+		{name: "requirements limit", cause: domain.ErrQuestionnaireLimitReached, want: false},
+		{name: "lifecycle transition", cause: domain.ErrInvalidStatusTransition, want: false},
 		{name: "invalid model output", cause: openaiinfra.ErrInvalidModelOutput, want: true},
 		{name: "postgres connection", cause: &pgconn.PgError{Code: "08006"}, want: true},
 		{name: "domain validation", cause: domain.ErrBlankField, want: false},
@@ -95,7 +102,7 @@ func TestRetryPolicyStopsAtMaximumAttempts(t *testing.T) {
 	}
 	job := testJob(t, now)
 	job.AttemptCount = job.MaxAttempts
-	if decision := policy.Decide(job, context.DeadlineExceeded); decision.Retry {
+	if decision := policy.Decide(job, domain.ErrInvalidGenerationAnalysis); decision.Retry {
 		t.Fatalf("unexpected retry: %+v", decision)
 	}
 }

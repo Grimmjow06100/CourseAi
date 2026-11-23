@@ -498,6 +498,18 @@ type CourseContentState struct {
 	ContentComplete *bool     `db:"content_complete" json:"content_complete"`
 }
 
+type GenerationAnalysis struct {
+	ID                         uuid.UUID       `db:"id" json:"id"`
+	RequestID                  uuid.UUID       `db:"request_id" json:"request_id"`
+	Version                    int32           `db:"version" json:"version"`
+	BasedOnRequirementsVersion int32           `db:"based_on_requirements_version" json:"based_on_requirements_version"`
+	Decision                   string          `db:"decision" json:"decision"`
+	Payload                    json.RawMessage `db:"payload" json:"payload"`
+	RawOutput                  json.RawMessage `db:"raw_output" json:"raw_output"`
+	PromptVersion              string          `db:"prompt_version" json:"prompt_version"`
+	CompletedAt                time.Time       `db:"completed_at" json:"completed_at"`
+}
+
 type GenerationEvent struct {
 	ID                int64       `db:"id" json:"id"`
 	RequestID         uuid.UUID   `db:"request_id" json:"request_id"`
@@ -540,42 +552,20 @@ type GenerationJob struct {
 }
 
 type GenerationRequest struct {
-	ID                        uuid.UUID                `db:"id" json:"id"`
-	InitialUserPrompt         string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
-	PipelineStatus            GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
-	CurrentStep               *string                  `db:"current_step" json:"current_step"`
-	ProgressPercent           int32                    `db:"progress_percent" json:"progress_percent"`
-	FailureMessage            *string                  `db:"failure_message" json:"failure_message"`
-	StartedAt                 *time.Time               `db:"started_at" json:"started_at"`
-	CompletedAt               *time.Time               `db:"completed_at" json:"completed_at"`
-	IsOutOfScope              bool                     `db:"is_out_of_scope" json:"is_out_of_scope"`
-	ErrorMessage              *string                  `db:"error_message" json:"error_message"`
-	WarningMessage            *string                  `db:"warning_message" json:"warning_message"`
-	SuggestedTitle            *string                  `db:"suggested_title" json:"suggested_title"`
-	ShortSynopsis             *string                  `db:"short_synopsis" json:"short_synopsis"`
-	DetectedCurrentLevel      *Level                   `db:"detected_current_level" json:"detected_current_level"`
-	DetectedTargetLevel       *Level                   `db:"detected_target_level" json:"detected_target_level"`
-	DetectedGoal              *string                  `db:"detected_goal" json:"detected_goal"`
-	DetectedLanguage          *CourseLanguage          `db:"detected_language" json:"detected_language"`
-	ClarificationQuestions    json.RawMessage          `db:"clarification_questions" json:"clarification_questions"`
-	RawAnalysisOutput         json.RawMessage          `db:"raw_analysis_output" json:"raw_analysis_output"`
-	CreatedAt                 time.Time                `db:"created_at" json:"created_at"`
-	UpdatedAt                 time.Time                `db:"updated_at" json:"updated_at"`
-	AnalysisCompletedAt       *time.Time               `db:"analysis_completed_at" json:"analysis_completed_at"`
-	ClarificationAnswers      json.RawMessage          `db:"clarification_answers" json:"clarification_answers"`
-	ConfirmedTitle            *string                  `db:"confirmed_title" json:"confirmed_title"`
-	ConfirmedSynopsis         *string                  `db:"confirmed_synopsis" json:"confirmed_synopsis"`
-	ConfirmedCurrentLevel     *Level                   `db:"confirmed_current_level" json:"confirmed_current_level"`
-	ConfirmedTargetLevel      *Level                   `db:"confirmed_target_level" json:"confirmed_target_level"`
-	ConfirmedGoals            json.RawMessage          `db:"confirmed_goals" json:"confirmed_goals"`
-	ConfirmedLanguage         *CourseLanguage          `db:"confirmed_language" json:"confirmed_language"`
-	BriefConfirmedAt          *time.Time               `db:"brief_confirmed_at" json:"brief_confirmed_at"`
-	ClarificationsSubmittedAt *time.Time               `db:"clarifications_submitted_at" json:"clarifications_submitted_at"`
-	ClarificationVersion      int32                    `db:"clarification_version" json:"clarification_version"`
-	ClerkUserID               string                   `db:"clerk_user_id" json:"clerk_user_id"`
-	GenerationAttempt         int32                    `db:"generation_attempt" json:"generation_attempt"`
-	TrackingRevision          int64                    `db:"tracking_revision" json:"tracking_revision"`
-	HistoryComplete           bool                     `db:"history_complete" json:"history_complete"`
+	ID                uuid.UUID                `db:"id" json:"id"`
+	InitialUserPrompt string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
+	PipelineStatus    GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
+	CurrentStep       *string                  `db:"current_step" json:"current_step"`
+	FailureMessage    *string                  `db:"failure_message" json:"failure_message"`
+	StartedAt         *time.Time               `db:"started_at" json:"started_at"`
+	CompletedAt       *time.Time               `db:"completed_at" json:"completed_at"`
+	CreatedAt         time.Time                `db:"created_at" json:"created_at"`
+	UpdatedAt         time.Time                `db:"updated_at" json:"updated_at"`
+	ClerkUserID       string                   `db:"clerk_user_id" json:"clerk_user_id"`
+	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
+	TrackingRevision  int64                    `db:"tracking_revision" json:"tracking_revision"`
+	HistoryComplete   bool                     `db:"history_complete" json:"history_complete"`
+	ConfirmedBrief    json.RawMessage          `db:"confirmed_brief" json:"confirmed_brief"`
 }
 
 type GenerationRetryCommand struct {
@@ -643,4 +633,14 @@ type Module struct {
 	RawLessonsPlanOutput json.RawMessage `db:"raw_lessons_plan_output" json:"raw_lessons_plan_output"`
 	CreatedAt            time.Time       `db:"created_at" json:"created_at"`
 	UpdatedAt            time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+type RequirementsSession struct {
+	ID        uuid.UUID       `db:"id" json:"id"`
+	RequestID uuid.UUID       `db:"request_id" json:"request_id"`
+	Version   int32           `db:"version" json:"version"`
+	Status    string          `db:"status" json:"status"`
+	Payload   json.RawMessage `db:"payload" json:"payload"`
+	CreatedAt time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt time.Time       `db:"updated_at" json:"updated_at"`
 }

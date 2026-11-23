@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { course, courseId, lessonId, mockApi, requestId, tracking } from './mock-api'
+import { mockTrackingStatus, course, courseId, lessonId, mockApi, requestId, tracking } from './mock-api'
 
 const screens = [
   ['dashboard', '/'],
@@ -61,7 +61,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
                 pipelineStatus: 'awaiting_clarification',
                 courseStatus: null,
                 currentStep: 'awaiting_clarification',
-                progressPercent: 25,
                 isOutOfScope: false,
                 failureMessage: null,
                 createdAt: '2026-09-04T10:00:00Z',
@@ -193,16 +192,14 @@ test('generation progress, failure, and completion expose accessible next steps'
   await mockApi(page)
   await page.addInitScript(() => localStorage.setItem('course-ai-language', 'fr'))
   let state: 'running' | 'failed' | 'completed' = 'running'
+  await mockTrackingStatus(page, () => tracking(state))
   await page.route(`**/api/generations/${requestId}/tracking`, (route) =>
     route.fulfill({ json: tracking(state) }),
   )
   for (const next of ['running', 'failed', 'completed'] as const) {
     state = next
     await page.goto(`/generations/${requestId}`)
-    await expect(page.getByRole('progressbar')).toHaveAttribute(
-      'aria-valuenow',
-      next === 'completed' ? '100' : '0',
-    )
+    await expect(page.getByRole('progressbar')).toHaveCount(0)
     if (next === 'failed')
       await expect(page.getByRole('button', { name: 'Relancer la tâche arrêtée' })).toBeVisible()
     if (next === 'completed')

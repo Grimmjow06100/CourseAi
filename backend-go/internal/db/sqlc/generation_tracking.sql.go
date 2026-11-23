@@ -89,10 +89,10 @@ const getGenerationTrackingSnapshot = `-- name: GetGenerationTrackingSnapshot :o
 SELECT jsonb_build_object(
   'requestId', r.id, 'generationAttempt', r.generation_attempt,
   'revision', r.tracking_revision::text, 'observedAt', clock_timestamp(),
-  'pipelineStatus', r.pipeline_status, 'title', COALESCE(c.title, r.suggested_title, ''),
-  'courseId', c.id, 'createdAt', r.created_at AT TIME ZONE 'UTC',
-  'completedAt', r.completed_at AT TIME ZONE 'UTC',
-  'isOutOfScope', r.is_out_of_scope, 'historyComplete', r.history_complete,
+  'pipelineStatus', r.pipeline_status, 'title', COALESCE(c.title, r.confirmed_brief->>'Title', ''),
+  'courseId', c.id, 'createdAt', r.created_at,
+  'completedAt', r.completed_at,
+  'isOutOfScope', (COALESCE(rs.status, 'collecting') = 'out_of_scope'), 'historyComplete', r.history_complete,
   'contentComplete', COALESCE(cs.content_complete, false),
   'modules', COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'id', m.id, 'title', m.title, 'order', m.module_order,
@@ -119,6 +119,7 @@ SELECT jsonb_build_object(
     WHERE j.request_id = r.id AND j.generation_attempt = r.generation_attempt AND j.is_current), '[]'::jsonb)
 )::jsonb AS snapshot
 FROM generation_requests r LEFT JOIN courses c ON c.request_id = r.id
+LEFT JOIN requirements_sessions rs ON rs.request_id = r.id
 LEFT JOIN course_content_states cs ON cs.course_id = c.id WHERE r.id = $1
 `
 
@@ -225,6 +226,28 @@ type PurgePublicGenerationEventsBeforeParams struct {
 
 func (q *Queries) PurgePublicGenerationEventsBefore(ctx context.Context, arg PurgePublicGenerationEventsBeforeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, purgePublicGenerationEventsBefore, arg.Cutoff, arg.LimitRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const retireRequirementsAnalysis = `-- name: RetireRequirementsAnalysis :execrows
+UPDATE generation_jobs SET is_current = false, status = 'completed',
+  completed_at = COALESCE(completed_at, $1), updated_at = $1,
+  locked_by = NULL, locked_until = NULL, last_error_code = NULL, last_error_message = NULL
+WHERE id = $2 AND operation_version = $3 AND is_current
+  AND kind = 'analysis' AND status IN ('queued', 'running', 'retry_scheduled', 'completed', 'failed')
+`
+
+type RetireRequirementsAnalysisParams struct {
+	CompletedAt      time.Time `db:"completed_at" json:"completed_at"`
+	ID               uuid.UUID `db:"id" json:"id"`
+	OperationVersion int32     `db:"operation_version" json:"operation_version"`
+}
+
+func (q *Queries) RetireRequirementsAnalysis(ctx context.Context, arg RetireRequirementsAnalysisParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retireRequirementsAnalysis, arg.CompletedAt, arg.ID, arg.OperationVersion)
 	if err != nil {
 		return 0, err
 	}

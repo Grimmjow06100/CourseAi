@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApiClient } from '@/shared/api/context'
 import { ensureApiSuccess, unwrapApiResult } from '@/shared/api/errors'
 import type { GenerationPage, GenerationStarted, GenerationStatus, PipelineStatus } from '@/shared/api/types'
-import type { ClarificationFormValues } from './schemas'
+import { isGenerationActive, newestStatus } from './requirements-state'
+import { ApiError } from '@/shared/api/errors'
 import { shouldPollGenerations } from './presentation'
 
 export function useGenerationList(filters: { status?: PipelineStatus; page: number; pageSize?: number }) {
@@ -14,7 +15,7 @@ export function useGenerationList(filters: { status?: PipelineStatus; page: numb
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
     refetchInterval: (query) =>
-      !query.state.error && shouldPollGenerations(query.state.data?.items ?? [], query) ? 5_000 : false,
+      !query.state.error && shouldPollGenerations(query.state.data?.items ?? []) ? 5_000 : false,
     queryFn: async ({ signal }) =>
       unwrapApiResult<GenerationPage>(
         await client.GET('/api/generations', {
@@ -36,28 +37,34 @@ export function useGenerationStatus(requestId: string) {
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
     queryFn: async ({ signal }) => {
-      const status = unwrapApiResult<GenerationStatus>(
+      const incoming = unwrapApiResult<GenerationStatus>(
         await client.GET('/api/generations/{requestID}/status', {
           params: { path: { requestID: requestId } },
           signal,
         }),
       )
       const previous = cache.getQueryData<GenerationStatus>(generationKeys.detail(requestId))
+      const status = newestStatus(previous, incoming)
       if (
         status.pipelineStatus !== previous?.pipelineStatus ||
         status.courseStatus !== previous.courseStatus ||
         status.contentComplete !== previous.contentComplete ||
-        status.generationAttempt !== previous.generationAttempt
+        status.generationAttempt !== previous.generationAttempt ||
+        status.requirements.version !== previous.requirements.version ||
+        status.currentStep !== previous.currentStep
       ) {
-        void cache.invalidateQueries({ queryKey: courseKeys.all })
-        void cache.invalidateQueries({ queryKey: generationKeys.lists() })
+        void Promise.all([
+          cache.invalidateQueries({ queryKey: courseKeys.all }),
+          cache.invalidateQueries({ queryKey: generationKeys.lists() }),
+          cache.invalidateQueries({ queryKey: generationKeys.tracking(requestId) }),
+        ])
       }
       return status
     },
     refetchInterval(query) {
-      return !query.state.error && shouldPollGenerations(query.state.data ? [query.state.data] : [], query)
-        ? 2_000
-        : false
+      if (query.state.error instanceof ApiError && [401, 403, 404].includes(query.state.error.status))
+        return false
+      return isGenerationActive(query.state.data) ? (query.state.error ? 10_000 : 2_000) : false
     },
   })
 }
@@ -74,35 +81,6 @@ export function useStartGeneration() {
         }),
       ),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: generationKeys.lists() }),
-  })
-}
-
-export function useSubmitClarifications(requestId: string) {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (values: ClarificationFormValues) =>
-      unwrapApiResult<GenerationStarted>(
-        await client.POST('/api/generations/{requestID}/clarifications', {
-          params: { path: { requestID: requestId } },
-          body: {
-            title: values.title,
-            synopsis: values.synopsis,
-            language: values.language,
-            answers: Object.entries(values.answers).map(([questionId, selectedValues]) => ({
-              questionId: questionId as 'goals' | 'currentLevel' | 'targetLevel',
-              selectedValues,
-            })),
-          },
-        }),
-      ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: generationKeys.tracking(requestId) }),
-        queryClient.invalidateQueries({ queryKey: generationKeys.detail(requestId) }),
-        queryClient.invalidateQueries({ queryKey: generationKeys.lists() }),
-      ])
-    },
   })
 }
 

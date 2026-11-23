@@ -12,14 +12,12 @@ import (
 )
 
 const (
-	stepAnalysis                = "analysis"
-	stepAnalysisCompleted       = "analysis_completed"
-	stepAwaitingClarification   = "awaiting_clarification"
-	stepClarificationsCompleted = "clarifications_completed"
-	stepArchitecture            = "architecture_generation"
-	stepLessonPlan              = "lesson_plan_generation"
-	stepLessonContent           = "lesson_content_generation"
-	stepGenerationSuccess       = "generation_completed"
+	stepAnalysis          = "analysis"
+	stepAnalysisCompleted = "analysis_completed"
+	stepArchitecture      = "architecture_generation"
+	stepLessonPlan        = "lesson_plan_generation"
+	stepLessonContent     = "lesson_content_generation"
+	stepGenerationSuccess = "generation_completed"
 )
 
 var (
@@ -29,9 +27,11 @@ var (
 	ErrGenerationOutOfScope                 = contract.ErrGenerationOutOfScope
 	ErrGenerationAnalysisRequired           = contract.ErrGenerationAnalysisRequired
 	ErrGenerationBriefRequired              = contract.ErrGenerationBriefRequired
-	ErrGenerationAwaitingClarification      = contract.ErrGenerationAwaitingClarification
-	ErrGenerationNotAwaitingClarification   = contract.ErrGenerationNotAwaitingClarification
-	ErrClarificationAlreadySubmitted        = contract.ErrClarificationAlreadySubmitted
+	ErrGenerationAwaitingRequirements       = contract.ErrGenerationAwaitingRequirements
+	ErrGenerationNotAwaitingRequirements    = contract.ErrGenerationNotAwaitingRequirements
+	ErrRequirementsAnswersAlreadySubmitted  = contract.ErrRequirementsAnswersAlreadySubmitted
+	ErrRequirementsConfirmationRequired     = contract.ErrRequirementsConfirmationRequired
+	ErrRequirementsVersionConflict          = contract.ErrRequirementsVersionConflict
 	ErrGenerationNotCompleted               = contract.ErrGenerationNotCompleted
 	ErrGenerationNotRetryable               = contract.ErrGenerationNotRetryable
 	ErrGenerationStructureRetryNotAllowed   = contract.ErrGenerationStructureRetryNotAllowed
@@ -43,13 +43,13 @@ var (
 )
 
 type CourseGeneratorConfig struct {
-	StatusURLFormat        string
-	JobStatusURLFormat     string
-	ResultURLFormat        string
-	ClarificationURLFormat string
-	MaxActivePerUser       int64
-	MaxDailyPerUser        int64
-	MaxPendingJobs         int64
+	QuestionnairePolicy domain.QuestionnairePolicy
+	StatusURLFormat     string
+	JobStatusURLFormat  string
+	ResultURLFormat     string
+	MaxActivePerUser    int64
+	MaxDailyPerUser     int64
+	MaxPendingJobs      int64
 }
 
 type CourseGeneratorService struct {
@@ -65,6 +65,9 @@ func NewCourseGeneratorService(
 	clock contract.Clock,
 	config CourseGeneratorConfig,
 ) *CourseGeneratorService {
+	if config.QuestionnairePolicy.Version == "" {
+		config.QuestionnairePolicy = domain.DefaultQuestionnairePolicy()
+	}
 	if config.MaxActivePerUser == 0 {
 		config.MaxActivePerUser = 2
 	}
@@ -82,6 +85,12 @@ func NewCourseGeneratorService(
 	}
 }
 
+// NewGenerationRequestService constructs the API use cases without AI credentials.
+// It can enqueue, query and retry durable jobs, but cannot execute them.
+func NewGenerationRequestService(uow contract.UnitOfWork, clock contract.Clock, config CourseGeneratorConfig) *CourseGeneratorService {
+	return NewCourseGeneratorService(nil, uow, clock, config)
+}
+
 func (s *CourseGeneratorService) generationStarted(request domain.GenerationRequest, job domain.GenerationJob) contract.GenerationStarted {
 	return contract.GenerationStarted{
 		JobID:        job.ID,
@@ -95,7 +104,17 @@ func (s *CourseGeneratorService) generationStarted(request domain.GenerationRequ
 }
 
 func (s *CourseGeneratorService) validateDependencies() error {
-	if s == nil || s.ai == nil || s.uow == nil {
+	if s == nil || s.uow == nil {
+		return ErrCourseGeneratorDependency
+	}
+	return nil
+}
+
+func (s *CourseGeneratorService) validateExecutionDependencies() error {
+	if err := s.validateDependencies(); err != nil {
+		return err
+	}
+	if s.ai == nil {
 		return ErrCourseGeneratorDependency
 	}
 	return nil

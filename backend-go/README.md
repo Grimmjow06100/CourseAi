@@ -2,7 +2,7 @@
 
 Backend Go officiel de Course AI.
 
-Ce service expose l'API HTTP de l'application, verifie les sessions Clerk, accede a PostgreSQL via `pgx`, et execute la pipeline de generation dans des workers durables adosses a PostgreSQL.
+Deux services partagent le module Go : `cmd/api` expose HTTP et verifie Clerk ; `cmd/worker` execute la pipeline IA et la maintenance des jobs. Ils communiquent via la file durable PostgreSQL.
 
 ## Stack backend
 
@@ -34,6 +34,8 @@ make migrate-up
 go run ./cmd/api
 ```
 
+Dans un second terminal, depuis `backend-go`, lancer `go run ./cmd/worker`. Son serveur de sante utilise le port 8081 par defaut.
+
 `make tools` installe les versions attendues de sqlc et Goose ainsi que `govulncheck`. Goose est compile avec le driver PostgreSQL et sans les drivers inutilises. Le fichier `.env` fournit deja `GOOSE_DRIVER`, `GOOSE_DBSTRING` et `GOOSE_MIGRATION_DIR` : utiliser alors `goose up` ou les targets `make migrate-*`. Ne pas ajouter une seconde fois `postgres DATABASE_URL` sur la meme commande, sinon Goose interprete `postgres` comme le nom de la commande.
 
 Serveur local :
@@ -59,6 +61,8 @@ Le test `TestOpenAPIDocumentCoversEveryPublicRoute` compare les opérations docu
 
 Voir `.env.example` pour la liste complete.
 
+`internal/config/config.go` est l'unique point de chargement des variables applicatives. Il utilise `github.com/caarlos0/env/v11` avec des structures imbriquees et des tags `env`, `envDefault` et `envSeparator`. `LoadAPI`, `LoadWorker` et `LoadDatabase` ne parsent que les sections necessaires a leur executable : l'API ne depend donc pas de la cle OpenAI et le worker ne depend pas de Clerk ou de CORS. Le fichier `.env` local reste optionnel et ne remplace jamais une variable deja fournie par le processus ou Railway.
+
 Variables principales :
 
 ```env
@@ -81,7 +85,7 @@ GENERATION_MAX_PENDING_JOBS=500
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 ```
 
-`OPENAI_API_KEY` est requise pour les routes de generation IA. Le SDK OpenAI ne retente pas par defaut (`OPENAI_MAX_RETRIES=0`) : les retries durables des jobs restent la source de verite. Les bodies sont limites a 64 Kio, les prompts a 4 000 caracteres, puis les limites actives/journalieres et la profondeur globale de queue sont verifiees sous verrou transactionnel PostgreSQL.
+`OPENAI_API_KEY` est requise uniquement dans le service worker. Le SDK OpenAI ne retente pas par defaut (`OPENAI_MAX_RETRIES=0`) : les retries durables des jobs restent la source de verite. Les bodies sont limites a 64 Kio, les prompts a 4 000 caracteres, puis les limites actives/journalieres et la profondeur globale de queue sont verifiees sous verrou transactionnel PostgreSQL.
 
 ## Migrations
 
@@ -144,7 +148,8 @@ Generation IA :
 ```http
 GET  /api/generations
 POST /api/generations
-POST /api/generations/:requestID/clarifications
+POST /api/generations/:requestID/requirements/answers
+POST /api/generations/:requestID/requirements/confirm
 POST /api/generations/:requestID/structure
 POST /api/generations/:requestID/structure/retry
 POST /api/generations/lessons/:lessonID/content
@@ -157,14 +162,21 @@ DELETE /api/generations/:requestID
 GET  /api/generation-jobs/:jobID
 ```
 
-`POST /api/generations` persiste atomiquement une request et un job durable `analysis`. Apres l'analyse, la pipeline continue automatiquement uniquement si le brief est complet. Sinon, la request passe a `awaiting_clarification` et aucun job en aval n'est cree.
-`POST /api/generations/:requestID/clarifications` valide les reponses face aux questions persistees, confirme le brief et cree le job `architecture` dans la meme transaction.
-`POST /api/generations/:requestID/structure` enfile la generation de la formation, des modules et des plans de lessons a partir du contexte confirme.
+`POST /api/generations` persiste atomiquement une request, sa session de collecte et un job durable `analysis`. Chaque analyse produit soit un questionnaire de questions ciblees, soit un brief pret a confirmer, soit un resultat hors perimetre.
+`POST /api/generations/:requestID/requirements/answers` valide les reponses contre le round et la version courants, les persiste, puis enfile un nouveau job `analysis`. Plusieurs tours sont possibles dans les limites de la policy.
+`POST /api/generations/:requestID/requirements/confirm` confirme exactement la version courante du brief et cree le job `architecture` dans la meme transaction.
+
+La collecte est **sans plafond par defaut** : `REQUIREMENTS_LIMITS_ENABLED=false` dans la configuration de l'API. Cela desactive les plafonds de questionnaires, de questions (par formulaire, au total, obligatoires et facultatives), de tours d'analyse et de duree globale. Une question cible un seul champ ; les niveaux utilisent des choix, les disponibilites une duree et les preferences oui/non un booleen. Le texte libre reste possible pour un projet ou un objectif personnel.
+
+Pour retablir les plafonds, definir `REQUIREMENTS_LIMITS_ENABLED=true` et ajuster `REQUIREMENTS_MAX_FORMS`, `REQUIREMENTS_MAX_QUESTIONS_PER_FORM`, `REQUIREMENTS_MAX_QUESTIONS_TOTAL`, `REQUIREMENTS_MAX_REQUIRED_QUESTIONS`, `REQUIREMENTS_MAX_OPTIONAL_QUESTIONS`, `REQUIREMENTS_MAX_ANALYSES` et `REQUIREMENTS_MAX_COLLECTION_TIME` (par exemple `30m`). Voir `.env.example` pour leurs valeurs. Redemarrer l'API apres une modification ; la policy est figee a la creation de chaque demande. Les demandes existantes gardent leurs limites, et une collecte deja terminee n'est pas relancee automatiquement. Les validations de format et de coherence, les limites techniques HTTP/IA, les retries des jobs et les quotas de creation de formations restent distincts.
+`POST /api/generations/:requestID/structure` enfile la generation de la formation, des modules et des plans de lessons uniquement a partir d'un brief deja confirme.
 `POST /api/generations/:requestID/structure/retry` nettoie atomiquement les donnees partielles et enfile une nouvelle tentative de structure.
 `POST /api/generations/lessons/:lessonID/content` enfile la generation et la persistance du contenu d'une lesson.
 `POST /api/generations/modules/:moduleID/contents` enfile le contenu manquant des lessons du module.
 `GET /api/generations/:requestID/jobs` retourne les etats publics des jobs apres controle du proprietaire Clerk de la request. Le frontend peut ainsi reprendre le suivi apres rechargement et suivre les jobs enfants d'un module, sans exposer leurs payloads prives.
 `DELETE /api/generations/:requestID` supprime la request, ses jobs et tout son graphe de cours par cascade. Supprimer un cours applique la meme politique. Un worker deja dans un appel OpenAI peut terminer cet appel, mais ses ecritures sont ensuite refusees car son claim a disparu.
+
+La collecte est bornee par le domaine, et pas uniquement par le prompt : trois formulaires, quatre questions par formulaire, dix questions au total, quatre tours d'analyse IA et trente minutes par defaut. Le worker verifie ces limites avant tout appel OpenAI. Une limite atteinte place la session en `exhausted`, termine la request en echec fonctionnel explicite et evite un appel fournisseur inutile.
 
 `GET /api/courses` retourne uniquement des resumes et ne charge pas modules, lessons, contenus et activites. Le graphe complet reste reserve a `GET /api/courses/:courseID`. Les payloads ordinaires de cours/lecon ne contiennent ni corrections d'exercices, ni bonnes reponses de quiz ; la revelation explicite passe par `/api/lessons/:lessonID/solutions`.
 
@@ -186,38 +198,47 @@ Toutes les routes longues retournent immediatement `202 Accepted` :
 
 Envoyer un header `Idempotency-Key` sur `POST /api/generations` permet de rejouer la commande sans creer une seconde request. Utiliser `GET /api/generation-jobs/:jobID` pour suivre `queued`, `running`, `retry_scheduled`, `completed`, `failed` ou `cancelled`.
 
-Lorsque `GET /api/generations/:requestID/status` retourne `pipelineStatus: "awaiting_clarification"`, il contient le premier jet (`suggestedTitle`, `shortSynopsis`, niveaux, objectif et langue detectes), les questions avec des options `{ "value", "label" }` et :
+Lorsque `GET /api/generations/:requestID/status` retourne `pipelineStatus: "awaiting_clarification"`, la projection `requirements` contient le brief provisoire, les champs manquants, les hypotheses, les conflits et eventuellement le questionnaire actif. Pour un questionnaire, `actionRequired` vaut :
 
 ```json
 {
   "actionRequired": {
-    "type": "submit_clarifications",
-    "url": "/api/generations/{requestID}/clarifications"
+    "type": "submit_requirements_answers",
+    "url": "/api/generations/{requestID}/requirements/answers",
+    "requirementsVersion": 4,
+    "roundId": "uuid"
   }
 }
 ```
 
-Le frontend affiche `label` et renvoie `value` dans `selectedValues`. Exemple :
+Le frontend affiche `label` et renvoie `value` dans la forme de reponse correspondant au type de question. Exemple :
 
 ```json
 {
+  "roundId": "uuid",
+  "requirementsVersion": 4,
   "answers": [
-    { "questionId": "currentLevel", "selectedValues": ["beginner"] },
-    { "questionId": "targetLevel", "selectedValues": ["advanced"] },
-    { "questionId": "goals", "selectedValues": ["administer_linux"] }
-  ],
-  "title": "Administration Linux",
-  "synopsis": "Une formation progressive pour administrer Linux en production.",
-  "language": "fr"
+    { "questionId": "current-level", "selectedValues": ["beginner"] },
+    { "questionId": "professional-context", "text": "Administrer des serveurs de production" }
+  ]
 }
 ```
+
+Lorsque l'analyse retourne un brief complet, `actionRequired.type` vaut `confirm_requirements`. Le client confirme sans renvoyer ou modifier le brief :
+
+```json
+{ "requirementsVersion": 6 }
+```
+
+Une request de generation n'expose volontairement aucun pourcentage : le nombre de tours IA et de questions varie selon le besoin. `currentStep`, `pipelineStatus`, `requirements.status`, les jobs et `actionRequired` decrivent l'avancement reel.
 
 ## Organisation
 
 La carte detaillee des dependances, des flux HTTP/jobs et les regles indiquant ou placer chaque type de code se trouvent dans [`docs/architecture.md`](docs/architecture.md).
 
 ```txt
-cmd/api                         configuration, composition des dependances et cycle de vie
+cmd/api                         HTTP, Clerk et services de commandes/lecture
+cmd/worker                      execution IA, jobs et serveur de sante prive
 docs/architecture.md            guide d'architecture et parcours d'onboarding
 internal/config                 chargement .env et variables d'environnement
 internal/db                     ouverture du pool PostgreSQL et code sqlc genere
@@ -260,13 +281,16 @@ go fmt ./...
 Le flux complet durable est :
 
 1. `POST /api/generations` cree la request et le job `analysis`, puis retourne `202`.
-2. Le worker analyse le prompt. Un hors scope termine la request sans cours. Un brief complet enfile `architecture`. Un brief incomplet place la request en `awaiting_clarification` et termine le job d'analyse.
-3. Le frontend lit les questions avec `GET /api/generations/:requestID/status`, puis appelle `POST /api/generations/:requestID/clarifications`. Reponses, brief confirme, transition vers `queued` et job `architecture` sont persistes atomiquement.
-4. Le job `architecture` persiste le cours et ses modules, puis cree un job `lesson_plan` par module.
-5. Une fois tous les plans persistants, les jobs `lesson_content` generent theorie, exercices et quiz. Le dernier contenu cree le job `finalize_course`.
-6. La finalisation marque le cours et la request `completed`.
+2. Le worker analyse le prompt et la session. Un hors scope termine la request sans cours. Une information importante manquante cree un round et place la request en `awaiting_clarification`.
+3. Le frontend soumet les reponses avec `/requirements/answers`. La request repasse a `queued` et un nouveau job `analysis` met a jour le brief, resout les conflits et decide s'il faut un autre round.
+4. Quand le brief est complet, le statut demande une confirmation explicite. `/requirements/confirm` fige le `ConfirmedBrief` et enfile `architecture`.
+5. Le job `architecture` consomme uniquement ce snapshot confirme, persiste le cours et ses modules, puis cree un job `lesson_plan` par module.
+6. Une fois tous les plans persistants, les jobs `lesson_content` generent theorie, exercices et quiz. Le dernier contenu cree le job `finalize_course`.
+7. La finalisation marque le cours et la request `completed`.
 
 Aucun job, lease ou worker ne reste reserve pendant l'attente utilisateur. Les routes `/structure` et de contenu restent disponibles pour les generations partielles et les reprises ciblees.
+
+Les reponses HTTP exposent `draftBrief` et `confirmedBrief` avec un DTO `TargetBrief` type et documente dans OpenAPI. Les noms de champs, objets imbriques et tableaux ne dependent donc pas d'une conversion reflective de structures Go, et les tableaux vides sont serialises en `[]`.
 
 ## Logs des workers
 
@@ -319,49 +343,15 @@ Les prompts, payloads et contenus generes ne sont pas journalises. Toutes les er
 
 Le reconciler cherche periodiquement les jobs `failed` dont `failure_handled_at` est nul. Il rejoue de facon idempotente la transition terminale de la request/course, puis marque l'echec comme traite. La retention supprime par lots les jobs terminaux racines et met a `NULL` les sorties brutes IA apres 30 jours par defaut.
 
-L'implementation concrete de l'IA est dans `internal/infrastructure/openai` et elle est injectee dans `cmd/api/main.go`. Les prompts sont charges depuis `PROMPTS_DIR` par `internal/infrastructure/prompts`.
+L'implementation concrete de l'IA est dans `internal/infrastructure/openai` et elle est injectee dans `cmd/worker/app.go`. Les prompts sont charges depuis `PROMPTS_DIR` par `internal/infrastructure/prompts`.
 
 ## Deploiement Railway
 
-Configurer le service avec une racine `backend-go` et le fichier `railway.toml`. Le `Dockerfile` construit l'API et une version PostgreSQL-only de Goose. Railway execute les migrations en pre-deploy, verifie `/health/ready`, puis lance l'API et le worker dans le meme processus.
+Deux services utilisent la racine `backend-go` et la meme base : `railway.api.json` lance `/app/course-ai-api`, `railway.worker.json` lance `/app/course-ai-worker`. Le Dockerfile construit les deux executables et Goose. Les migrations sont executees uniquement par le pre-deploy de l’API.
 
-Variables minimales :
+Suivre le [guide de deploiement API/worker](docs/api-worker-deployment.md) pour les variables par service, les fichiers de configuration Railway, la bascule et le rollback. Demarrer avec un replica worker et une concurrence de `1`, puis dimensionner selon les quotas OpenAI et PostgreSQL.
 
-```env
-DATABASE_URL=${{Postgres.DATABASE_URL}}
-APP_ENV=production
-GOOSE_DRIVER=postgres
-GOOSE_DBSTRING=${{Postgres.DATABASE_URL}}
-GOOSE_MIGRATION_DIR=/app/migrations
-OPENAI_API_KEY=...
-OPENAI_MODEL=...
-OPENAI_MAX_OUTPUT_TOKENS=12000
-OPENAI_MAX_RETRIES=0
-CLERK_SECRET_KEY=...
-CLERK_AUTHORIZED_PARTIES=https://votre-frontend.example
-PROMPTS_DIR=/app/prompts
-CORS_ALLOWED_ORIGINS=https://votre-frontend.example
-GENERATION_WORKER_ENABLED=true
-GENERATION_WORKER_CONCURRENCY=1
-HTTP_MAX_BODY_BYTES=65536
-GENERATION_RATE_LIMIT_REQUESTS=10
-GENERATION_RATE_LIMIT_WINDOW=1m
-GENERATION_MAX_ACTIVE_PER_USER=2
-GENERATION_MAX_DAILY_PER_USER=10
-GENERATION_MAX_PENDING_JOBS=500
-GENERATION_JOB_RECONCILIATION_BATCH=100
-GENERATION_RETENTION_ENABLED=true
-GENERATION_RETENTION_PERIOD=720h
-GENERATION_RETENTION_INTERVAL=6h
-GENERATION_RETENTION_BATCH=100
-GENERATION_METRICS_INTERVAL=1m
-```
-
-`GET /api/generations?status=&page=&pageSize=` retourne l'historique pagine de l'utilisateur authentifie, y compris les demandes sans cours ou en attente de clarification.
-
-Railway fournit `PORT`; le backend ecoute automatiquement sur `:$PORT` lorsque `HTTP_ADDR` n'est pas defini. Garder une seule replica et une concurrence de `1` pour le premier deploiement, puis augmenter apres mesure des limites OpenAI et PostgreSQL.
-
-En production, le demarrage est refuse si le worker est desactive, si sa concurrence differe de `1`, si CORS/Clerk contiennent une origine non HTTPS, ou si les bornes OpenAI/HTTP sont dangereuses. `X-Request-ID` est accepte lorsqu'il s'agit d'un UUID, sinon le backend en genere un et le retourne dans la reponse.
+L’API reste disponible sans worker actif ; les jobs attendent dans PostgreSQL. Les deux services ont leurs propres `/health/live` et `/health/ready`. L’API ne charge plus OpenAI ni les prompts. Le worker ne charge plus Clerk ni les routes metier.
 
 Configurer dans Railway ou dans le collecteur de logs des alertes sur :
 
@@ -385,5 +375,5 @@ DATABASE_URL="$STAGING_DATABASE_URL" sh scripts/backup-postgres.sh staging.dump
 COURSE_AI_CONFIRM_RESTORE=yes DATABASE_URL="$RESTORE_DATABASE_URL" sh scripts/restore-postgres.sh staging.dump
 ```
 
-Rollback applicatif : redeployer le SHA precedent. Rollback de schema : sauvegarder d'abord, verifier que la migration est reversible, puis executer `goose down-to <version>` uniquement si l'ancien binaire exige l'ancien schema. Les migrations additives compatibles peuvent rester en place pendant un rollback applicatif.
+Rollback applicatif : redeployer les versions compatibles des deux services ; pour revenir au binaire combine, arreter d’abord le worker separe (voir le guide de bascule). Rollback de schema : sauvegarder d'abord, verifier que la migration est reversible, puis executer `goose down-to <version>` uniquement si l'ancien binaire exige l'ancien schema. Les migrations additives compatibles peuvent rester en place pendant un rollback applicatif.
 

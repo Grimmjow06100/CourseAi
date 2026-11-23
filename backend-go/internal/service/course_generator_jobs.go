@@ -4,70 +4,39 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/contract"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/shared/jsonutil"
+	"github.com/google/uuid"
 )
 
 func (s *CourseGeneratorService) runAnalysisJob(ctx context.Context, job domain.GenerationJob) error {
-	if err := s.validateDependencies(); err != nil {
+	if err := s.validateExecutionDependencies(); err != nil {
 		return err
 	}
-	request, err := s.loadRunnableJobRequest(ctx, job.RequestID)
+	request, err := s.loadGenerationRequest(ctx, job.RequestID)
 	if err != nil {
 		return err
 	}
-	if request.PipelineStatus == domain.PipelineStatusCompleted || request.PipelineStatus == domain.PipelineStatusAwaitingClarification {
+	if request.PipelineStatus.IsTerminal() || request.PipelineStatus == domain.PipelineStatusAwaitingClarification || request.RequirementsSession == nil {
 		return nil
 	}
-	if request.AnalysisCompletedAt == nil {
-		request, err = s.runPromptAnalysis(ctx, request)
-		if err != nil {
-			return err
-		}
+	switch request.RequirementsSession.Status {
+	case domain.RequirementsAwaitingAnswer, domain.RequirementsReadyForConfirmation,
+		domain.RequirementsCompleted, domain.RequirementsOutOfScope,
+		domain.RequirementsCancelled, domain.RequirementsExhausted:
+		return nil
+	case domain.RequirementsCollecting:
+		return s.runRequirementsAnalysis(ctx, request)
+	default:
+		return domain.ErrRequirementsSessionNotReady
 	}
-	return s.settleAnalysisJob(ctx, job, request)
-}
-
-func (s *CourseGeneratorService) settleAnalysisJob(ctx context.Context, parentJob domain.GenerationJob, request domain.GenerationRequest) error {
-	if request.IsOutOfScope {
-		return s.completeRequestIfNeeded(ctx, request)
-	}
-
-	return s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
-		locked, err := repositories.GenerationRequests().FindGenerationRequestForUpdate(ctx, request.ID)
-		if err != nil {
-			return err
-		}
-		if locked.PipelineStatus == domain.PipelineStatusAwaitingClarification || locked.PipelineStatus == domain.PipelineStatusCompleted {
-			return nil
-		}
-		if locked.ConfirmedBrief != nil {
-			_, err = s.enqueueArchitectureJobWithRepositories(ctx, repositories, locked, &parentJob.ID)
-			return err
-		}
-		if locked.NeedsClarification() {
-			if err := locked.MarkAwaitingClarification(s.now()); err != nil {
-				return err
-			}
-			_, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked)
-			return err
-		}
-		if err := locked.ConfirmDetectedBrief(s.now()); err != nil {
-			return err
-		}
-		locked, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked)
-		if err != nil {
-			return err
-		}
-		_, err = s.enqueueArchitectureJobWithRepositories(ctx, repositories, locked, &parentJob.ID)
-		return err
-	})
 }
 
 func (s *CourseGeneratorService) runArchitectureJob(ctx context.Context, job domain.GenerationJob) error {
-	if err := s.validateDependencies(); err != nil {
+	if err := s.validateExecutionDependencies(); err != nil {
 		return err
 	}
 	request, err := s.loadRunnableJobRequest(ctx, job.RequestID)
@@ -75,22 +44,22 @@ func (s *CourseGeneratorService) runArchitectureJob(ctx context.Context, job dom
 		return err
 	}
 	if request.PipelineStatus == domain.PipelineStatusAwaitingClarification {
-		return ErrGenerationAwaitingClarification
+		return ErrGenerationAwaitingRequirements
 	}
-	if request.IsOutOfScope {
+	if request.RequirementsSession != nil && request.RequirementsSession.Status == domain.RequirementsOutOfScope {
 		return ErrGenerationOutOfScope
 	}
 	if request.ConfirmedBrief == nil {
 		return ErrGenerationBriefRequired
 	}
-	request, err = s.updateRequestProgress(ctx, request.ID, stepArchitecture, 35)
+	request, err = s.updateRequestStep(ctx, request.ID, stepArchitecture)
 	if err != nil {
 		return err
 	}
 
 	course, err := s.loadCourseByRequestID(ctx, request.ID)
 	if errors.Is(err, contract.ErrCourseNotFound) {
-		_, course, err = s.generateArchitectureJob(ctx, request, structureParamsFromBrief(request.ID, *request.ConfirmedBrief))
+		_, course, err = s.generateArchitectureJob(ctx, request)
 	}
 	if err != nil {
 		return err
@@ -102,7 +71,7 @@ func (s *CourseGeneratorService) runArchitectureJob(ctx context.Context, job dom
 }
 
 func (s *CourseGeneratorService) runLessonPlanJob(ctx context.Context, job domain.GenerationJob) error {
-	if err := s.validateDependencies(); err != nil {
+	if err := s.validateExecutionDependencies(); err != nil {
 		return err
 	}
 	request, err := s.loadRunnableJobRequest(ctx, job.RequestID)
@@ -128,7 +97,7 @@ func (s *CourseGeneratorService) runLessonPlanJob(ctx context.Context, job domai
 	if err != nil {
 		return err
 	}
-	if _, err := s.updateRequestProgress(ctx, request.ID, stepLessonPlan, 60); err != nil {
+	if _, err := s.updateRequestStep(ctx, request.ID, stepLessonPlan); err != nil {
 		return err
 	}
 
@@ -149,7 +118,7 @@ func (s *CourseGeneratorService) runLessonPlanJob(ctx context.Context, job domai
 }
 
 func (s *CourseGeneratorService) runLessonContentJob(ctx context.Context, job domain.GenerationJob) error {
-	if err := s.validateDependencies(); err != nil {
+	if err := s.validateExecutionDependencies(); err != nil {
 		return err
 	}
 	request, err := s.loadRunnableJobRequest(ctx, job.RequestID)
@@ -170,7 +139,7 @@ func (s *CourseGeneratorService) runLessonContentJob(ctx context.Context, job do
 			return err
 		}
 		if request.PipelineStatus != domain.PipelineStatusCompleted {
-			if _, err := s.updateRequestProgress(ctx, request.ID, stepLessonContent, 75); err != nil {
+			if _, err := s.updateRequestStep(ctx, request.ID, stepLessonContent); err != nil {
 				return err
 			}
 		}
@@ -182,7 +151,7 @@ func (s *CourseGeneratorService) runLessonContentJob(ctx context.Context, job do
 }
 
 func (s *CourseGeneratorService) runModuleContentJob(ctx context.Context, job domain.GenerationJob) error {
-	if err := s.validateDependencies(); err != nil {
+	if err := s.validateExecutionDependencies(); err != nil {
 		return err
 	}
 	request, err := s.loadRunnableJobRequest(ctx, job.RequestID)
@@ -209,7 +178,7 @@ func (s *CourseGeneratorService) runModuleContentJob(ctx context.Context, job do
 }
 
 func (s *CourseGeneratorService) runFinalizeCourseJob(ctx context.Context, job domain.GenerationJob) error {
-	if err := s.validateDependencies(); err != nil {
+	if err := s.validateExecutionDependencies(); err != nil {
 		return err
 	}
 	return s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
@@ -241,16 +210,13 @@ func (s *CourseGeneratorService) runFinalizeCourseJob(ctx context.Context, job d
 func (s *CourseGeneratorService) generateArchitectureJob(
 	ctx context.Context,
 	request domain.GenerationRequest,
-	params contract.GenerateStructureParams,
 ) (domain.GenerationRequest, domain.Course, error) {
+	if request.ConfirmedBrief == nil {
+		return domain.GenerationRequest{}, domain.Course{}, ErrGenerationBriefRequired
+	}
 	architecture, err := s.ai.GenerateArchitecture(ctx, contract.ArchitectureInput{
-		Request:      request,
-		Title:        params.Title,
-		Synopsis:     params.Synopsis,
-		CurrentLevel: params.CurrentLevel,
-		TargetLevel:  params.TargetLevel,
-		Goals:        params.Goals,
-		Language:     params.Language,
+		RequestID: request.ID,
+		Brief:     request.ConfirmedBrief.Clone(),
 	})
 	if err != nil {
 		return domain.GenerationRequest{}, domain.Course{}, fmt.Errorf("generate architecture: %w", err)
@@ -274,21 +240,89 @@ func (s *CourseGeneratorService) generateAndPersistSingleLessonContent(ctx conte
 	return s.persistLessonContent(ctx, lessonWithContent)
 }
 
-func (s *CourseGeneratorService) runPromptAnalysis(ctx context.Context, request domain.GenerationRequest) (domain.GenerationRequest, error) {
-	request, err := s.updateRequestProgress(ctx, request.ID, stepAnalysis, 5)
-	if err != nil {
-		return domain.GenerationRequest{}, err
+func (s *CourseGeneratorService) runRequirementsAnalysis(ctx context.Context, request domain.GenerationRequest) error {
+	now := s.now()
+	if err := request.RequirementsSession.CanAnalyzeAt(now); err != nil {
+		if isRequirementsCollectionExhaustion(err) {
+			return s.persistRequirementsExhaustion(ctx, request.ID, err, now)
+		}
+		return err
 	}
-
-	analysis, err := s.ai.AnalyzePrompt(ctx, contract.AnalysisInput{Prompt: request.InitialUserPrompt})
+	request, err := s.updateRequestStep(ctx, request.ID, stepAnalysis)
 	if err != nil {
-		return domain.GenerationRequest{}, fmt.Errorf("analyze prompt: %w", err)
+		return err
 	}
-
-	request, err = s.persistAnalysis(ctx, request.ID, analysis.Summary, analysis.Raw)
+	if request.RequirementsSession == nil {
+		return domain.ErrRequirementsSessionNotReady
+	}
+	output, err := s.ai.AnalyzeRequirements(ctx, contract.RequirementsAnalysisInput{
+		InitialUserPrompt: request.InitialUserPrompt,
+		Session:           request.RequirementsSession.Clone(),
+		PreviousAnalysis:  request.LatestAnalysis,
+	})
 	if err != nil {
-		return domain.GenerationRequest{}, err
+		return fmt.Errorf("analyze requirements: %w", err)
 	}
+	analysisID, err := uuid.NewRandom()
+	if err != nil {
+		return fmt.Errorf("%w: generation analysis: %v", domain.ErrNewUUIDCreation, err)
+	}
+	now = s.now()
+	version := 1
+	if request.LatestAnalysis != nil {
+		version = request.LatestAnalysis.Version + 1
+	}
+	analysis := domain.GenerationAnalysis{
+		ID: analysisID, RequestID: request.ID, Version: version,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   output.Decision, ProposedChanges: output.ProposedChanges,
+		FieldsToClarify: output.FieldsToClarify, OutOfScopeReason: output.OutOfScopeReason,
+		WarningMessage: output.WarningMessage, RawOutput: jsonutil.Clone(output.Raw),
+		PromptVersion: output.PromptVersion, CompletedAt: now,
+	}
+	return s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
+		locked, err := repositories.GenerationRequests().FindGenerationRequestForUpdate(ctx, request.ID)
+		if err != nil {
+			return err
+		}
+		if locked.RequirementsSession == nil || locked.RequirementsSession.Version != analysis.BasedOnRequirementsVersion {
+			return errGenerationSuperseded
+		}
+		if err := locked.ApplyRequirementsAnalysis(analysis, output.Update, output.Questionnaire, now); err != nil {
+			if !isRequirementsCollectionExhaustion(err) {
+				return err
+			}
+			if exhaustErr := locked.ExhaustRequirements(err, now); exhaustErr != nil {
+				return exhaustErr
+			}
+		}
+		_, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked)
+		return err
+	})
+}
 
-	return request, nil
+func (s *CourseGeneratorService) persistRequirementsExhaustion(
+	ctx context.Context,
+	requestID uuid.UUID,
+	cause error,
+	now time.Time,
+) error {
+	return s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
+		request, err := repositories.GenerationRequests().FindGenerationRequestForUpdate(ctx, requestID)
+		if err != nil {
+			return err
+		}
+		if request.RequirementsSession == nil || request.RequirementsSession.Status != domain.RequirementsCollecting {
+			return nil
+		}
+		if err := request.ExhaustRequirements(cause, now); err != nil {
+			return err
+		}
+		_, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, request)
+		return err
+	})
+}
+
+func isRequirementsCollectionExhaustion(err error) bool {
+	return errors.Is(err, domain.ErrQuestionnaireLimitReached) || errors.Is(err, domain.ErrQuestionnaireTimeout)
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *CourseGeneratorService) updateRequestProgress(ctx context.Context, requestID uuid.UUID, step string, percent int) (domain.GenerationRequest, error) {
+func (s *CourseGeneratorService) updateRequestStep(ctx context.Context, requestID uuid.UUID, step string) (domain.GenerationRequest, error) {
 	var updatedRequest domain.GenerationRequest
 	err := s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
 		request, err := repositories.GenerationRequests().FindGenerationRequestForUpdate(ctx, requestID)
@@ -23,35 +23,10 @@ func (s *CourseGeneratorService) updateRequestProgress(ctx context.Context, requ
 			if err := request.MarkRunning(step, now); err != nil {
 				return err
 			}
-		}
-		if request.PipelineStatus.IsTerminal() || percent < request.ProgressPercent {
-			updatedRequest = request
-			return nil
-		}
-		if err := request.UpdateProgress(step, percent, now); err != nil {
-			return err
-		}
-
-		updatedRequest, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, request)
-		return err
-	})
-	return updatedRequest, err
-}
-
-func (s *CourseGeneratorService) persistAnalysis(ctx context.Context, requestID uuid.UUID, summary domain.AnalysisSummary, rawOutput json.RawMessage) (domain.GenerationRequest, error) {
-	var updatedRequest domain.GenerationRequest
-	err := s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
-		request, err := repositories.GenerationRequests().FindGenerationRequestForUpdate(ctx, requestID)
-		if err != nil {
-			return err
-		}
-
-		now := s.now()
-		if err := request.ApplyAnalysis(summary, now); err != nil {
-			return err
-		}
-		request.RawAnalysisOutput = jsonutil.Clone(rawOutput)
-		if err := request.UpdateProgress(stepAnalysisCompleted, 25, now); err != nil {
+		} else if request.PipelineStatus.IsTerminal() || request.PipelineStatus == domain.PipelineStatusAwaitingClarification {
+			// A newer checkpoint or a user action owns the next transition.
+			return errGenerationSuperseded
+		} else if err := request.UpdateStep(step, now); err != nil {
 			return err
 		}
 
@@ -147,25 +122,4 @@ func (s *CourseGeneratorService) transitionCourse(ctx context.Context, course do
 		return err
 	})
 	return updatedCourse, err
-}
-
-func (s *CourseGeneratorService) completeRequest(ctx context.Context, requestID uuid.UUID) error {
-	return s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
-		request, err := repositories.GenerationRequests().FindGenerationRequestForUpdate(ctx, requestID)
-		if err != nil {
-			return err
-		}
-		if err := request.MarkCompleted(s.now()); err != nil {
-			return err
-		}
-		_, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, request)
-		return err
-	})
-}
-
-func (s *CourseGeneratorService) completeRequestIfNeeded(ctx context.Context, request domain.GenerationRequest) error {
-	if request.PipelineStatus == domain.PipelineStatusCompleted {
-		return nil
-	}
-	return s.completeRequest(ctx, request.ID)
 }

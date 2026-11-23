@@ -7,10 +7,18 @@ import type { GenerationTracking } from '@/shared/api/types'
 import { useGenerationEvents } from './tracking-api'
 import { generationKeys } from '@/shared/api/query-keys'
 
-export function TrackingHistory({ snapshot, enabled }: { snapshot: GenerationTracking; enabled: boolean }) {
+export function TrackingHistory({
+  snapshot,
+  enabled,
+  poll = true,
+}: {
+  snapshot: GenerationTracking
+  enabled: boolean
+  poll?: boolean
+}) {
   const { t, i18n } = useTranslation()
   const cache = useQueryClient()
-  const events = useGenerationEvents(snapshot.requestId, enabled, snapshot.hasActiveWork)
+  const events = useGenerationEvents(snapshot.requestId, enabled, poll && snapshot.hasActiveWork)
   const targetTitles = new Map(
     snapshot.modules.flatMap((module) => [
       [module.id, module.title] as const,

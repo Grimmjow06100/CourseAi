@@ -12,8 +12,8 @@ func TestArchitecturePromptInputFromContract(t *testing.T) {
 	t.Parallel()
 
 	input := ArchitecturePromptInputFromContract(contract.ArchitectureInput{
-		Title: "Linux", Synopsis: "Course", CurrentLevel: domain.LevelBeginner,
-		TargetLevel: domain.LevelAdvanced, Goals: []string{"Admin"}, Language: domain.CourseLanguageEN,
+		Brief: domain.TargetBrief{Title: "Linux", Synopsis: "Course", CurrentLevel: domain.LevelBeginner,
+			TargetLevel: domain.LevelAdvanced, Goals: []string{"Admin"}, Language: domain.CourseLanguageEN},
 	})
 	if input.Title != "Linux" || input.CurrentLevel != "beginner" || input.TargetLevel != "advanced" || input.Language != "en" {
 		t.Fatalf("unexpected prompt input: %+v", input)
@@ -30,7 +30,8 @@ func TestArchitectureResponseToDomainAppliesDefaultsAndRelations(t *testing.T) {
 		FinalProject: architectureFinalProject{Title: "Server", Description: "Deploy it", Constraints: []string{"Secure"}},
 	}
 	course, err := response.ToDomain(contract.ArchitectureInput{
-		Request: domain.GenerationRequest{ID: requestID, InitialUserPrompt: "Learn Linux"},
+		RequestID: requestID,
+		Brief:     domain.TargetBrief{},
 	})
 	if err != nil {
 		t.Fatalf("ToDomain() error = %v", err)

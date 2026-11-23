@@ -114,6 +114,8 @@ type GenerationTrackingRepository interface {
 	Snapshot(context.Context, uuid.UUID) (GenerationTracking, error)
 	Events(context.Context, uuid.UUID, int64, int) ([]GenerationEvent, error)
 	Supersede(context.Context, uuid.UUID, int) error
+	// RetireAnalysis closes the previous analysis after its questionnaire has been answered. The caller holds the request lock.
+	RetireAnalysis(context.Context, uuid.UUID, int, time.Time) error
 	RetryReceipt(context.Context, uuid.UUID, string) (json.RawMessage, json.RawMessage, error)
 	SaveRetryReceipt(context.Context, uuid.UUID, string, json.RawMessage, json.RawMessage) error
 }

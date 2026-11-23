@@ -119,14 +119,6 @@ func TestSQLCEntityMappers(t *testing.T) {
 	lessonID := uuid.New()
 	answer := "Linux"
 
-	request, err := generationRequestFromSQLC(dbsqlc.GenerationRequest{
-		ID: requestID, ClerkUserID: "user_test", InitialUserPrompt: "Linux", PipelineStatus: dbsqlc.GenerationPipelineStatus("queued"),
-		ClarificationQuestions: json.RawMessage(`[]`), CreatedAt: now, UpdatedAt: now,
-	})
-	if err != nil || request.ID != requestID {
-		t.Fatalf("generationRequestFromSQLC() = %+v, %v", request, err)
-	}
-
 	job, err := generationJobFromSQLC(dbsqlc.GenerationJob{
 		ID: uuid.New(), RequestID: requestID, Kind: dbsqlc.GenerationJobKind("analysis"),
 		Status: dbsqlc.GenerationJobStatus("queued"), IdempotencyKey: "analysis", Payload: json.RawMessage(`{}`),
@@ -216,16 +208,6 @@ func TestMapperHelpersAndInvalidJSON(t *testing.T) {
 	}
 	if _, err := stringSliceFromJSON([]byte(`{"invalid":true}`)); err == nil {
 		t.Fatal("expected invalid string slice JSON error")
-	}
-	questionsJSON, err := clarificationQuestionsJSON(nil)
-	if err != nil || questionsJSON != "[]" {
-		t.Fatalf("clarificationQuestionsJSON(nil) = %q, %v", questionsJSON, err)
-	}
-	if questions, err := clarificationQuestionsFromJSON(nil); err != nil || questions != nil {
-		t.Fatalf("clarificationQuestionsFromJSON(nil) = %#v, %v", questions, err)
-	}
-	if _, err := clarificationQuestionsFromJSON([]byte(`{}`)); err == nil {
-		t.Fatal("expected invalid clarification JSON error")
 	}
 	if payload, err := exercisePayloadFromJSON(nil); err != nil || payload == nil {
 		t.Fatalf("exercisePayloadFromJSON(nil) = %#v, %v", payload, err)

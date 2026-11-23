@@ -45,13 +45,6 @@ func normalizeStringSlice(values []string) []string {
 	return textutil.NormalizeNonBlank(values)
 }
 
-func validateProgressPercent(progress int) error {
-	if progress < 0 || progress > 100 {
-		return ErrInvalidProgress
-	}
-	return nil
-}
-
 func validateClerkUserID(value string) error {
 	value = strings.TrimSpace(value)
 	if len(value) < 6 || len(value) > 64 || !strings.HasPrefix(value, "user_") {

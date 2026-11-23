@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { courseId, lessonId, mockApi, requestId, tracking } from './mock-api'
+import { mockTrackingStatus, courseId, lessonId, mockApi, requestId, tracking } from './mock-api'
 
 test.beforeEach(async ({ page }) => {
   await mockApi(page)
@@ -7,6 +7,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('refreshing a long event history returns to the newest page', async ({ page }) => {
+  await mockTrackingStatus(page, () => tracking('completed'))
   const cursors: string[] = []
   await page.route(`**/api/generations/${requestId}/tracking`, (route) =>
     route.fulfill({ json: tracking('completed') }),

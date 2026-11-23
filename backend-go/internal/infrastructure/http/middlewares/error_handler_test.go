@@ -2,6 +2,7 @@ package middlewares
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -30,6 +31,8 @@ func TestClassifyError(t *testing.T) {
 		{name: "lesson completion not ready", err: contract.ErrLessonCompletionNotReady, status: http.StatusConflict, code: "lesson_completion_not_ready"},
 		{name: "authentication", err: contract.ErrUnauthenticated, status: http.StatusUnauthorized, code: "unauthenticated"},
 		{name: "out of scope", err: contract.ErrGenerationOutOfScope, status: http.StatusUnprocessableEntity, code: "generation_out_of_scope"},
+		{name: "expired requirements", err: fmt.Errorf("submit: %w", domain.ErrQuestionnaireTimeout), status: http.StatusConflict, code: "requirements_expired"},
+		{name: "stale requirements", err: fmt.Errorf("confirm: %w", domain.ErrStaleRequirementsVersion), status: http.StatusConflict, code: "requirements_version_conflict"},
 		{name: "validation", err: domain.ErrInvalidLevel, status: http.StatusBadRequest, code: "validation_error"},
 		{name: "dependency", err: contract.ErrServiceDependency, status: http.StatusServiceUnavailable, code: "service_unavailable"},
 		{name: "unknown", err: errors.New("secret database failure"), status: http.StatusInternalServerError, code: "internal_error"},

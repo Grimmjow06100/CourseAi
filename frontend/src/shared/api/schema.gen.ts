@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Vérifier PostgreSQL et le worker de génération */
+        /** Vérifier la disponibilité de PostgreSQL pour l’API */
         get: operations["getReadiness"];
         put?: never;
         post?: never;
@@ -99,7 +99,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/generations/{requestID}/clarifications": {
+    "/api/generations/{requestID}/requirements/answers": {
         parameters: {
             query?: never;
             header?: never;
@@ -109,10 +109,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Soumettre les clarifications et continuer la génération
-         * @description Valide les réponses contre les questions persistées, confirme le brief puis enfile atomiquement le job d'architecture. selectedValues doit utiliser les champs value reçus dans clarificationQuestions. Un rejeu strictement identique est idempotent.
+         * Soumettre les reponses au questionnaire actif
+         * @description Valide les reponses contre le round et la version persistes, puis enfile un nouveau job d'analyse. Cette operation ne confirme pas le brief et ne genere pas encore l'architecture.
          */
-        post: operations["submitGenerationClarifications"];
+        post: operations["submitGenerationRequirementsAnswers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/generations/{requestID}/requirements/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmer le brief de formation
+         * @description Confirme exactement la version courante du brief puis enfile le job d'architecture. Une version obsolete est rejetee avec 409.
+         */
+        post: operations["confirmGenerationRequirements"];
         delete?: never;
         options?: never;
         head?: never;
@@ -130,7 +150,7 @@ export interface paths {
         put?: never;
         /**
          * Enfiler la génération de la structure
-         * @description Confirme le brief s'il ne l'est pas encore et enfile l'architecture, les modules et les plans de leçons. Cette opération ne génère pas le contenu détaillé des leçons et refuse une demande encore en attente de clarification.
+         * @description Enfile l'architecture a partir du brief deja confirme. Cette operation refuse une collecte de besoins inachevee et ne permet pas de modifier le brief dans la requete.
          */
         post: operations["generateCourseStructure"];
         delete?: never;
@@ -208,7 +228,7 @@ export interface paths {
         };
         /**
          * Consulter l'état fonctionnel d'une génération
-         * @description Endpoint de polling principal. actionRequired indique au frontend qu'une soumission de clarifications est nécessaire.
+         * @description Endpoint de polling principal. actionRequired indique au frontend s'il doit soumettre un questionnaire ou confirmer le brief courant.
          */
         get: operations["getGenerationStatus"];
         put?: never;
@@ -414,6 +434,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lessons/{lessonID}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marquer une leçon comme terminée
+         * @description Marque la leçon comme terminée si son contenu a été généré. La complétion d'un module et d'une formation est dérivée de celle de toutes leurs leçons.
+         */
+        post: operations["completeLesson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lessons/{lessonID}/solutions": {
         parameters: {
             query?: never;
@@ -526,7 +566,7 @@ export interface components {
             /** @enum {string} */
             status: "ok" | "not_ready";
             /** @enum {string} */
-            reason?: "worker_disabled" | "database_unavailable";
+            reason?: "database_unavailable";
         };
         ErrorResponse: {
             /** @description Code stable exploitable par le client. */
@@ -537,24 +577,23 @@ export interface components {
         StartGenerationRequest: {
             prompt: string;
         };
-        GenerateStructureRequest: {
-            title: string;
-            synopsis: string;
-            currentLevel: components["schemas"]["Level"];
-            targetLevel: components["schemas"]["Level"];
-            goals: string[];
-            language: components["schemas"]["Language"];
+        SubmitRequirementsAnswersRequest: {
+            /** Format: uuid */
+            roundId: string;
+            requirementsVersion: number;
+            answers: components["schemas"]["QuestionnaireAnswerRequest"][];
         };
-        SubmitClarificationsRequest: {
-            answers: components["schemas"]["ClarificationAnswerRequest"][];
-            title: string;
-            synopsis: string;
-            language: components["schemas"]["Language"];
+        ConfirmRequirementsRequest: {
+            requirementsVersion: number;
         };
-        ClarificationAnswerRequest: {
-            /** @enum {string} */
-            questionId: "goals" | "currentLevel" | "targetLevel";
-            selectedValues: string[];
+        QuestionnaireAnswerRequest: {
+            questionId: string;
+            selectedValues?: string[];
+            text?: string | null;
+            /** Format: int64 */
+            number?: number | null;
+            durationMinutes?: number | null;
+            boolean?: boolean | null;
         };
         GenerationStartedResponse: {
             /** Format: uuid */
@@ -587,24 +626,26 @@ export interface components {
             initialUserPrompt: string;
             title: string;
             pipelineStatus: components["schemas"]["PipelineStatus"];
+            /** @enum {string} */
+            requirementsStatus: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "cancelled" | "failed";
             courseStatus: components["schemas"]["CourseStatus"] | null;
             currentStep: string | null;
-            progressPercent: number;
             isOutOfScope: boolean;
+            requiresUserAction: boolean;
             failureMessage: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
             /** @description Monotonic generation attempt, distinct from job retry count. */
-            generationAttempt?: number;
+            generationAttempt: number;
             /** @description Persisted course content validated independently of pipeline status. */
-            contentComplete?: boolean;
+            contentComplete: boolean;
             /**
              * @description Safe translatable public failure category.
              * @enum {string|null}
              */
-            failureCode?: "generation_failed" | "finalization_failed" | null;
+            failureCode: "generation_failed" | "finalization_failed" | null;
         };
         GenerationJobResponse: {
             /** Format: uuid */
@@ -641,6 +682,10 @@ export interface components {
             supersedesJobId: string | null;
         };
         GenerationStatusResponse: {
+            generationAttempt: number;
+            contentComplete: boolean;
+            /** @enum {string|null} */
+            failureCode: "generation_failed" | "finalization_failed" | null;
             /** Format: uuid */
             requestId: string;
             /** Format: uuid */
@@ -648,97 +693,239 @@ export interface components {
             pipelineStatus: components["schemas"]["PipelineStatus"];
             courseStatus: components["schemas"]["CourseStatus"] | null;
             currentStep: string | null;
-            progressPercent: number;
             failureMessage: string | null;
-            isOutOfScope: boolean;
-            errorMessage: string | null;
-            warningMessage: string | null;
-            suggestedTitle: string | null;
-            shortSynopsis: string | null;
-            detectedCurrentLevel: components["schemas"]["Level"] | null;
-            detectedTargetLevel: components["schemas"]["Level"] | null;
-            detectedGoal: string | null;
-            detectedLanguage: components["schemas"]["Language"] | null;
-            clarificationQuestions: components["schemas"]["ClarificationQuestionResponse"][];
+            analysis: components["schemas"]["GenerationAnalysisResponse"] | null;
+            requirements: components["schemas"]["RequirementsCollectionResponse"];
+            confirmedBrief: components["schemas"]["TargetBriefResponse"] | null;
             actionRequired: components["schemas"]["GenerationActionRequiredResponse"] | null;
-            /** @description Monotonic generation attempt, distinct from job retry count. */
-            generationAttempt?: number;
-            /** @description Persisted course content validated independently of pipeline status. */
-            contentComplete?: boolean;
-            /**
-             * @description Safe translatable public failure category.
-             * @enum {string|null}
-             */
-            failureCode?: "generation_failed" | "finalization_failed" | null;
+        };
+        GenerationAnalysisResponse: {
+            version: number;
+            /** @enum {string} */
+            decision: "ask_questions" | "ready_for_confirmation" | "out_of_scope";
+            fieldsToClarify: string[];
+            outOfScopeReason: string | null;
+            warningMessage: string | null;
+        };
+        RequirementsCollectionResponse: {
+            /** @enum {string|null} */
+            stopReason: "brief_complete" | "user_confirmed" | "out_of_scope" | "max_forms_reached" | "max_questions_reached" | "max_agent_turns_reached" | "timeout" | "unresolved_conflict" | "user_cancelled" | null;
+            version: number;
+            /** @enum {string} */
+            status: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "cancelled" | "failed";
+            draftBrief: components["schemas"]["TargetBriefResponse"];
+            missingRequiredFields: string[];
+            assumptions: components["schemas"]["BriefAssumptionResponse"][];
+            conflicts: components["schemas"]["BriefConflictResponse"][];
+            currentQuestionnaire: components["schemas"]["ActiveQuestionnaireResponse"] | null;
+        };
+        BriefAssumptionResponse: {
+            field: string;
+            value: string;
+            reason: string;
+            acceptedByUser: boolean;
+        };
+        BriefConflictResponse: {
+            fields: string[];
+            message: string;
+            resolved: boolean;
+        };
+        ActiveQuestionnaireResponse: {
+            /** Format: uuid */
+            roundId: string;
+            sequence: number;
+            version: number;
+            questions: components["schemas"]["QuestionnaireQuestionResponse"][];
+        };
+        QuestionnaireQuestionResponse: {
+            id: string;
+            targetFields: string[];
+            /** @enum {string} */
+            type: "single_choice" | "multi_choice" | "free_text" | "duration" | "number" | "boolean";
+            question: string;
+            required: boolean;
+            priority: number;
+            options: components["schemas"]["QuestionnaireOptionResponse"][];
+            dependsOn: components["schemas"]["QuestionConditionResponse"] | null;
+            maxAnswers: number;
+            maxLength: number;
+        };
+        QuestionnaireOptionResponse: {
+            value: string;
+            label: string;
+        };
+        QuestionConditionResponse: {
+            questionId: string;
+            allowedValues: string[];
+        };
+        /** @description Brief cible canonique. La duree totale n'est pas fournie par l'utilisateur; elle est derivee des lecons generees. */
+        TargetBriefResponse: {
+            version: number;
+            /** Format: date-time */
+            confirmedAt: string | null;
+            title: string;
+            synopsis: string;
+            subject: string;
+            /** @enum {string} */
+            currentLevel: "" | "beginner" | "intermediate" | "advanced" | "expert" | "unknown";
+            /** @enum {string} */
+            targetLevel: "" | "beginner" | "intermediate" | "advanced" | "expert" | "unknown";
+            goals: string[];
+            primaryGoal: string;
+            secondaryGoals: string[];
+            /** @enum {string} */
+            language: "" | "fr" | "en";
+            targetAudience: string | null;
+            targetRole: string | null;
+            professionalContext: string | null;
+            useCase: string | null;
+            priorExperience: string[];
+            prerequisites: string[];
+            scope: components["schemas"]["ScopeDefinitionResponse"];
+            schedule: components["schemas"]["ScheduleConstraintsResponse"];
+            pedagogy: components["schemas"]["PedagogyPreferencesResponse"];
+            environment: components["schemas"]["TechnicalEnvironmentResponse"] | null;
+            assessment: components["schemas"]["AssessmentDefinitionResponse"];
+            finalProject: components["schemas"]["FinalProjectBriefResponse"] | null;
+            constraints: components["schemas"]["CourseConstraintsResponse"];
+            freshness: components["schemas"]["FreshnessRequirementsResponse"];
+            resolution: components["schemas"]["BriefResolutionResponse"];
+        };
+        ScopeDefinitionResponse: {
+            includedTopics: string[];
+            excludedTopics: string[];
+            requiredTechnologies: components["schemas"]["TechnologyRequirementResponse"][];
+            forbiddenTechnologies: string[];
+            /** @enum {string} */
+            depth: "" | "overview" | "practical" | "professional" | "advanced";
+        };
+        TechnologyRequirementResponse: {
+            name: string;
+            version: string | null;
+            usage: string | null;
+        };
+        ScheduleConstraintsResponse: {
+            /** @enum {string} */
+            mode: "" | "flexible" | "deadline";
+            weeklyAvailabilityMinutes: number;
+            sessionDurationMinutes: number;
+            /** Format: date-time */
+            deadline: string | null;
+            /** @enum {string} */
+            pace: "" | "relaxed" | "standard" | "intensive";
+        };
+        PedagogyPreferencesResponse: {
+            /** @enum {string} */
+            format: "" | "balanced" | "theory" | "practice" | "project" | "assessment";
+            theoryPracticeRatio: string | null;
+            learningModes: ("explanation" | "guided_practice" | "hands_on" | "troubleshooting" | "quiz" | "project")[];
+            projectBased: boolean;
+            includeQuizzes: boolean;
+            includeExercises: boolean;
+            includeCodeLabs: boolean;
+            /** @enum {string} */
+            feedbackMode: "" | "immediate" | "on_demand" | "final";
+        };
+        TechnicalEnvironmentResponse: {
+            operatingSystem: string | null;
+            architecture: string | null;
+            runtimeVersions: components["schemas"]["RuntimeRequirementResponse"][];
+            tools: string[];
+            cloudProvider: string | null;
+            database: string | null;
+            executionMode: string | null;
+            canInstallTools: boolean;
+            hasInternetAccess: boolean;
+        };
+        RuntimeRequirementResponse: {
+            name: string;
+            version: string | null;
+        };
+        AssessmentDefinitionResponse: {
+            methods: ("quiz" | "exercise" | "project" | "self_check" | "interview")[];
+            successCriteria: string[];
+            passingCriteria: string[];
+            finalAssessmentRequired: boolean;
+            certification: components["schemas"]["CertificationTargetResponse"] | null;
+        };
+        CertificationTargetResponse: {
+            name: string;
+            version: string | null;
+            /** Format: uri */
+            referenceUrl: string | null;
+        };
+        FinalProjectBriefResponse: {
+            title: string;
+            description: string;
+            deliverables: string[];
+            constraints: string[];
+            requiredSkills: string[];
+        };
+        CourseConstraintsResponse: {
+            allowedTools: string[];
+            forbiddenTools: string[];
+            accessibilityNeeds: string[];
+            securityConstraints: string[];
+            productionContext: boolean;
+            privacyConstraints: string[];
+            other: string[];
+        };
+        FreshnessRequirementsResponse: {
+            requiresCurrentInformation: boolean;
+            /** Format: date-time */
+            referenceDate: string | null;
+            officialSourcesOnly: boolean;
+            targetRelease: string | null;
+        };
+        BriefResolutionResponse: {
+            confirmedByUser: boolean;
+            needsDiagnostic: boolean;
+            assumptions: components["schemas"]["BriefAssumptionResponse"][];
+            conflicts: components["schemas"]["BriefConflictResponse"][];
+            evidence: components["schemas"]["BriefFieldEvidenceResponse"][];
+        };
+        BriefFieldEvidenceResponse: {
+            fieldPath: string;
+            /** @enum {string} */
+            source: "explicit" | "clarification" | "inferred" | "default";
+            /** @enum {string} */
+            confidence: "low" | "medium" | "high";
+            confirmed: boolean;
+            /** Format: date-time */
+            updatedAt: string;
         };
         GenerationActionRequiredResponse: {
             /** @enum {string} */
-            type: "submit_clarifications";
+            type: "submit_requirements_answers" | "confirm_requirements";
             /** Format: uri-reference */
             url: string;
+            requirementsVersion: number;
+            /** Format: uuid */
+            roundId: string | null;
         };
         GenerationResultResponse: {
             request: components["schemas"]["GenerationRequestResponse"];
             course: components["schemas"]["CourseResponse"];
         };
         GenerationRequestResponse: {
+            generationAttempt: number;
             /** Format: uuid */
             id: string;
             initialUserPrompt: string;
             pipelineStatus: components["schemas"]["PipelineStatus"];
             currentStep: string | null;
-            progressPercent: number;
             failureMessage: string | null;
             /** Format: date-time */
             startedAt: string | null;
             /** Format: date-time */
             completedAt: string | null;
-            isOutOfScope: boolean;
-            errorMessage: string | null;
-            warningMessage: string | null;
-            suggestedTitle: string | null;
-            shortSynopsis: string | null;
-            detectedCurrentLevel: components["schemas"]["Level"] | null;
-            detectedTargetLevel: components["schemas"]["Level"] | null;
-            detectedGoal: string | null;
-            detectedLanguage: components["schemas"]["Language"] | null;
-            clarificationQuestions: components["schemas"]["ClarificationQuestionResponse"][];
-            clarificationAnswers: components["schemas"]["ClarificationAnswerResponse"][];
-            confirmedBrief: components["schemas"]["GenerationBriefResponse"] | null;
-            /** Format: date-time */
-            analysisCompletedAt: string | null;
-            /** Format: date-time */
-            briefConfirmedAt: string | null;
-            /** Format: date-time */
-            clarificationsSubmittedAt: string | null;
-            clarificationVersion: number;
+            analysis: components["schemas"]["GenerationAnalysisResponse"] | null;
+            requirements: components["schemas"]["RequirementsCollectionResponse"];
+            confirmedBrief: components["schemas"]["TargetBriefResponse"] | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-        };
-        ClarificationQuestionResponse: {
-            /** @enum {string} */
-            id: "goals" | "currentLevel" | "targetLevel";
-            question: string;
-            options: components["schemas"]["ClarificationOptionResponse"][];
-            allowMultiple: boolean;
-        };
-        ClarificationOptionResponse: {
-            value: string;
-            label: string;
-        };
-        ClarificationAnswerResponse: {
-            questionId: string;
-            selectedValues: string[];
-        };
-        GenerationBriefResponse: {
-            title: string;
-            synopsis: string;
-            currentLevel: components["schemas"]["Level"];
-            targetLevel: components["schemas"]["Level"];
-            goals: string[];
-            language: components["schemas"]["Language"];
         };
         CoursePageResponse: {
             items: components["schemas"]["CourseSummaryResponse"][];
@@ -786,7 +973,10 @@ export interface components {
             finalProjectConstraints: string[];
             /** @description Somme calculée des durées estimées des leçons. */
             totalDurationMinutes: number;
+            /** @description Pourcentage de leçons terminées parmi toutes les leçons de la formation. Les leçons sans contenu restent comptées dans le total. */
+            progressPercent: number;
             modules: components["schemas"]["ModuleResponse"][];
+            completed: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -804,6 +994,7 @@ export interface components {
             /** @description Somme calculée des durées estimées des leçons du module. */
             totalDurationMinutes: number;
             lessons: components["schemas"]["LessonResponse"][];
+            completed: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -826,6 +1017,9 @@ export interface components {
             quizzes: components["schemas"]["QuizResponse"][];
             hasContent: boolean;
             hasStructuredActivities: boolean;
+            completed: boolean;
+            /** Format: date-time */
+            completedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1283,7 +1477,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReadinessResponse"];
                 };
             };
-            /** @description PostgreSQL est indisponible ou le worker est désactivé. */
+            /** @description PostgreSQL est indisponible. La disponibilité des workers est contrôlée séparément. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1382,7 +1576,7 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
-    submitGenerationClarifications: {
+    submitGenerationRequirementsAnswers: {
         parameters: {
             query?: never;
             header?: never;
@@ -1396,32 +1590,51 @@ export interface operations {
             content: {
                 /**
                  * @example {
+                 *       "roundId": "9de7e45a-4e1b-4f94-90a7-2633fe9b0f86",
+                 *       "requirementsVersion": 4,
                  *       "answers": [
                  *         {
-                 *           "questionId": "currentLevel",
+                 *           "questionId": "current-level",
                  *           "selectedValues": [
                  *             "beginner"
                  *           ]
-                 *         },
-                 *         {
-                 *           "questionId": "targetLevel",
-                 *           "selectedValues": [
-                 *             "advanced"
-                 *           ]
-                 *         },
-                 *         {
-                 *           "questionId": "goals",
-                 *           "selectedValues": [
-                 *             "server_administration"
-                 *           ]
                  *         }
-                 *       ],
-                 *       "title": "Administration Linux de débutant à avancé",
-                 *       "synopsis": "Une progression pratique couvrant le shell, le système et l'administration de serveurs.",
-                 *       "language": "fr"
+                 *       ]
                  *     }
                  */
-                "application/json": components["schemas"]["SubmitClarificationsRequest"];
+                "application/json": components["schemas"]["SubmitRequirementsAnswersRequest"];
+            };
+        };
+        responses: {
+            202: components["responses"]["GenerationAccepted"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    confirmGenerationRequirements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant UUID de la demande de génération. */
+                requestID: components["parameters"]["RequestID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "requirementsVersion": 6
+                 *     }
+                 */
+                "application/json": components["schemas"]["ConfirmRequirementsRequest"];
             };
         };
         responses: {
@@ -1446,31 +1659,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "title": "Formation Docker pour déployer une API",
-                 *       "synopsis": "Une progression pratique de l'image au déploiement.",
-                 *       "currentLevel": "beginner",
-                 *       "targetLevel": "intermediate",
-                 *       "goals": [
-                 *         "Comprendre Docker",
-                 *         "Conteneuriser une API"
-                 *       ],
-                 *       "language": "fr"
-                 *     }
-                 */
-                "application/json": components["schemas"]["GenerateStructureRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             202: components["responses"]["GenerationAccepted"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -1487,18 +1682,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GenerateStructureRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             202: components["responses"]["GenerationAccepted"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -1876,6 +2066,35 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    completeLesson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant UUID de la leçon. */
+                lessonID: components["parameters"]["LessonID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Leçon marquée comme terminée. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

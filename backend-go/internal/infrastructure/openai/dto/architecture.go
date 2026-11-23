@@ -7,22 +7,25 @@ import (
 )
 
 type ArchitecturePromptInput struct {
-	Title        string   `json:"title"`
-	Synopsis     string   `json:"synopsis"`
-	CurrentLevel string   `json:"currentLevel"`
-	TargetLevel  string   `json:"targetLevel"`
-	Goals        []string `json:"goals"`
-	Language     string   `json:"language"`
+	Title        string         `json:"title"`
+	Synopsis     string         `json:"synopsis"`
+	CurrentLevel string         `json:"currentLevel"`
+	TargetLevel  string         `json:"targetLevel"`
+	Goals        []string       `json:"goals"`
+	Language     string         `json:"language"`
+	Brief        map[string]any `json:"brief"`
 }
 
 func ArchitecturePromptInputFromContract(input contract.ArchitectureInput) ArchitecturePromptInput {
+	brief, _ := lowerCamelObject(input.Brief)
 	return ArchitecturePromptInput{
-		Title:        input.Title,
-		Synopsis:     input.Synopsis,
-		CurrentLevel: string(input.CurrentLevel),
-		TargetLevel:  string(input.TargetLevel),
-		Goals:        input.Goals,
-		Language:     string(input.Language),
+		Title:        input.Brief.Title,
+		Synopsis:     input.Brief.Synopsis,
+		CurrentLevel: string(input.Brief.CurrentLevel),
+		TargetLevel:  string(input.Brief.TargetLevel),
+		Goals:        input.Brief.Goals,
+		Language:     string(input.Brief.Language),
+		Brief:        brief,
 	}
 }
 
@@ -51,24 +54,23 @@ type architectureFinalProject struct {
 }
 
 func (r ArchitectureResponse) ToDomain(input contract.ArchitectureInput) (domain.Course, error) {
-	language := input.Language
+	language := input.Brief.Language
 	if language == "" {
 		language = domain.CourseLanguageFR
 	}
-	currentLevel := input.CurrentLevel
+	currentLevel := input.Brief.CurrentLevel
 	if currentLevel == "" {
 		currentLevel = domain.LevelUnknown
 	}
-	targetLevel := input.TargetLevel
+	targetLevel := input.Brief.TargetLevel
 	if targetLevel == "" {
 		targetLevel = domain.LevelUnknown
 	}
 
 	course := domain.Course{
-		RequestID:               input.Request.ID,
-		ClerkUserID:             input.Request.ClerkUserID,
+		RequestID:               input.RequestID,
 		Language:                language,
-		InitialUserPrompt:       input.Request.InitialUserPrompt,
+		InitialUserPrompt:       "",
 		Title:                   r.Title,
 		Synopsis:                r.Synopsis,
 		TargetAudience:          textutil.TrimmedPointer(r.TargetAudience),

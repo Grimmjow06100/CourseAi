@@ -23,7 +23,17 @@ func (s *CourseGeneratorService) enqueueWithCapacity(ctx context.Context, reposi
 	}
 	for _, existing := range jobs {
 		if existing.IsCurrent && existing.GenerationAttempt == job.GenerationAttempt && existing.Kind == job.Kind && pointer.Equal(existing.TargetID, job.TargetID) {
-			return existing, nil
+			if job.Kind != domain.GenerationJobKindAnalysis || existing.IdempotencyKey == job.IdempotencyKey {
+				return existing, nil
+			}
+			// Each answered round needs a new analysis, even in the same attempt.
+			// Retire the previous claim atomically with enqueueing its successor.
+			if err := repositories.Tracking().RetireAnalysis(ctx, existing.ID, existing.OperationVersion, s.now()); err != nil {
+				return domain.GenerationJob{}, err
+			}
+			job.OperationVersion = existing.OperationVersion + 1
+			job.SupersedesJobID = &existing.ID
+			break
 		}
 	}
 
@@ -60,7 +70,7 @@ func (s *CourseGeneratorService) enqueueLessonPlanJobs(ctx context.Context, pare
 				ParentJobID:       &parentID,
 				Kind:              domain.GenerationJobKindLessonPlan,
 				TargetID:          &targetID,
-				IdempotencyKey:    fmt.Sprintf("lesson_plan:%s:v%d:%s", request.ID, request.ClarificationVersion, module.ID),
+				IdempotencyKey:    fmt.Sprintf("lesson_plan:%s:v%d:%s", request.ID, generationRequirementsVersion(request), module.ID),
 				Payload:           json.RawMessage(`{}`),
 				AvailableAt:       s.now(),
 			}, s.now())
@@ -107,7 +117,7 @@ func (s *CourseGeneratorService) enqueueLessonContentJobs(ctx context.Context, r
 				ParentJobID:       parentJobID,
 				Kind:              domain.GenerationJobKindLessonContent,
 				TargetID:          &targetID,
-				IdempotencyKey:    fmt.Sprintf("lesson_content:%s:v%d:%s", request.ID, request.ClarificationVersion, lesson.ID),
+				IdempotencyKey:    fmt.Sprintf("lesson_content:%s:v%d:%s", request.ID, generationRequirementsVersion(request), lesson.ID),
 				Payload:           json.RawMessage(`{}`),
 				AvailableAt:       s.now(),
 			}, s.now())
@@ -138,7 +148,7 @@ func (s *CourseGeneratorService) enqueueFinalizeIfReady(ctx context.Context, req
 			RequestID:         requestID,
 			Kind:              domain.GenerationJobKindFinalizeCourse,
 			TargetID:          &targetID,
-			IdempotencyKey:    fmt.Sprintf("finalize_course:%s:v%d:%s", request.ID, request.ClarificationVersion, courseID),
+			IdempotencyKey:    fmt.Sprintf("finalize_course:%s:v%d:%s", request.ID, generationRequirementsVersion(request), courseID),
 			Payload:           json.RawMessage(`{}`),
 			AvailableAt:       s.now(),
 		}, s.now())
@@ -159,7 +169,7 @@ func (s *CourseGeneratorService) enqueueArchitectureJobWithRepositories(
 	if request.ConfirmedBrief == nil {
 		return domain.GenerationJob{}, ErrGenerationBriefRequired
 	}
-	key, err := architectureJobKey(request.ID, request.ClarificationVersion, *request.ConfirmedBrief)
+	key, err := architectureJobKey(request.ID, generationRequirementsVersion(request), *request.ConfirmedBrief)
 	if err != nil {
 		return domain.GenerationJob{}, err
 	}
@@ -178,15 +188,25 @@ func (s *CourseGeneratorService) enqueueArchitectureJobWithRepositories(
 	return s.enqueueWithCapacity(ctx, repositories, job)
 }
 
-func architectureJobKey(requestID uuid.UUID, version int, brief domain.GenerationBrief) (string, error) {
+func architectureJobKey(requestID uuid.UUID, version int, brief domain.TargetBrief) (string, error) {
 	payload, err := json.Marshal(struct {
-		Version int                    `json:"version"`
-		Brief   domain.GenerationBrief `json:"brief"`
+		Version int                `json:"version"`
+		Brief   domain.TargetBrief `json:"brief"`
 	}{Version: version, Brief: brief})
 	if err != nil {
 		return "", fmt.Errorf("marshal confirmed generation brief: %w", err)
 	}
 	return deterministicJobKey("architecture", requestID, payload), nil
+}
+
+func generationRequirementsVersion(request domain.GenerationRequest) int {
+	if request.ConfirmedBrief != nil && request.ConfirmedBrief.Version > 0 {
+		return request.ConfirmedBrief.Version
+	}
+	if request.RequirementsSession != nil {
+		return request.RequirementsSession.Version
+	}
+	return 1
 }
 
 func deterministicJobKey(prefix string, requestID uuid.UUID, payload json.RawMessage) string {

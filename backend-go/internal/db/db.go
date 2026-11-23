@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/config"
 	"github.com/jackc/pgx/v5"
@@ -23,46 +22,20 @@ var postgresEnumTypes = []string{
 	"generation_job_kind",
 }
 
-func Open(ctx context.Context) (*pgxpool.Pool, error) {
-	databaseURL, err := config.GetEnv[string]("DATABASE_URL")
+func Open(ctx context.Context, databaseConfig config.DatabaseConfig) (*pgxpool.Pool, error) {
+	if err := databaseConfig.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid database configuration: %w", err)
+	}
+	poolConfig, err := pgxpool.ParseConfig(databaseConfig.URL)
 	if err != nil {
-		return nil, fmt.Errorf("impossbile de lire DATABASE_URL: %w", err)
+		return nil, fmt.Errorf("parse database configuration: %w", err)
 	}
 
-	poolConfig, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("configuration BDD invalide: %w", err)
-	}
-
-	maxConns, err := config.GetEnvWithDefault("DB_MAX_CONNS", 10)
-	if err != nil {
-		return nil, err
-	}
-	minConns, err := config.GetEnvWithDefault("DB_MIN_CONNS", 1)
-	if err != nil {
-		return nil, err
-	}
-	maxConnIdleTime, err := config.GetEnvWithDefault("DB_MAX_CONN_IDLE_TIME", 30*time.Minute)
-	if err != nil {
-		return nil, err
-	}
-	maxConnLifetime, err := config.GetEnvWithDefault("DB_MAX_CONN_LIFETIME", time.Hour)
-	if err != nil {
-		return nil, err
-	}
-	healthCheckPeriod, err := config.GetEnvWithDefault("DB_HEALTH_CHECK_PERIOD", time.Minute)
-	if err != nil {
-		return nil, err
-	}
-	if maxConns <= 0 || minConns < 0 || minConns > maxConns {
-		return nil, fmt.Errorf("invalid database pool size: min=%d max=%d", minConns, maxConns)
-	}
-
-	poolConfig.MaxConns = int32(maxConns)
-	poolConfig.MinConns = int32(minConns)
-	poolConfig.MaxConnIdleTime = maxConnIdleTime
-	poolConfig.MaxConnLifetime = maxConnLifetime
-	poolConfig.HealthCheckPeriod = healthCheckPeriod
+	poolConfig.MaxConns = databaseConfig.MaxConnections
+	poolConfig.MinConns = databaseConfig.MinConnections
+	poolConfig.MaxConnIdleTime = databaseConfig.MaxConnectionIdle
+	poolConfig.MaxConnLifetime = databaseConfig.MaxConnectionLife
+	poolConfig.HealthCheckPeriod = databaseConfig.HealthCheckPeriod
 	previousAfterConnect := poolConfig.AfterConnect
 	poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		if previousAfterConnect != nil {

@@ -14,7 +14,6 @@ type retryContinuation int
 
 const (
 	retryFromAnalysis retryContinuation = iota
-	retryToClarification
 	retryFromArchitecture
 )
 
@@ -53,8 +52,8 @@ func (s *CourseGeneratorService) RetryFullCourseGeneration(ctx context.Context, 
 			return err
 		}
 
-		if continuation != retryFromArchitecture {
-			job, err = s.enqueueAnalysisRetry(ctx, repositories, request, continuation)
+		if continuation == retryFromAnalysis {
+			job, err = s.enqueueAnalysisRetry(ctx, repositories, request)
 			return err
 		}
 		if err := s.recoverFailedCourse(ctx, repositories, request.ID); err != nil {
@@ -75,39 +74,29 @@ func (s *CourseGeneratorService) prepareFailedRequestRetry(request *domain.Gener
 	}
 
 	now := s.now()
-	if request.AnalysisCompletedAt == nil {
-		return retryFromAnalysis, request.RestartFromFailure(stepAnalysis, 0, now)
+	if request.ConfirmedBrief == nil {
+		if request.RequirementsSession == nil || request.RequirementsSession.Status != domain.RequirementsCollecting {
+			return retryFromAnalysis, ErrGenerationNotRetryable
+		}
+		return retryFromAnalysis, request.RestartFromFailure(stepAnalysis, now)
 	}
-	if request.ConfirmedBrief == nil && request.NeedsClarification() {
-		return retryToClarification, request.RestartFromFailure(stepAnalysisCompleted, 25, now)
-	}
-
-	brief := request.ConfirmedBrief
-	if err := request.RestartFromFailure(stepAnalysisCompleted, 25, now); err != nil {
+	if err := request.RestartFromFailure(stepAnalysisCompleted, now); err != nil {
 		return retryFromArchitecture, err
 	}
-	if brief == nil {
-		return retryFromArchitecture, request.ConfirmDetectedBrief(now)
-	}
-	return retryFromArchitecture, request.ConfirmBrief(*brief, now)
+	return retryFromArchitecture, nil
 }
 
 func (s *CourseGeneratorService) enqueueAnalysisRetry(
 	ctx context.Context,
 	repositories contract.TransactionalRepositories,
 	request domain.GenerationRequest,
-	continuation retryContinuation,
 ) (domain.GenerationJob, error) {
-	reason := "retry"
-	if continuation == retryToClarification {
-		reason = "clarification-resume"
-	}
 	now := s.now()
 	job, err := domain.NewGenerationJobAt(domain.NewGenerationJobParams{
 		GenerationAttempt: request.GenerationAttempt,
 		RequestID:         request.ID,
 		Kind:              domain.GenerationJobKindAnalysis,
-		IdempotencyKey:    "analysis:" + request.ID.String() + ":" + reason + ":" + uuid.NewString(),
+		IdempotencyKey:    "requirements_analysis:" + request.ID.String() + ":retry:" + uuid.NewString(),
 		Payload:           json.RawMessage(`{}`),
 		AvailableAt:       now,
 	}, now)

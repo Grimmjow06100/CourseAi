@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { courseKeys, generationKeys } from '@/shared/api/query-keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApiClient } from '@/shared/api/context'
@@ -80,5 +81,28 @@ export function useDeleteCourse() {
         queryClient.invalidateQueries({ queryKey: courseKeys.all }),
         queryClient.invalidateQueries({ queryKey: generationKeys.all }),
       ]),
+  })
+}
+
+export function useCompleteLesson(courseId: string) {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (lessonId: string) => {
+      const id = z.uuid().parse(lessonId)
+      return unwrapApiResult<Lesson>(
+        await client.POST('/api/lessons/{lessonID}/complete', {
+          params: { path: { lessonID: id } },
+        }),
+      )
+    },
+    onMutate: (lessonId) => queryClient.cancelQueries({ queryKey: courseKeys.lesson(lessonId), exact: true }),
+    onSuccess: async (lesson) => {
+      queryClient.setQueryData(courseKeys.lesson(lesson.id), lesson)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: courseKeys.detail(courseId) }),
+        queryClient.invalidateQueries({ queryKey: courseKeys.lists() }),
+      ])
+    },
   })
 }

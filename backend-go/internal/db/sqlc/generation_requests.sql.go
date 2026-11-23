@@ -44,32 +44,10 @@ INSERT INTO generation_requests (
   initial_user_prompt,
   pipeline_status,
   current_step,
-  progress_percent,
   failure_message,
   started_at,
   completed_at,
-  is_out_of_scope,
-  error_message,
-  warning_message,
-  suggested_title,
-  short_synopsis,
-  detected_current_level,
-  detected_target_level,
-  detected_goal,
-  detected_language,
-  clarification_questions,
-  raw_analysis_output,
-  analysis_completed_at,
-  clarification_answers,
-  confirmed_title,
-  confirmed_synopsis,
-  confirmed_current_level,
-  confirmed_target_level,
-  confirmed_goals,
-  confirmed_language,
-  brief_confirmed_at,
-  clarifications_submitted_at,
-  clarification_version,
+  confirmed_brief,
   created_at,
   updated_at
 )
@@ -83,70 +61,26 @@ VALUES (
   $7,
   $8,
   $9,
-  $10,
+  $10::jsonb,
   $11,
-  $12,
-  $13,
-  $14,
-  $15,
-  $16::level,
-  $17::level,
-  $18,
-  $19::course_language,
-  $20::jsonb,
-  $21::jsonb,
-  $22,
-  $23::jsonb,
-  $24,
-  $25,
-  $26::level,
-  $27::level,
-  $28::jsonb,
-  $29::course_language,
-  $30,
-  $31,
-  $32,
-  $33,
-  $34
+  $12
 )
-RETURNING id, initial_user_prompt, pipeline_status, current_step, progress_percent, failure_message, started_at, completed_at, is_out_of_scope, error_message, warning_message, suggested_title, short_synopsis, detected_current_level, detected_target_level, detected_goal, detected_language, clarification_questions, raw_analysis_output, created_at, updated_at, analysis_completed_at, clarification_answers, confirmed_title, confirmed_synopsis, confirmed_current_level, confirmed_target_level, confirmed_goals, confirmed_language, brief_confirmed_at, clarifications_submitted_at, clarification_version, clerk_user_id, generation_attempt, tracking_revision, history_complete
+RETURNING id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 `
 
 type CreateGenerationRequestParams struct {
-	GenerationAttempt         int32                    `db:"generation_attempt" json:"generation_attempt"`
-	ID                        uuid.UUID                `db:"id" json:"id"`
-	ClerkUserID               string                   `db:"clerk_user_id" json:"clerk_user_id"`
-	InitialUserPrompt         string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
-	PipelineStatus            GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
-	CurrentStep               *string                  `db:"current_step" json:"current_step"`
-	ProgressPercent           int32                    `db:"progress_percent" json:"progress_percent"`
-	FailureMessage            *string                  `db:"failure_message" json:"failure_message"`
-	StartedAt                 *time.Time               `db:"started_at" json:"started_at"`
-	CompletedAt               *time.Time               `db:"completed_at" json:"completed_at"`
-	IsOutOfScope              bool                     `db:"is_out_of_scope" json:"is_out_of_scope"`
-	ErrorMessage              *string                  `db:"error_message" json:"error_message"`
-	WarningMessage            *string                  `db:"warning_message" json:"warning_message"`
-	SuggestedTitle            *string                  `db:"suggested_title" json:"suggested_title"`
-	ShortSynopsis             *string                  `db:"short_synopsis" json:"short_synopsis"`
-	DetectedCurrentLevel      *Level                   `db:"detected_current_level" json:"detected_current_level"`
-	DetectedTargetLevel       *Level                   `db:"detected_target_level" json:"detected_target_level"`
-	DetectedGoal              *string                  `db:"detected_goal" json:"detected_goal"`
-	DetectedLanguage          *CourseLanguage          `db:"detected_language" json:"detected_language"`
-	ClarificationQuestions    json.RawMessage          `db:"clarification_questions" json:"clarification_questions"`
-	RawAnalysisOutput         json.RawMessage          `db:"raw_analysis_output" json:"raw_analysis_output"`
-	AnalysisCompletedAt       *time.Time               `db:"analysis_completed_at" json:"analysis_completed_at"`
-	ClarificationAnswers      json.RawMessage          `db:"clarification_answers" json:"clarification_answers"`
-	ConfirmedTitle            *string                  `db:"confirmed_title" json:"confirmed_title"`
-	ConfirmedSynopsis         *string                  `db:"confirmed_synopsis" json:"confirmed_synopsis"`
-	ConfirmedCurrentLevel     *Level                   `db:"confirmed_current_level" json:"confirmed_current_level"`
-	ConfirmedTargetLevel      *Level                   `db:"confirmed_target_level" json:"confirmed_target_level"`
-	ConfirmedGoals            json.RawMessage          `db:"confirmed_goals" json:"confirmed_goals"`
-	ConfirmedLanguage         *CourseLanguage          `db:"confirmed_language" json:"confirmed_language"`
-	BriefConfirmedAt          *time.Time               `db:"brief_confirmed_at" json:"brief_confirmed_at"`
-	ClarificationsSubmittedAt *time.Time               `db:"clarifications_submitted_at" json:"clarifications_submitted_at"`
-	ClarificationVersion      int32                    `db:"clarification_version" json:"clarification_version"`
-	CreatedAt                 time.Time                `db:"created_at" json:"created_at"`
-	UpdatedAt                 time.Time                `db:"updated_at" json:"updated_at"`
+	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
+	ID                uuid.UUID                `db:"id" json:"id"`
+	ClerkUserID       string                   `db:"clerk_user_id" json:"clerk_user_id"`
+	InitialUserPrompt string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
+	PipelineStatus    GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
+	CurrentStep       *string                  `db:"current_step" json:"current_step"`
+	FailureMessage    *string                  `db:"failure_message" json:"failure_message"`
+	StartedAt         *time.Time               `db:"started_at" json:"started_at"`
+	CompletedAt       *time.Time               `db:"completed_at" json:"completed_at"`
+	ConfirmedBrief    json.RawMessage          `db:"confirmed_brief" json:"confirmed_brief"`
+	CreatedAt         time.Time                `db:"created_at" json:"created_at"`
+	UpdatedAt         time.Time                `db:"updated_at" json:"updated_at"`
 }
 
 func (q *Queries) CreateGenerationRequest(ctx context.Context, arg CreateGenerationRequestParams) (GenerationRequest, error) {
@@ -157,32 +91,10 @@ func (q *Queries) CreateGenerationRequest(ctx context.Context, arg CreateGenerat
 		arg.InitialUserPrompt,
 		arg.PipelineStatus,
 		arg.CurrentStep,
-		arg.ProgressPercent,
 		arg.FailureMessage,
 		arg.StartedAt,
 		arg.CompletedAt,
-		arg.IsOutOfScope,
-		arg.ErrorMessage,
-		arg.WarningMessage,
-		arg.SuggestedTitle,
-		arg.ShortSynopsis,
-		arg.DetectedCurrentLevel,
-		arg.DetectedTargetLevel,
-		arg.DetectedGoal,
-		arg.DetectedLanguage,
-		arg.ClarificationQuestions,
-		arg.RawAnalysisOutput,
-		arg.AnalysisCompletedAt,
-		arg.ClarificationAnswers,
-		arg.ConfirmedTitle,
-		arg.ConfirmedSynopsis,
-		arg.ConfirmedCurrentLevel,
-		arg.ConfirmedTargetLevel,
-		arg.ConfirmedGoals,
-		arg.ConfirmedLanguage,
-		arg.BriefConfirmedAt,
-		arg.ClarificationsSubmittedAt,
-		arg.ClarificationVersion,
+		arg.ConfirmedBrief,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -192,38 +104,16 @@ func (q *Queries) CreateGenerationRequest(ctx context.Context, arg CreateGenerat
 		&i.InitialUserPrompt,
 		&i.PipelineStatus,
 		&i.CurrentStep,
-		&i.ProgressPercent,
 		&i.FailureMessage,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.IsOutOfScope,
-		&i.ErrorMessage,
-		&i.WarningMessage,
-		&i.SuggestedTitle,
-		&i.ShortSynopsis,
-		&i.DetectedCurrentLevel,
-		&i.DetectedTargetLevel,
-		&i.DetectedGoal,
-		&i.DetectedLanguage,
-		&i.ClarificationQuestions,
-		&i.RawAnalysisOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.AnalysisCompletedAt,
-		&i.ClarificationAnswers,
-		&i.ConfirmedTitle,
-		&i.ConfirmedSynopsis,
-		&i.ConfirmedCurrentLevel,
-		&i.ConfirmedTargetLevel,
-		&i.ConfirmedGoals,
-		&i.ConfirmedLanguage,
-		&i.BriefConfirmedAt,
-		&i.ClarificationsSubmittedAt,
-		&i.ClarificationVersion,
 		&i.ClerkUserID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
+		&i.ConfirmedBrief,
 	)
 	return i, err
 }
@@ -288,7 +178,7 @@ func (q *Queries) GetGenerationAdmissionUsage(ctx context.Context, arg GetGenera
 }
 
 const getGenerationRequestByCourseID = `-- name: GetGenerationRequestByCourseID :one
-SELECT gr.id, gr.initial_user_prompt, gr.pipeline_status, gr.current_step, gr.progress_percent, gr.failure_message, gr.started_at, gr.completed_at, gr.is_out_of_scope, gr.error_message, gr.warning_message, gr.suggested_title, gr.short_synopsis, gr.detected_current_level, gr.detected_target_level, gr.detected_goal, gr.detected_language, gr.clarification_questions, gr.raw_analysis_output, gr.created_at, gr.updated_at, gr.analysis_completed_at, gr.clarification_answers, gr.confirmed_title, gr.confirmed_synopsis, gr.confirmed_current_level, gr.confirmed_target_level, gr.confirmed_goals, gr.confirmed_language, gr.brief_confirmed_at, gr.clarifications_submitted_at, gr.clarification_version, gr.clerk_user_id, gr.generation_attempt, gr.tracking_revision, gr.history_complete
+SELECT gr.id, gr.initial_user_prompt, gr.pipeline_status, gr.current_step, gr.failure_message, gr.started_at, gr.completed_at, gr.created_at, gr.updated_at, gr.clerk_user_id, gr.generation_attempt, gr.tracking_revision, gr.history_complete, gr.confirmed_brief
 FROM generation_requests gr
 JOIN courses c ON c.request_id = gr.id
 WHERE c.id = $1
@@ -302,44 +192,22 @@ func (q *Queries) GetGenerationRequestByCourseID(ctx context.Context, courseID u
 		&i.InitialUserPrompt,
 		&i.PipelineStatus,
 		&i.CurrentStep,
-		&i.ProgressPercent,
 		&i.FailureMessage,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.IsOutOfScope,
-		&i.ErrorMessage,
-		&i.WarningMessage,
-		&i.SuggestedTitle,
-		&i.ShortSynopsis,
-		&i.DetectedCurrentLevel,
-		&i.DetectedTargetLevel,
-		&i.DetectedGoal,
-		&i.DetectedLanguage,
-		&i.ClarificationQuestions,
-		&i.RawAnalysisOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.AnalysisCompletedAt,
-		&i.ClarificationAnswers,
-		&i.ConfirmedTitle,
-		&i.ConfirmedSynopsis,
-		&i.ConfirmedCurrentLevel,
-		&i.ConfirmedTargetLevel,
-		&i.ConfirmedGoals,
-		&i.ConfirmedLanguage,
-		&i.BriefConfirmedAt,
-		&i.ClarificationsSubmittedAt,
-		&i.ClarificationVersion,
 		&i.ClerkUserID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
+		&i.ConfirmedBrief,
 	)
 	return i, err
 }
 
 const getGenerationRequestByID = `-- name: GetGenerationRequestByID :one
-SELECT id, initial_user_prompt, pipeline_status, current_step, progress_percent, failure_message, started_at, completed_at, is_out_of_scope, error_message, warning_message, suggested_title, short_synopsis, detected_current_level, detected_target_level, detected_goal, detected_language, clarification_questions, raw_analysis_output, created_at, updated_at, analysis_completed_at, clarification_answers, confirmed_title, confirmed_synopsis, confirmed_current_level, confirmed_target_level, confirmed_goals, confirmed_language, brief_confirmed_at, clarifications_submitted_at, clarification_version, clerk_user_id, generation_attempt, tracking_revision, history_complete
+SELECT id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 FROM generation_requests
 WHERE id = $1
 `
@@ -352,44 +220,22 @@ func (q *Queries) GetGenerationRequestByID(ctx context.Context, id uuid.UUID) (G
 		&i.InitialUserPrompt,
 		&i.PipelineStatus,
 		&i.CurrentStep,
-		&i.ProgressPercent,
 		&i.FailureMessage,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.IsOutOfScope,
-		&i.ErrorMessage,
-		&i.WarningMessage,
-		&i.SuggestedTitle,
-		&i.ShortSynopsis,
-		&i.DetectedCurrentLevel,
-		&i.DetectedTargetLevel,
-		&i.DetectedGoal,
-		&i.DetectedLanguage,
-		&i.ClarificationQuestions,
-		&i.RawAnalysisOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.AnalysisCompletedAt,
-		&i.ClarificationAnswers,
-		&i.ConfirmedTitle,
-		&i.ConfirmedSynopsis,
-		&i.ConfirmedCurrentLevel,
-		&i.ConfirmedTargetLevel,
-		&i.ConfirmedGoals,
-		&i.ConfirmedLanguage,
-		&i.BriefConfirmedAt,
-		&i.ClarificationsSubmittedAt,
-		&i.ClarificationVersion,
 		&i.ClerkUserID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
+		&i.ConfirmedBrief,
 	)
 	return i, err
 }
 
 const getGenerationRequestForUpdate = `-- name: GetGenerationRequestForUpdate :one
-SELECT id, initial_user_prompt, pipeline_status, current_step, progress_percent, failure_message, started_at, completed_at, is_out_of_scope, error_message, warning_message, suggested_title, short_synopsis, detected_current_level, detected_target_level, detected_goal, detected_language, clarification_questions, raw_analysis_output, created_at, updated_at, analysis_completed_at, clarification_answers, confirmed_title, confirmed_synopsis, confirmed_current_level, confirmed_target_level, confirmed_goals, confirmed_language, brief_confirmed_at, clarifications_submitted_at, clarification_version, clerk_user_id, generation_attempt, tracking_revision, history_complete
+SELECT id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 FROM generation_requests
 WHERE id = $1
 FOR UPDATE
@@ -403,38 +249,16 @@ func (q *Queries) GetGenerationRequestForUpdate(ctx context.Context, id uuid.UUI
 		&i.InitialUserPrompt,
 		&i.PipelineStatus,
 		&i.CurrentStep,
-		&i.ProgressPercent,
 		&i.FailureMessage,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.IsOutOfScope,
-		&i.ErrorMessage,
-		&i.WarningMessage,
-		&i.SuggestedTitle,
-		&i.ShortSynopsis,
-		&i.DetectedCurrentLevel,
-		&i.DetectedTargetLevel,
-		&i.DetectedGoal,
-		&i.DetectedLanguage,
-		&i.ClarificationQuestions,
-		&i.RawAnalysisOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.AnalysisCompletedAt,
-		&i.ClarificationAnswers,
-		&i.ConfirmedTitle,
-		&i.ConfirmedSynopsis,
-		&i.ConfirmedCurrentLevel,
-		&i.ConfirmedTargetLevel,
-		&i.ConfirmedGoals,
-		&i.ConfirmedLanguage,
-		&i.BriefConfirmedAt,
-		&i.ClarificationsSubmittedAt,
-		&i.ClarificationVersion,
 		&i.ClerkUserID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
+		&i.ConfirmedBrief,
 	)
 	return i, err
 }
@@ -446,18 +270,8 @@ SELECT
   COALESCE(cs.content_complete, false)::boolean AS content_complete,
   gr.pipeline_status,
   gr.current_step,
-  gr.progress_percent,
   gr.failure_message,
-  gr.is_out_of_scope,
-	gr.error_message,
-	gr.warning_message,
-	gr.suggested_title,
-	gr.short_synopsis,
-	gr.detected_current_level,
-	gr.detected_target_level,
-	gr.detected_goal,
-	gr.detected_language,
-  gr.clarification_questions,
+  gr.confirmed_brief,
   c.id AS course_id,
   c.status AS course_status
 FROM generation_requests gr
@@ -467,25 +281,15 @@ WHERE gr.id = $1
 `
 
 type GetGenerationStatusByIDRow struct {
-	RequestID              uuid.UUID                `db:"request_id" json:"request_id"`
-	GenerationAttempt      int32                    `db:"generation_attempt" json:"generation_attempt"`
-	ContentComplete        bool                     `db:"content_complete" json:"content_complete"`
-	PipelineStatus         GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
-	CurrentStep            *string                  `db:"current_step" json:"current_step"`
-	ProgressPercent        int32                    `db:"progress_percent" json:"progress_percent"`
-	FailureMessage         *string                  `db:"failure_message" json:"failure_message"`
-	IsOutOfScope           bool                     `db:"is_out_of_scope" json:"is_out_of_scope"`
-	ErrorMessage           *string                  `db:"error_message" json:"error_message"`
-	WarningMessage         *string                  `db:"warning_message" json:"warning_message"`
-	SuggestedTitle         *string                  `db:"suggested_title" json:"suggested_title"`
-	ShortSynopsis          *string                  `db:"short_synopsis" json:"short_synopsis"`
-	DetectedCurrentLevel   *Level                   `db:"detected_current_level" json:"detected_current_level"`
-	DetectedTargetLevel    *Level                   `db:"detected_target_level" json:"detected_target_level"`
-	DetectedGoal           *string                  `db:"detected_goal" json:"detected_goal"`
-	DetectedLanguage       *CourseLanguage          `db:"detected_language" json:"detected_language"`
-	ClarificationQuestions json.RawMessage          `db:"clarification_questions" json:"clarification_questions"`
-	CourseID               pgtype.UUID              `db:"course_id" json:"course_id"`
-	CourseStatus           *CourseGenerationStatus  `db:"course_status" json:"course_status"`
+	RequestID         uuid.UUID                `db:"request_id" json:"request_id"`
+	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
+	ContentComplete   bool                     `db:"content_complete" json:"content_complete"`
+	PipelineStatus    GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
+	CurrentStep       *string                  `db:"current_step" json:"current_step"`
+	FailureMessage    *string                  `db:"failure_message" json:"failure_message"`
+	ConfirmedBrief    json.RawMessage          `db:"confirmed_brief" json:"confirmed_brief"`
+	CourseID          pgtype.UUID              `db:"course_id" json:"course_id"`
+	CourseStatus      *CourseGenerationStatus  `db:"course_status" json:"course_status"`
 }
 
 func (q *Queries) GetGenerationStatusByID(ctx context.Context, id uuid.UUID) (GetGenerationStatusByIDRow, error) {
@@ -497,18 +301,8 @@ func (q *Queries) GetGenerationStatusByID(ctx context.Context, id uuid.UUID) (Ge
 		&i.ContentComplete,
 		&i.PipelineStatus,
 		&i.CurrentStep,
-		&i.ProgressPercent,
 		&i.FailureMessage,
-		&i.IsOutOfScope,
-		&i.ErrorMessage,
-		&i.WarningMessage,
-		&i.SuggestedTitle,
-		&i.ShortSynopsis,
-		&i.DetectedCurrentLevel,
-		&i.DetectedTargetLevel,
-		&i.DetectedGoal,
-		&i.DetectedLanguage,
-		&i.ClarificationQuestions,
+		&i.ConfirmedBrief,
 		&i.CourseID,
 		&i.CourseStatus,
 	)
@@ -536,7 +330,10 @@ WHERE (cs.content_complete OR (
     )
   ))
   AND gr.pipeline_status <> 'awaiting_clarification'
-  AND NOT gr.is_out_of_scope
+  AND NOT EXISTS (
+    SELECT 1 FROM requirements_sessions session
+    WHERE session.request_id = gr.id AND session.status = 'out_of_scope'
+  )
   AND (gr.pipeline_status NOT IN ('completed', 'partial') OR c.status <> 'completed' AND cs.content_complete)
   AND NOT EXISTS (
     SELECT 1 FROM generation_jobs j
@@ -574,18 +371,20 @@ SELECT
   COALESCE(cs.content_complete, false)::boolean AS content_complete,
   course.id AS course_id,
   request.initial_user_prompt,
-  COALESCE(course.title, request.confirmed_title, request.suggested_title, request.initial_user_prompt) AS title,
+  COALESCE(course.title, request.confirmed_brief->>'Title', request.initial_user_prompt) AS title,
   request.pipeline_status,
+  COALESCE(session.status, 'collecting')::text AS requirements_status,
   course.status AS course_status,
   request.current_step,
-  request.progress_percent,
-  request.is_out_of_scope,
+  (COALESCE(session.status, 'collecting') = 'out_of_scope')::boolean AS is_out_of_scope,
+  (request.pipeline_status = 'awaiting_clarification')::boolean AS requires_user_action,
   request.failure_message,
   request.created_at,
   request.updated_at
 FROM generation_requests AS request
 LEFT JOIN courses AS course ON course.request_id = request.id
 LEFT JOIN course_content_states cs ON cs.course_id = course.id
+LEFT JOIN requirements_sessions AS session ON session.request_id = request.id
 WHERE request.clerk_user_id = $1
   AND (
     $2::generation_pipeline_status IS NULL
@@ -604,20 +403,21 @@ type ListGenerationRequestsByOwnerParams struct {
 }
 
 type ListGenerationRequestsByOwnerRow struct {
-	RequestID         uuid.UUID                `db:"request_id" json:"request_id"`
-	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
-	ContentComplete   bool                     `db:"content_complete" json:"content_complete"`
-	CourseID          pgtype.UUID              `db:"course_id" json:"course_id"`
-	InitialUserPrompt string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
-	Title             string                   `db:"title" json:"title"`
-	PipelineStatus    GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
-	CourseStatus      *CourseGenerationStatus  `db:"course_status" json:"course_status"`
-	CurrentStep       *string                  `db:"current_step" json:"current_step"`
-	ProgressPercent   int32                    `db:"progress_percent" json:"progress_percent"`
-	IsOutOfScope      bool                     `db:"is_out_of_scope" json:"is_out_of_scope"`
-	FailureMessage    *string                  `db:"failure_message" json:"failure_message"`
-	CreatedAt         time.Time                `db:"created_at" json:"created_at"`
-	UpdatedAt         time.Time                `db:"updated_at" json:"updated_at"`
+	RequestID          uuid.UUID                `db:"request_id" json:"request_id"`
+	GenerationAttempt  int32                    `db:"generation_attempt" json:"generation_attempt"`
+	ContentComplete    bool                     `db:"content_complete" json:"content_complete"`
+	CourseID           pgtype.UUID              `db:"course_id" json:"course_id"`
+	InitialUserPrompt  string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
+	Title              string                   `db:"title" json:"title"`
+	PipelineStatus     GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
+	RequirementsStatus string                   `db:"requirements_status" json:"requirements_status"`
+	CourseStatus       *CourseGenerationStatus  `db:"course_status" json:"course_status"`
+	CurrentStep        *string                  `db:"current_step" json:"current_step"`
+	IsOutOfScope       bool                     `db:"is_out_of_scope" json:"is_out_of_scope"`
+	RequiresUserAction bool                     `db:"requires_user_action" json:"requires_user_action"`
+	FailureMessage     *string                  `db:"failure_message" json:"failure_message"`
+	CreatedAt          time.Time                `db:"created_at" json:"created_at"`
+	UpdatedAt          time.Time                `db:"updated_at" json:"updated_at"`
 }
 
 func (q *Queries) ListGenerationRequestsByOwner(ctx context.Context, arg ListGenerationRequestsByOwnerParams) ([]ListGenerationRequestsByOwnerRow, error) {
@@ -642,10 +442,11 @@ func (q *Queries) ListGenerationRequestsByOwner(ctx context.Context, arg ListGen
 			&i.InitialUserPrompt,
 			&i.Title,
 			&i.PipelineStatus,
+			&i.RequirementsStatus,
 			&i.CourseStatus,
 			&i.CurrentStep,
-			&i.ProgressPercent,
 			&i.IsOutOfScope,
+			&i.RequiresUserAction,
 			&i.FailureMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -667,7 +468,12 @@ WITH eligible_requests AS MATERIALIZED (
   WHERE retained_request.pipeline_status IN ('completed', 'partial', 'failed')
     AND retained_request.updated_at < $1
     AND (
-      retained_request.raw_analysis_output IS NOT NULL
+      EXISTS (
+        SELECT 1
+        FROM generation_analyses AS retained_analysis
+        WHERE retained_analysis.request_id = retained_request.id
+          AND retained_analysis.raw_output <> '{}'::jsonb
+      )
       OR EXISTS (
         SELECT 1
         FROM courses AS retained_course
@@ -711,10 +517,11 @@ WITH eligible_requests AS MATERIALIZED (
   ORDER BY retained_request.updated_at ASC, retained_request.id ASC
   LIMIT $2
 ),
-purged_requests AS (
-  UPDATE generation_requests
-  SET raw_analysis_output = NULL
-  WHERE id IN (SELECT id FROM eligible_requests)
+purged_analyses AS (
+  UPDATE generation_analyses
+  SET raw_output = '{}'::jsonb
+  WHERE request_id IN (SELECT id FROM eligible_requests)
+    AND raw_output <> '{}'::jsonb
 ),
 purged_courses AS (
   UPDATE courses
@@ -783,71 +590,27 @@ SET
   initial_user_prompt = $3,
   pipeline_status = $4::generation_pipeline_status,
   current_step = $5,
-  progress_percent = $6,
-  failure_message = $7,
-  started_at = $8,
-  completed_at = $9,
-  is_out_of_scope = $10,
-  error_message = $11,
-  warning_message = $12,
-  suggested_title = $13,
-  short_synopsis = $14,
-  detected_current_level = $15::level,
-  detected_target_level = $16::level,
-  detected_goal = $17,
-  detected_language = $18::course_language,
-  clarification_questions = $19::jsonb,
-  raw_analysis_output = $20::jsonb,
-  analysis_completed_at = $21,
-  clarification_answers = $22::jsonb,
-  confirmed_title = $23,
-  confirmed_synopsis = $24,
-  confirmed_current_level = $25::level,
-  confirmed_target_level = $26::level,
-  confirmed_goals = $27::jsonb,
-  confirmed_language = $28::course_language,
-  brief_confirmed_at = $29,
-  clarifications_submitted_at = $30,
-  clarification_version = $31,
-  updated_at = $32
-WHERE id = $33
-RETURNING id, initial_user_prompt, pipeline_status, current_step, progress_percent, failure_message, started_at, completed_at, is_out_of_scope, error_message, warning_message, suggested_title, short_synopsis, detected_current_level, detected_target_level, detected_goal, detected_language, clarification_questions, raw_analysis_output, created_at, updated_at, analysis_completed_at, clarification_answers, confirmed_title, confirmed_synopsis, confirmed_current_level, confirmed_target_level, confirmed_goals, confirmed_language, brief_confirmed_at, clarifications_submitted_at, clarification_version, clerk_user_id, generation_attempt, tracking_revision, history_complete
+  failure_message = $6,
+  started_at = $7,
+  completed_at = $8,
+  confirmed_brief = $9::jsonb,
+  updated_at = $10
+WHERE id = $11
+RETURNING id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 `
 
 type UpdateGenerationRequestParams struct {
-	GenerationAttempt         int32                    `db:"generation_attempt" json:"generation_attempt"`
-	ClerkUserID               string                   `db:"clerk_user_id" json:"clerk_user_id"`
-	InitialUserPrompt         string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
-	PipelineStatus            GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
-	CurrentStep               *string                  `db:"current_step" json:"current_step"`
-	ProgressPercent           int32                    `db:"progress_percent" json:"progress_percent"`
-	FailureMessage            *string                  `db:"failure_message" json:"failure_message"`
-	StartedAt                 *time.Time               `db:"started_at" json:"started_at"`
-	CompletedAt               *time.Time               `db:"completed_at" json:"completed_at"`
-	IsOutOfScope              bool                     `db:"is_out_of_scope" json:"is_out_of_scope"`
-	ErrorMessage              *string                  `db:"error_message" json:"error_message"`
-	WarningMessage            *string                  `db:"warning_message" json:"warning_message"`
-	SuggestedTitle            *string                  `db:"suggested_title" json:"suggested_title"`
-	ShortSynopsis             *string                  `db:"short_synopsis" json:"short_synopsis"`
-	DetectedCurrentLevel      *Level                   `db:"detected_current_level" json:"detected_current_level"`
-	DetectedTargetLevel       *Level                   `db:"detected_target_level" json:"detected_target_level"`
-	DetectedGoal              *string                  `db:"detected_goal" json:"detected_goal"`
-	DetectedLanguage          *CourseLanguage          `db:"detected_language" json:"detected_language"`
-	ClarificationQuestions    json.RawMessage          `db:"clarification_questions" json:"clarification_questions"`
-	RawAnalysisOutput         json.RawMessage          `db:"raw_analysis_output" json:"raw_analysis_output"`
-	AnalysisCompletedAt       *time.Time               `db:"analysis_completed_at" json:"analysis_completed_at"`
-	ClarificationAnswers      json.RawMessage          `db:"clarification_answers" json:"clarification_answers"`
-	ConfirmedTitle            *string                  `db:"confirmed_title" json:"confirmed_title"`
-	ConfirmedSynopsis         *string                  `db:"confirmed_synopsis" json:"confirmed_synopsis"`
-	ConfirmedCurrentLevel     *Level                   `db:"confirmed_current_level" json:"confirmed_current_level"`
-	ConfirmedTargetLevel      *Level                   `db:"confirmed_target_level" json:"confirmed_target_level"`
-	ConfirmedGoals            json.RawMessage          `db:"confirmed_goals" json:"confirmed_goals"`
-	ConfirmedLanguage         *CourseLanguage          `db:"confirmed_language" json:"confirmed_language"`
-	BriefConfirmedAt          *time.Time               `db:"brief_confirmed_at" json:"brief_confirmed_at"`
-	ClarificationsSubmittedAt *time.Time               `db:"clarifications_submitted_at" json:"clarifications_submitted_at"`
-	ClarificationVersion      int32                    `db:"clarification_version" json:"clarification_version"`
-	UpdatedAt                 time.Time                `db:"updated_at" json:"updated_at"`
-	ID                        uuid.UUID                `db:"id" json:"id"`
+	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
+	ClerkUserID       string                   `db:"clerk_user_id" json:"clerk_user_id"`
+	InitialUserPrompt string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
+	PipelineStatus    GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
+	CurrentStep       *string                  `db:"current_step" json:"current_step"`
+	FailureMessage    *string                  `db:"failure_message" json:"failure_message"`
+	StartedAt         *time.Time               `db:"started_at" json:"started_at"`
+	CompletedAt       *time.Time               `db:"completed_at" json:"completed_at"`
+	ConfirmedBrief    json.RawMessage          `db:"confirmed_brief" json:"confirmed_brief"`
+	UpdatedAt         time.Time                `db:"updated_at" json:"updated_at"`
+	ID                uuid.UUID                `db:"id" json:"id"`
 }
 
 func (q *Queries) UpdateGenerationRequest(ctx context.Context, arg UpdateGenerationRequestParams) (GenerationRequest, error) {
@@ -857,32 +620,10 @@ func (q *Queries) UpdateGenerationRequest(ctx context.Context, arg UpdateGenerat
 		arg.InitialUserPrompt,
 		arg.PipelineStatus,
 		arg.CurrentStep,
-		arg.ProgressPercent,
 		arg.FailureMessage,
 		arg.StartedAt,
 		arg.CompletedAt,
-		arg.IsOutOfScope,
-		arg.ErrorMessage,
-		arg.WarningMessage,
-		arg.SuggestedTitle,
-		arg.ShortSynopsis,
-		arg.DetectedCurrentLevel,
-		arg.DetectedTargetLevel,
-		arg.DetectedGoal,
-		arg.DetectedLanguage,
-		arg.ClarificationQuestions,
-		arg.RawAnalysisOutput,
-		arg.AnalysisCompletedAt,
-		arg.ClarificationAnswers,
-		arg.ConfirmedTitle,
-		arg.ConfirmedSynopsis,
-		arg.ConfirmedCurrentLevel,
-		arg.ConfirmedTargetLevel,
-		arg.ConfirmedGoals,
-		arg.ConfirmedLanguage,
-		arg.BriefConfirmedAt,
-		arg.ClarificationsSubmittedAt,
-		arg.ClarificationVersion,
+		arg.ConfirmedBrief,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -892,38 +633,16 @@ func (q *Queries) UpdateGenerationRequest(ctx context.Context, arg UpdateGenerat
 		&i.InitialUserPrompt,
 		&i.PipelineStatus,
 		&i.CurrentStep,
-		&i.ProgressPercent,
 		&i.FailureMessage,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.IsOutOfScope,
-		&i.ErrorMessage,
-		&i.WarningMessage,
-		&i.SuggestedTitle,
-		&i.ShortSynopsis,
-		&i.DetectedCurrentLevel,
-		&i.DetectedTargetLevel,
-		&i.DetectedGoal,
-		&i.DetectedLanguage,
-		&i.ClarificationQuestions,
-		&i.RawAnalysisOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.AnalysisCompletedAt,
-		&i.ClarificationAnswers,
-		&i.ConfirmedTitle,
-		&i.ConfirmedSynopsis,
-		&i.ConfirmedCurrentLevel,
-		&i.ConfirmedTargetLevel,
-		&i.ConfirmedGoals,
-		&i.ConfirmedLanguage,
-		&i.BriefConfirmedAt,
-		&i.ClarificationsSubmittedAt,
-		&i.ClarificationVersion,
 		&i.ClerkUserID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
+		&i.ConfirmedBrief,
 	)
 	return i, err
 }

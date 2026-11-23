@@ -3,13 +3,16 @@ import type { GenerationSummary } from '@/shared/api/types'
 
 const failed: GenerationSummary = {
   requestId: 'request',
+  generationAttempt: 1,
+  failureCode: null,
+  requirementsStatus: 'completed',
+  requiresUserAction: false,
   courseId: 'course',
   courseStatus: 'failed',
   pipelineStatus: 'failed',
   initialUserPrompt: '',
   title: '',
   currentStep: null,
-  progressPercent: 75,
   isOutOfScope: false,
   failureMessage: null,
   createdAt: '',
@@ -23,11 +26,22 @@ it('does not infer completion from a course id or a stale course status', () => 
   expect(generationLabel(failed)).toBe('generation.status.failed')
 })
 
-it('shows availability separately and bounds reconciliation polling', () => {
+it('shows availability separately and stops polling terminal generations', () => {
   const complete = { ...failed, contentComplete: true }
-  const query = { state: { dataUpdateCount: 100 } }
   expect(generationLabel(complete)).toBe('generation.contentAvailable')
-  expect(shouldPollGenerations([complete], query)).toBe(true)
-  query.state.dataUpdateCount += 30
-  expect(shouldPollGenerations([complete], query)).toBe(false)
+  expect(shouldPollGenerations([complete])).toBe(false)
+})
+
+it('labels confirmation separately and stops list polling for user actions', () => {
+  const ready = {
+    ...failed,
+    pipelineStatus: 'queued' as const,
+    requirementsStatus: 'ready_for_confirmation' as const,
+    requiresUserAction: true,
+  }
+  expect(generationLabel(ready)).toBe('requirements.states.ready')
+  expect(shouldPollGenerations([ready])).toBe(false)
+  expect(
+    shouldPollGenerations([{ ...failed, pipelineStatus: 'running', requirementsStatus: 'collecting' }]),
+  ).toBe(true)
 })

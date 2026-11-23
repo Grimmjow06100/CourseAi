@@ -65,7 +65,7 @@ func (s *CourseGeneratorService) enqueueFullCourseGeneration(ctx context.Context
 		}
 
 		now := s.now()
-		createdRequest, err := domain.NewGenerationRequestAt(prompt, owner, now)
+		createdRequest, err := domain.NewGenerationRequestWithPolicyAt(prompt, owner, s.config.QuestionnairePolicy, now)
 		if err != nil {
 			return err
 		}
@@ -109,11 +109,6 @@ func (s *CourseGeneratorService) EnqueueCourseStructure(ctx context.Context, par
 	if err != nil {
 		return contract.GenerationStarted{}, err
 	}
-	brief := generationBriefFromStructureParams(params)
-	if err := brief.Validate(); err != nil {
-		return contract.GenerationStarted{}, err
-	}
-
 	var request domain.GenerationRequest
 	var job domain.GenerationJob
 	err = s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
@@ -124,28 +119,20 @@ func (s *CourseGeneratorService) EnqueueCourseStructure(ctx context.Context, par
 		if err != nil {
 			return err
 		}
-		if locked.IsOutOfScope {
+		if locked.RequirementsSession != nil && locked.RequirementsSession.Status == domain.RequirementsOutOfScope {
 			return ErrGenerationOutOfScope
 		}
-		if locked.AnalysisCompletedAt == nil {
+		if !requestHasAnalysis(locked) {
 			return ErrGenerationAnalysisRequired
 		}
 		if locked.PipelineStatus == domain.PipelineStatusFailed {
 			return ErrGenerationStructureRetryNotAllowed
 		}
 		if locked.PipelineStatus == domain.PipelineStatusAwaitingClarification {
-			return ErrGenerationAwaitingClarification
+			return ErrRequirementsConfirmationRequired
 		}
 		if locked.ConfirmedBrief == nil {
-			if err := locked.ConfirmBrief(brief, s.now()); err != nil {
-				return err
-			}
-			locked, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked)
-			if err != nil {
-				return err
-			}
-		} else if !generationBriefEqual(*locked.ConfirmedBrief, brief) {
-			return ErrClarificationAlreadySubmitted
+			return ErrGenerationBriefRequired
 		}
 		request = locked
 		job, err = s.enqueueArchitectureJobWithRepositories(ctx, repositories, request, nil)
@@ -157,7 +144,7 @@ func (s *CourseGeneratorService) EnqueueCourseStructure(ctx context.Context, par
 	return s.generationStarted(request, job), nil
 }
 
-func (s *CourseGeneratorService) SubmitClarifications(ctx context.Context, params contract.SubmitClarificationsParams) (contract.GenerationStarted, error) {
+func (s *CourseGeneratorService) SubmitRequirementsAnswers(ctx context.Context, params contract.SubmitRequirementsAnswersParams) (contract.GenerationStarted, error) {
 	if err := s.validateDependencies(); err != nil {
 		return contract.GenerationStarted{}, err
 	}
@@ -168,12 +155,16 @@ func (s *CourseGeneratorService) SubmitClarifications(ctx context.Context, param
 	if params.RequestID == uuid.Nil {
 		return contract.GenerationStarted{}, fmt.Errorf("%w: generation request id", domain.ErrBlankField)
 	}
-	if err := params.Language.Validate(); err != nil {
-		return contract.GenerationStarted{}, err
+	if params.RoundID == uuid.Nil {
+		return contract.GenerationStarted{}, fmt.Errorf("%w: questionnaire round id", domain.ErrBlankField)
+	}
+	if params.RequirementsVersion <= 0 {
+		return contract.GenerationStarted{}, ErrRequirementsVersionConflict
 	}
 
 	var request domain.GenerationRequest
 	var job domain.GenerationJob
+	var actionErr error
 	err = s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
 		if err := authorizeOwnedResource(ctx, repositories.Ownership(), ownedGenerationRequest, params.RequestID, owner); err != nil {
 			return err
@@ -182,16 +173,99 @@ func (s *CourseGeneratorService) SubmitClarifications(ctx context.Context, param
 		if err != nil {
 			return err
 		}
-		if locked.PipelineStatus != domain.PipelineStatusAwaitingClarification {
-			if clarificationSubmissionMatches(locked, params) {
+		if locked.PipelineStatus != domain.PipelineStatusAwaitingClarification || locked.RequirementsSession == nil {
+			return ErrGenerationNotAwaitingRequirements
+		}
+		if locked.RequirementsSession.Version != params.RequirementsVersion {
+			return ErrRequirementsVersionConflict
+		}
+		if err := locked.SubmitRequirementsAnswers(params.RoundID, params.Answers, s.now()); err != nil {
+			if !errors.Is(err, domain.ErrQuestionnaireTimeout) {
+				return err
+			}
+			if exhaustErr := locked.ExhaustRequirements(err, s.now()); exhaustErr != nil {
+				return exhaustErr
+			}
+			if _, persistErr := repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked); persistErr != nil {
+				return persistErr
+			}
+			actionErr = err
+			return nil
+		}
+		request, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked)
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		createdJob, err := domain.NewGenerationJobAt(domain.NewGenerationJobParams{
+			GenerationAttempt: request.GenerationAttempt,
+			RequestID:         request.ID,
+			Kind:              domain.GenerationJobKindAnalysis,
+			IdempotencyKey:    requirementsAnalysisJobKey(request),
+			Payload:           json.RawMessage(`{}`),
+			AvailableAt:       now,
+		}, now)
+		if err != nil {
+			return err
+		}
+		job, err = s.enqueueWithCapacity(ctx, repositories, createdJob)
+		return err
+	})
+	if err != nil {
+		return contract.GenerationStarted{}, err
+	}
+	if actionErr != nil {
+		return contract.GenerationStarted{}, actionErr
+	}
+	return s.generationStarted(request, job), nil
+}
+
+func (s *CourseGeneratorService) ConfirmRequirements(ctx context.Context, params contract.ConfirmRequirementsParams) (contract.GenerationStarted, error) {
+	if err := s.validateDependencies(); err != nil {
+		return contract.GenerationStarted{}, err
+	}
+	owner, err := authenticatedOwner(ctx)
+	if err != nil {
+		return contract.GenerationStarted{}, err
+	}
+	if params.RequestID == uuid.Nil {
+		return contract.GenerationStarted{}, fmt.Errorf("%w: generation request id", domain.ErrBlankField)
+	}
+	if params.RequirementsVersion <= 0 {
+		return contract.GenerationStarted{}, ErrRequirementsVersionConflict
+	}
+
+	var request domain.GenerationRequest
+	var job domain.GenerationJob
+	var actionErr error
+	err = s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
+		if err := authorizeOwnedResource(ctx, repositories.Ownership(), ownedGenerationRequest, params.RequestID, owner); err != nil {
+			return err
+		}
+		locked, err := repositories.GenerationRequests().FindGenerationRequestForUpdate(ctx, params.RequestID)
+		if err != nil {
+			return err
+		}
+		if locked.ConfirmedBrief != nil {
+			if locked.RequirementsSession != nil && locked.RequirementsSession.Version-1 == params.RequirementsVersion {
 				request = locked
 				job, err = s.enqueueArchitectureJobWithRepositories(ctx, repositories, locked, nil)
 				return err
 			}
-			return ErrGenerationNotAwaitingClarification
+			return ErrRequirementsVersionConflict
 		}
-		if err := locked.SubmitClarifications(params.Answers, params.Title, params.Synopsis, params.Language, s.now()); err != nil {
-			return err
+		if err := locked.ConfirmRequirements(params.RequirementsVersion, s.now()); err != nil {
+			if !errors.Is(err, domain.ErrQuestionnaireTimeout) {
+				return err
+			}
+			if exhaustErr := locked.ExhaustRequirements(err, s.now()); exhaustErr != nil {
+				return exhaustErr
+			}
+			if _, persistErr := repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked); persistErr != nil {
+				return persistErr
+			}
+			actionErr = err
+			return nil
 		}
 		request, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, locked)
 		if err != nil {
@@ -202,6 +276,9 @@ func (s *CourseGeneratorService) SubmitClarifications(ctx context.Context, param
 	})
 	if err != nil {
 		return contract.GenerationStarted{}, err
+	}
+	if actionErr != nil {
+		return contract.GenerationStarted{}, actionErr
 	}
 	return s.generationStarted(request, job), nil
 }
@@ -218,11 +295,6 @@ func (s *CourseGeneratorService) EnqueueStructureRetry(ctx context.Context, para
 	if err != nil {
 		return contract.GenerationStarted{}, err
 	}
-	brief := generationBriefFromStructureParams(params)
-	if err := brief.Validate(); err != nil {
-		return contract.GenerationStarted{}, err
-	}
-
 	var request domain.GenerationRequest
 	var job domain.GenerationJob
 	err = s.withinTx(ctx, func(ctx context.Context, repositories contract.TransactionalRepositories) error {
@@ -239,7 +311,7 @@ func (s *CourseGeneratorService) EnqueueStructureRetry(ctx context.Context, para
 		if !isStructureRetryableStep(loadedRequest.CurrentStep) {
 			return ErrGenerationStructureRetryStepMismatch
 		}
-		if loadedRequest.IsOutOfScope {
+		if loadedRequest.RequirementsSession != nil && loadedRequest.RequirementsSession.Status == domain.RequirementsOutOfScope {
 			return ErrGenerationOutOfScope
 		}
 		if !requestHasAnalysis(loadedRequest) {
@@ -248,13 +320,13 @@ func (s *CourseGeneratorService) EnqueueStructureRetry(ctx context.Context, para
 		if err := repositories.Courses().DeleteCourseByRequestID(ctx, loadedRequest.ID); err != nil && !errors.Is(err, contract.ErrCourseNotFound) {
 			return err
 		}
-		if err := loadedRequest.RestartFromFailure(stepAnalysisCompleted, 25, s.now()); err != nil {
+		if loadedRequest.ConfirmedBrief == nil {
+			return ErrGenerationBriefRequired
+		}
+		if err := loadedRequest.RestartFromFailure(stepAnalysisCompleted, s.now()); err != nil {
 			return err
 		}
 		if err := s.cancelSupersededJobs(ctx, repositories, loadedRequest); err != nil {
-			return err
-		}
-		if err := loadedRequest.ConfirmBrief(brief, s.now()); err != nil {
 			return err
 		}
 		request, err = repositories.GenerationRequests().UpdateGenerationRequest(ctx, loadedRequest)
@@ -333,7 +405,7 @@ func (s *CourseGeneratorService) enqueueTargetedContentJob(ctx context.Context, 
 		if request.PipelineStatus == domain.PipelineStatusFailed || request.PipelineStatus == domain.PipelineStatusPartial {
 			return ErrGenerationNotRetryable
 		}
-		idempotencyKey := fmt.Sprintf("%s:%s:v%d:%s", kind, request.ID, request.ClarificationVersion, targetID)
+		idempotencyKey := fmt.Sprintf("%s:%s:v%d:%s", kind, request.ID, generationRequirementsVersion(request), targetID)
 		existing, findErr := repositories.GenerationJobs().FindByIdempotencyKey(ctx, idempotencyKey)
 		if findErr == nil && existing.Status != domain.GenerationJobStatusFailed && existing.Status != domain.GenerationJobStatusCancelled {
 			job = existing

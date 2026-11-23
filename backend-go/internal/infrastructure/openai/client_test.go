@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/contract"
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
@@ -22,7 +23,7 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 	t.Parallel()
 
 	outputs := map[string]string{
-		"analysis prompt":     `{"isOutOfScope":false,"errorMessage":null,"warningMessage":null,"suggestedTitle":"Linux","shortSynopsis":"Course","detectedCurrentLevel":"beginner","detectedTargetLevel":"advanced","detectedGoal":"Administer Linux","detectedLanguage":"en","clarificationQuestions":[]}`,
+		"analysis prompt":     `{"decision":"out_of_scope","proposedChanges":[],"fieldsToClarify":[],"outOfScopeReason":"test","warningMessage":null,"update":{"draftBrief":{},"missingRequiredFields":[],"assumptions":[],"conflicts":[]},"questionnaire":null}`,
 		"architecture prompt": `{"title":"Linux","synopsis":"Course","targetAudience":"Developers","prerequisites":[],"goals":["Administer"],"acquiredSkills":["Shell"],"modules":[{"order":1,"title":"Basics","description":"Commands","keyLearningPoints":["shell"]}],"finalProject":{"title":"Server","description":"Deploy","constraints":[]}}`,
 		"lessons prompt":      `{"moduleOrder":1,"moduleTitle":"Basics","lessons":[{"order":1,"title":"Filesystem","type":"theory","estimatedDuration":20,"learningGoal":"Navigate","requiresDiagram":false,"technicalKeywords":["ls"]}]}`,
 		"content prompt":      `{"contentMarkdown":"# Filesystem","exercises":[],"quizzes":[]}`,
@@ -83,14 +84,17 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 	generator := NewCourseAIGenerator(&client, prompts, Config{Model: "test-model", MaxOutputTokens: 500})
 	ctx := context.Background()
 
-	analysis, err := generator.AnalyzePrompt(ctx, contract.AnalysisInput{Prompt: "Linux"})
-	if err != nil || analysis.Summary.SuggestedTitle == nil || *analysis.Summary.SuggestedTitle != "Linux" {
-		t.Fatalf("AnalyzePrompt() = %+v, %v", analysis, err)
+	session, err := domain.NewRequirementsSession(uuid.New(), uuid.New(), domain.DefaultQuestionnairePolicy(), time.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
-	request := domain.GenerationRequest{ID: uuid.New(), InitialUserPrompt: "Linux"}
+	analysis, err := generator.AnalyzeRequirements(ctx, contract.RequirementsAnalysisInput{InitialUserPrompt: "Linux", Session: session})
+	if err != nil || analysis.Decision != domain.AnalysisDecisionOutOfScope {
+		t.Fatalf("AnalyzeRequirements() = %+v, %v", analysis, err)
+	}
 	architecture, err := generator.GenerateArchitecture(ctx, contract.ArchitectureInput{
-		Request: request, Title: "Linux", Synopsis: "Course", CurrentLevel: domain.LevelBeginner,
-		TargetLevel: domain.LevelAdvanced, Goals: []string{"Administer"}, Language: domain.CourseLanguageEN,
+		RequestID: uuid.New(), Brief: domain.TargetBrief{Title: "Linux", Synopsis: "Course", CurrentLevel: domain.LevelBeginner,
+			TargetLevel: domain.LevelAdvanced, Goals: []string{"Administer"}, Language: domain.CourseLanguageEN},
 	})
 	if err != nil || len(architecture.Course.Modules) != 1 {
 		t.Fatalf("GenerateArchitecture() = %+v, %v", architecture, err)

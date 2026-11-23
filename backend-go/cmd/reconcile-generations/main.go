@@ -41,12 +41,13 @@ func run() error {
 		}
 		ids = []uuid.UUID{id}
 	}
-	if err := config.Load(); err != nil {
+	databaseConfig, err := config.LoadDatabase()
+	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	pool, err := db.Open(ctx)
+	pool, err := db.Open(ctx, databaseConfig)
 	if err != nil {
 		return err
 	}
@@ -58,7 +59,7 @@ func run() error {
 			return err
 		}
 	}
-	generator := service.NewCourseGeneratorService(nil, postgres.NewUnitOfWork(pool), clock.NewSystemClock(), service.CourseGeneratorConfig{})
+	generator := service.NewGenerationRequestService(postgres.NewUnitOfWork(pool), clock.NewSystemClock(), service.CourseGeneratorConfig{})
 	output := json.NewEncoder(os.Stdout)
 	for _, id := range ids {
 		status, err := repo.FindGenerationStatusByID(ctx, id)

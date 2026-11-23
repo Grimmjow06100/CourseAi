@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mockApi, tracking, requestId, moduleId, lessonId } from './mock-api'
+import { mockTrackingStatus, mockApi, tracking, requestId, moduleId, lessonId } from './mock-api'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('course-ai-language', 'fr'))
@@ -10,6 +10,7 @@ test('a partial generation retries one versioned task and preserves the same key
 }) => {
   await mockApi(page)
   let resumed = false
+  await mockTrackingStatus(page, () => tracking(resumed ? 'running' : 'failed'))
   const calls: { key: string | undefined; body: unknown }[] = []
   await page.route(`**/api/generations/${requestId}/tracking`, (route) =>
     route.fulfill({ json: tracking(resumed ? 'running' : 'failed', { revision: resumed ? '22' : '21' }) }),
@@ -93,6 +94,7 @@ test('500 lessons stay collapsed, retain exact counts, and do not issue per-less
       retryable: !lesson.hasContent,
     })),
   )
+  await mockTrackingStatus(page, () => snapshot)
   let trackingReads = 0
   let lessonReads = 0
   page.on('request', (request) => {

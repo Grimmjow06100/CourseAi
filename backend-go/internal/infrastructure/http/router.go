@@ -25,7 +25,6 @@ type RouterConfig struct {
 	GenerationRateRequests    int
 	GenerationRateWindow      time.Duration
 	ReadyCheck                func(ctx context.Context) error
-	WorkerEnabled             bool
 }
 
 func NewRouter(cfg RouterConfig) *gin.Engine {
@@ -55,7 +54,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		apidocs.Register(router)
 	}
 
-	healthHandler := handlers.NewHealthHandler(cfg.ReadyCheck, cfg.WorkerEnabled)
+	healthHandler := handlers.NewHealthHandler(cfg.ReadyCheck)
 	generationHandler := handlers.NewGenerationHandler(cfg.GenerationCommandService, cfg.GenerationQueryService, cfg.GenerationTrackingService)
 	courseHandler := handlers.NewCourseHandler(cfg.CourseCatalogService)
 
@@ -79,7 +78,8 @@ func registerGenerationRoutes(router gin.IRouter, handler *handlers.GenerationHa
 	generations.Use(rateLimit)
 	generations.GET("", handler.List)
 	generations.POST("", handler.Start)
-	generations.POST("/:requestID/clarifications", handler.SubmitClarifications)
+	generations.POST("/:requestID/requirements/answers", handler.SubmitRequirementsAnswers)
+	generations.POST("/:requestID/requirements/confirm", handler.ConfirmRequirements)
 	generations.POST("/:requestID/structure", handler.Structure)
 	generations.POST("/:requestID/structure/retry", handler.RetryStructure)
 	generations.POST("/lessons/:lessonID/content", handler.LessonContent)

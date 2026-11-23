@@ -1,4 +1,4 @@
-import { clarificationFormSchema, generationListSearchSchema, generationPromptSchema } from './schemas'
+import { generationListSearchSchema, generationPromptSchema } from './schemas'
 
 describe('generation schemas', () => {
   it('rejects empty and oversized prompts', () => {
@@ -11,15 +11,5 @@ describe('generation schemas', () => {
 
   it('normalizes generation URL filters', () => {
     expect(generationListSearchSchema.parse({ page: '-2', status: 'invalid' })).toEqual({ page: 1 })
-  })
-
-  it('requires at least one selected value per clarification answer', () => {
-    const result = clarificationFormSchema.safeParse({
-      title: 'Linux',
-      synopsis: 'A Linux course',
-      language: 'fr',
-      answers: { goals: [] },
-    })
-    expect(result.success).toBe(false)
   })
 })

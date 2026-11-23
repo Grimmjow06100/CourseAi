@@ -19,11 +19,22 @@ func prepareConsistencyPipeline(t *testing.T) (*CourseGeneratorService, *pipelin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []domain.GenerationJobKind{domain.GenerationJobKindAnalysis, domain.GenerationJobKindArchitecture, domain.GenerationJobKindLessonPlan} {
+	analysisJob := pipelineJobByKind(t, store, started.RequestID, domain.GenerationJobKindAnalysis)
+	if err := s.runAnalysisJob(authenticatedTestContext(), analysisJob); err != nil {
+		t.Fatal(err)
+	}
+	analysisJob.Status = domain.GenerationJobStatusCompleted
+	store.jobs.jobs[analysisJob.ID] = analysisJob
+	request := store.requests[started.RequestID]
+	if _, err := s.ConfirmRequirements(authenticatedTestContext(), contract.ConfirmRequirementsParams{
+		RequestID:           request.ID,
+		RequirementsVersion: request.RequirementsSession.Version,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []domain.GenerationJobKind{domain.GenerationJobKindArchitecture, domain.GenerationJobKindLessonPlan} {
 		job := pipelineJobByKind(t, store, started.RequestID, kind)
 		switch kind {
-		case domain.GenerationJobKindAnalysis:
-			err = s.runAnalysisJob(authenticatedTestContext(), job)
 		case domain.GenerationJobKindArchitecture:
 			err = s.runArchitectureJob(authenticatedTestContext(), job)
 		case domain.GenerationJobKindLessonPlan:
@@ -92,7 +103,7 @@ func TestFailedRequestRejectsTargetedJobsBeforeEnqueue(t *testing.T) {
 	}
 }
 
-func TestProgressAndStaleCourseCannotRegress(t *testing.T) {
+func TestTerminalRequestStepAndStaleCourseCannotRegress(t *testing.T) {
 	s, store, job := prepareConsistencyPipeline(t)
 	old, _ := store.courseByRequestID(job.RequestID)
 	if err := s.runLessonContentJob(authenticatedTestContext(), job); err != nil {
@@ -101,14 +112,15 @@ func TestProgressAndStaleCourseCannotRegress(t *testing.T) {
 	if err := s.runFinalizeCourseJob(authenticatedTestContext(), pipelineJobByKind(t, store, job.RequestID, domain.GenerationJobKindFinalizeCourse)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.updateRequestProgress(authenticatedTestContext(), job.RequestID, stepLessonPlan, 60); err != nil {
+	if _, err := s.updateRequestStep(authenticatedTestContext(), job.RequestID, stepLessonPlan); !errors.Is(err, errGenerationSuperseded) {
 		t.Fatal(err)
 	}
 	if _, err := s.transitionCourse(authenticatedTestContext(), old, func(c *domain.Course) error { return c.MarkContentGenerating() }); err != nil {
 		t.Fatal(err)
 	}
 	course, _ := store.courseByRequestID(job.RequestID)
-	if course.Status != domain.CourseStatusCompleted || store.requests[job.RequestID].ProgressPercent != 100 {
+	request := store.requests[job.RequestID]
+	if course.Status != domain.CourseStatusCompleted || request.CurrentStep == nil || *request.CurrentStep != stepGenerationSuccess {
 		t.Fatal("terminal state regressed")
 	}
 }

@@ -29,7 +29,7 @@ The Go backend follows a clean architecture dependency direction:
 ```text
 infrastructure -> contract <- service -> domain
                          domain <- contract
-cmd/api -> all concrete adapters (composition root only)
+cmd/api, cmd/worker -> their concrete adapters (composition roots only)
 ```
 
 - `internal/domain`: entities, value objects, invariants and state transitions. No infrastructure imports.
@@ -37,7 +37,8 @@ cmd/api -> all concrete adapters (composition root only)
 - `internal/service`: application orchestration and authorization. Depends only on `contract`, `domain` and `shared`.
 - `internal/infrastructure`: Gin, Clerk, OpenAI, PostgreSQL, prompts, workers and the system clock.
 - `internal/db/sqlc`: generated database code. Never edit it manually.
-- `cmd/api`: configuration and dependency construction. Business rules do not belong here.
+- `cmd/api`: HTTP configuration and dependency construction; no AI provider or worker pool.
+- `cmd/worker`: AI and durable worker configuration, dependency construction and private health probes. Business rules do not belong in either entry point.
 
 The detailed package map and request flows are documented in `backend-go/docs/architecture.md`.
 
@@ -65,7 +66,7 @@ Rules:
 9. Add GoDoc to exported APIs when their contract, lifecycle or constraints are not obvious from the name.
 10. Run formatting, static checks and focused tests after each change; run the full verification suite before completion.
 11. Keep AI/network calls outside database transactions. Preserve request-before-claim lock ordering, lease fencing and generation-attempt checks.
-12. Group generation service methods by use case, job execution, scheduling, persistence, tracking or validation. Keep one composition root and existing ports instead of adding an interface for every helper.
+12. Group generation service methods by use case, job execution, scheduling, persistence, tracking or validation. Keep one composition root per executable and existing ports instead of adding an interface for every helper.
 13. `tests/architecture` enforces internal dependency direction and keeps vendor libraries out of domain, contract and service. Change its allowlist only for a documented architectural decision.
 
 ## Backend verification

@@ -70,3 +70,36 @@ func TestProductionDependencyDirection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Deployment boundaries must remain explicit even though both binaries share the module.
+func TestExecutableAdapterBoundaries(t *testing.T) {
+	for executable, forbidden := range map[string][]string{
+		"api":    {"/infrastructure/jobs", "/infrastructure/openai", "/infrastructure/prompts", "github.com/openai/"},
+		"worker": {"/infrastructure/http", "github.com/clerk/", "github.com/gin-gonic/"},
+	} {
+		files, err := filepath.Glob(filepath.Join("..", "..", "cmd", executable, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("missing executable %s: %v", executable, err)
+		}
+		for _, path := range files {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, spec := range file.Imports {
+				importPath, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, fragment := range forbidden {
+					if strings.Contains(importPath, fragment) {
+						t.Errorf("%s imports adapter belonging to the other executable: %s", path, importPath)
+					}
+				}
+			}
+		}
+	}
+}

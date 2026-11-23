@@ -31,9 +31,23 @@ func (s *CourseGeneratorService) GetGenerationStatus(ctx context.Context, reques
 		return contract.GenerationStatus{}, err
 	}
 	if status.PipelineStatus == domain.PipelineStatusAwaitingClarification {
-		status.ActionRequired = &contract.GenerationActionRequired{
-			Type: "submit_clarifications",
-			URL:  formatGenerationURL(s.config.ClarificationURLFormat, "/api/generations/%s/clarifications", requestID),
+		switch status.Requirements.Status {
+		case domain.RequirementsAwaitingAnswer:
+			if status.Requirements.CurrentQuestionnaire != nil {
+				roundID := status.Requirements.CurrentQuestionnaire.RoundID
+				status.ActionRequired = &contract.GenerationActionRequired{
+					Type:                "submit_requirements_answers",
+					URL:                 fmt.Sprintf("/api/generations/%s/requirements/answers", requestID),
+					RequirementsVersion: status.Requirements.Version,
+					RoundID:             &roundID,
+				}
+			}
+		case domain.RequirementsReadyForConfirmation:
+			status.ActionRequired = &contract.GenerationActionRequired{
+				Type:                "confirm_requirements",
+				URL:                 fmt.Sprintf("/api/generations/%s/requirements/confirm", requestID),
+				RequirementsVersion: status.Requirements.Version,
+			}
 		}
 	}
 	return status, nil

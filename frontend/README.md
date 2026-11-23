@@ -1,6 +1,6 @@
 # Course AI Frontend
 
-Client React/Vite de Course AI. L'application permet de lancer une génération asynchrone, répondre aux clarifications, consulter l'historique, parcourir ses formations et lire chaque leçon.
+Client React/Vite de Course AI. L'application permet de lancer une génération asynchrone, préciser progressivement ses besoins et confirmer son brief, consulter l'historique, parcourir ses formations et lire chaque leçon.
 
 ## Stack
 
@@ -59,12 +59,16 @@ npm run api:check
 
 ## Parcours de génération
 
-1. `POST /api/generations` retourne immédiatement un `requestId` et le frontend ouvre la page de suivi.
-2. Le suivi utilise un instantané léger, avec polling pendant le travail actif et conservation des données en cas de perte réseau.
-3. Sur `awaiting_clarification`, le polling s'arrête. Le formulaire renvoie exclusivement les `value` des options proposées.
-4. Après validation, les jobs durables poursuivent le travail jusqu’au résultat terminé, partiel ou échoué.
-5. La page de suivi permet des reprises ciblées et groupées idempotentes, en conservant les contenus disponibles.
-6. Les corrections sont chargées via `/solutions` uniquement après une action explicite.
+1. `POST /api/generations` reçoit uniquement le prompt et retourne `202`. Le frontend ouvre immédiatement `/generations/$requestId`.
+2. `/status` pilote le parcours : analyse initiale, questionnaire, analyse des réponses, brief à confirmer puis génération. Le polling s'arrête dès qu'une action utilisateur est attendue ou qu'un état terminal est atteint.
+3. `requirements.currentQuestionnaire` fournit chaque tour : choix unique ou multiple, texte, minutes de disponibilité/session, nombre et oui/non. Les dépendances masquent les questions non applicables ; leurs réponses sont exclues de l'envoi. Les valeurs des options sont transmises, jamais leurs libellés.
+4. `/requirements/answers` reçoit `{ roundId, requirementsVersion, answers }`. Le serveur peut proposer un nouveau questionnaire. Le formulaire valide les contraintes avec Zod et garde les réponses uniquement pendant l'interaction.
+5. Le brief structuré expose objectifs, niveaux, public, périmètre, organisation, pédagogie, environnement, évaluation, projet final et contraintes, ainsi que les informations manquantes, hypothèses, conflits et avertissements.
+6. Une action explicite confirme `/requirements/confirm` avec **uniquement** `{ requirementsVersion }`. Aucun appel automatique à `/structure` : le backend lance l'architecture. Un conflit de version recharge le statut et exige une nouvelle action manuelle.
+7. Le suivi affiche statuts, étapes, opérations et reprises autorisées, sans pourcentage artificiel. Hors périmètre, collecte épuisée/expirée, erreurs techniques et résultats partiels ont des états distincts.
+8. Aucun champ ne demande une durée totale cible. Le backend calcule la durée du cours. `Course.progressPercent` reste réservé à la progression d'apprentissage.
+
+Les contrôles navigateur couvrent deux tours, les six types de questions, la confirmation, les versions obsolètes et l'arrêt du polling sur mobile, tablette et desktop. Ils utilisent une API simulée ; effectuer aussi un parcours réel après livraison du backend et de ses workers.
 
 ## Déploiement Vercel
 
@@ -76,7 +80,7 @@ Suivre le [guide de mise en production](docs/vercel-deployment.md) : import du d
 - Les variables sont publiques et intégrées au bundle : toute modification nécessite un nouveau déploiement. Ne jamais ajouter une clé secrète Clerk ou OpenAI dans une variable `VITE_*`.
 - Le build valide la configuration avec Zod et refuse une API non HTTPS, une URL contenant `/api`, une clé Clerk factice ou `VITE_E2E_MODE=true`. Sur `VERCEL_ENV=production`, une clé `pk_live_*` est obligatoire. Les previews peuvent utiliser une instance Clerk de test avec les origines correspondantes. La validation de syntaxe ne vérifie pas l'existence de l'instance Clerk.
 - `vercel.json` fournit le rewrite SPA, `nosniff`, une politique de référent et une CSP minimale interdisant l'intégration du frontend dans une iframe. Une CSP restrictive complète nécessite d'inventorier les domaines de l'instance Clerk réelle.
-- Déployer d’abord le backend et les migrations 00011–00013 ; suivre le [guide de livraison](../docs/site-refactor-release.md).
+- Déployer d’abord le backend et les migrations jusqu’à 00015 (collecte progressive des besoins) ; suivre le [guide de livraison](../docs/site-refactor-release.md).
 - Les tests Playwright utilisent un serveur dédié sur `4180`, deux workers et une API simulée. Ils ne valident pas les paramètres de votre instance Clerk, Railway ou Vercel.
 - Avant ouverture publique : tester connexion/déconnexion et changement de compte avec Clerk réel, les liens profonds après rechargement, CORS, une génération complète et une relance après échec. Configurer aussi le suivi des erreurs frontend dans votre outil d'observabilité.
 

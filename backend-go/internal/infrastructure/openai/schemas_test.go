@@ -3,6 +3,8 @@ package openai
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
 )
 
 func TestStructuredOutputSchemasAreStrictJSONObjects(t *testing.T) {
@@ -30,6 +32,30 @@ func TestStructuredOutputSchemasAreStrictJSONObjects(t *testing.T) {
 	}
 }
 
+func TestAnalysisSchemaLimitsQuestionsToRemainingSessionBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		usage domain.QuestionnaireUsage
+		want  int
+	}{
+		{"first round", domain.QuestionnaireUsage{}, 4},
+		{"seven required questions", domain.QuestionnaireUsage{FormsGenerated: 2, QuestionsGenerated: 7, RequiredGenerated: 7}, 3},
+		{"no forms", domain.QuestionnaireUsage{FormsGenerated: 3}, 0},
+		{"question types exhausted", domain.QuestionnaireUsage{RequiredGenerated: 8, OptionalGenerated: 2}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := domain.DefaultQuestionnairePolicy()
+			policy.UnlimitedCollection = false
+			schema := analysisSchemaForSession(domain.RequirementsSession{Policy: policy, Usage: tc.usage})
+			questionnaire := schema["properties"].(map[string]any)["questionnaire"].(map[string]any)["anyOf"].([]any)[0].(map[string]any)
+			questions := questionnaire["properties"].(map[string]any)["questions"].(map[string]any)
+			if questions["maxItems"] != tc.want {
+				t.Fatalf("maxItems = %v, want %d", questions["maxItems"], tc.want)
+			}
+		})
+	}
+}
+
 func TestSchemaHelpers(t *testing.T) {
 	t.Parallel()
 
@@ -38,5 +64,18 @@ func TestSchemaHelpers(t *testing.T) {
 	}
 	if nullableStringSchema()["type"] == nil || difficultySchema()["enum"] == nil || enumSchema([]string{"a"})["type"] != "string" {
 		t.Fatal("nullable or enum schema helper is malformed")
+	}
+}
+
+func TestUnlimitedAnalysisSchemaStillRequiresAtomicQuestions(t *testing.T) {
+	schema := analysisSchemaForSession(domain.RequirementsSession{Policy: domain.DefaultQuestionnairePolicy()})
+	questionnaire := schema["properties"].(map[string]any)["questionnaire"].(map[string]any)["anyOf"].([]any)[0].(map[string]any)
+	questions := questionnaire["properties"].(map[string]any)["questions"].(map[string]any)
+	if _, bounded := questions["maxItems"]; bounded {
+		t.Fatal("unlimited session still has a question count cap")
+	}
+	fields := questions["items"].(map[string]any)["properties"].(map[string]any)["targetFields"].(map[string]any)
+	if fields["minItems"] != 1 || fields["maxItems"] != 1 {
+		t.Fatal("generated questions must target exactly one field")
 	}
 }

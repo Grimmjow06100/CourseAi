@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -159,7 +160,7 @@ func TestEnqueueCourseStructureAndRetry(t *testing.T) {
 	}
 }
 
-func TestSubmitClarificationsPersistsBriefAndEnqueuesArchitecture(t *testing.T) {
+func TestSubmitRequirementsAnswersPersistsAnswersAndEnqueuesAnalysis(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, time.August, 13, 13, 0, 0, 0, time.UTC)
@@ -170,53 +171,56 @@ func TestSubmitClarificationsPersistsBriefAndEnqueuesArchitecture(t *testing.T) 
 	if err := request.MarkRunning(stepAnalysis, now); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
-	unknown := domain.LevelUnknown
-	advanced := domain.LevelAdvanced
-	language := domain.CourseLanguageEN
-	title := "Linux"
-	synopsis := "Linux administration"
-	goal := "Administer Linux"
-	if err := request.ApplyAnalysis(domain.AnalysisSummary{
-		SuggestedTitle: &title, ShortSynopsis: &synopsis,
-		DetectedCurrentLevel: &unknown, DetectedTargetLevel: &advanced,
-		DetectedGoal: &goal, DetectedLanguage: &language,
-		ClarificationQuestions: []domain.ClarificationQuestion{{
-			ID: domain.ClarificationIDCurrentLevel, Question: "Current level?",
-			Options: []domain.ClarificationOption{{Value: "beginner", Label: "Beginner"}, {Value: "intermediate", Label: "Intermediate"}},
-		}},
-	}, now); err != nil {
-		t.Fatalf("apply analysis: %v", err)
+	brief := pipelineTargetBrief()
+	brief.CurrentLevel = domain.LevelUnknown
+	analysis := domain.GenerationAnalysis{
+		ID: uuid.New(), RequestID: request.ID, Version: 1,
+		BasedOnRequirementsVersion: request.RequirementsSession.Version,
+		Decision:                   domain.AnalysisDecisionAskQuestions, FieldsToClarify: []domain.BriefFieldPath{"currentLevel"},
+		RawOutput: json.RawMessage(`{"decision":"ask_questions"}`), PromptVersion: "requirements-v2", CompletedAt: now,
 	}
-	if err := request.MarkAwaitingClarification(now); err != nil {
-		t.Fatalf("mark awaiting clarification: %v", err)
+	questionnaire := domain.QuestionnaireDraft{
+		Version: 1,
+		Questions: []domain.QuestionnaireQuestion{{
+			ID: "current-level", TargetFields: []domain.BriefFieldPath{"currentLevel"},
+			Type: domain.QuestionnaireQuestionSingleChoice, Question: "Current level?", Required: true,
+			Options: []domain.QuestionnaireOption{{Value: "beginner", Label: "Beginner"}, {Value: "intermediate", Label: "Intermediate"}},
+		}},
+		RawOutput: json.RawMessage(`{"questions":[{"id":"current-level"}]}`), PromptVersion: "requirements-v2",
+	}
+	if err := request.ApplyRequirementsAnalysis(analysis, domain.RequirementsUpdate{
+		DraftBrief: brief, MissingRequiredFields: []domain.BriefFieldPath{"currentLevel"},
+	}, &questionnaire, now); err != nil {
+		t.Fatalf("apply requirements analysis: %v", err)
 	}
 
 	requests := map[uuid.UUID]domain.GenerationRequest{request.ID: request}
 	queue := newMemoryGenerationJobQueue()
 	service := NewCourseGeneratorService(fakeCourseAI{}, &fakeUnitOfWork{requests: requests, jobs: queue}, fixedClock{now: now}, CourseGeneratorConfig{})
-	params := contract.SubmitClarificationsParams{
-		RequestID: request.ID,
-		Answers: []domain.ClarificationAnswer{{
-			QuestionID: domain.ClarificationIDCurrentLevel, SelectedValues: []string{"beginner"},
+	round := request.RequirementsSession.CurrentRound
+	params := contract.SubmitRequirementsAnswersParams{
+		RequestID: request.ID, RoundID: round.ID, RequirementsVersion: request.RequirementsSession.Version,
+		Answers: []domain.QuestionnaireAnswer{{
+			QuestionID: "current-level", SelectedValues: []string{"beginner"},
 		}},
-		Title: "Linux administration", Synopsis: "Production Linux", Language: domain.CourseLanguageEN,
 	}
-	started, err := service.SubmitClarifications(authenticatedTestContext(), params)
+	started, err := service.SubmitRequirementsAnswers(authenticatedTestContext(), params)
 	if err != nil {
-		t.Fatalf("SubmitClarifications() error = %v", err)
+		t.Fatalf("SubmitRequirementsAnswers() error = %v", err)
 	}
 	persisted := requests[request.ID]
-	if persisted.PipelineStatus != domain.PipelineStatusQueued || persisted.ConfirmedBrief == nil || persisted.ConfirmedBrief.CurrentLevel != domain.LevelBeginner {
-		t.Fatalf("unexpected persisted clarification state: %+v", persisted)
+	if persisted.PipelineStatus != domain.PipelineStatusQueued || persisted.ConfirmedBrief != nil ||
+		persisted.RequirementsSession.Status != domain.RequirementsCollecting || len(persisted.RequirementsSession.Answers) != 1 {
+		t.Fatalf("unexpected persisted requirements state: %+v", persisted)
 	}
 	job, err := queue.FindByID(authenticatedTestContext(), started.JobID)
-	if err != nil || job.Kind != domain.GenerationJobKindArchitecture {
-		t.Fatalf("architecture job = %+v, %v", job, err)
+	if err != nil || job.Kind != domain.GenerationJobKindAnalysis {
+		t.Fatalf("analysis job = %+v, %v", job, err)
 	}
 
-	repeated, err := service.SubmitClarifications(authenticatedTestContext(), params)
-	if err != nil || repeated.JobID != started.JobID || queue.count() != 1 {
-		t.Fatalf("idempotent submission = %+v, %v, jobs=%d", repeated, err, queue.count())
+	_, err = service.SubmitRequirementsAnswers(authenticatedTestContext(), params)
+	if !errors.Is(err, ErrGenerationNotAwaitingRequirements) || queue.count() != 1 {
+		t.Fatalf("stale submission error = %v, jobs=%d", err, queue.count())
 	}
 }
 
@@ -264,7 +268,7 @@ func TestGenerationCommandHelpers(t *testing.T) {
 	t.Parallel()
 
 	requestID := uuid.New()
-	brief := generationBriefFromStructureParams(validStructureParams(requestID))
+	brief := pipelineTargetBrief()
 	first, err := architectureJobKey(requestID, 1, brief)
 	if err != nil {
 		t.Fatalf("architectureJobKey() error = %v", err)

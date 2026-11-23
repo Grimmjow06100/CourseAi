@@ -52,3 +52,15 @@ sqlc-vet:
 	sqlc vet
 
 db-generate: sqlc-generate
+
+.PHONY: run-api run-worker build
+
+run-api:
+	go run ./cmd/api
+
+run-worker:
+	go run ./cmd/worker
+
+build:
+	go build -o bin/course-ai-api ./cmd/api
+	go build -o bin/course-ai-worker ./cmd/worker

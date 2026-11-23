@@ -13,6 +13,7 @@ import (
 )
 
 type Querier interface {
+	AppendGenerationAnalysis(ctx context.Context, arg AppendGenerationAnalysisParams) (int64, error)
 	CancelGenerationJob(ctx context.Context, arg CancelGenerationJobParams) (int64, error)
 	ClaimNextGenerationJob(ctx context.Context, arg ClaimNextGenerationJobParams) (GenerationJob, error)
 	CompleteGenerationJob(ctx context.Context, arg CompleteGenerationJobParams) (int64, error)
@@ -30,6 +31,7 @@ type Querier interface {
 	CreateLessons(ctx context.Context, arg []CreateLessonsParams) (int64, error)
 	CreateModule(ctx context.Context, arg CreateModuleParams) (Module, error)
 	CreateModules(ctx context.Context, arg []CreateModulesParams) (int64, error)
+	CreateRequirementsSession(ctx context.Context, arg CreateRequirementsSessionParams) (RequirementsSession, error)
 	DeleteCourseByID(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteCourseByRequestID(ctx context.Context, requestID uuid.UUID) (int64, error)
 	DeleteCourseGenerationByCourseID(ctx context.Context, courseID uuid.UUID) (int64, error)
@@ -53,8 +55,11 @@ type Querier interface {
 	GetGenerationRetryReceipt(ctx context.Context, arg GetGenerationRetryReceiptParams) (GetGenerationRetryReceiptRow, error)
 	GetGenerationStatusByID(ctx context.Context, id uuid.UUID) (GetGenerationStatusByIDRow, error)
 	GetGenerationTrackingSnapshot(ctx context.Context, requestID uuid.UUID) (json.RawMessage, error)
+	GetLatestGenerationAnalysis(ctx context.Context, requestID uuid.UUID) (GenerationAnalysis, error)
 	GetLessonByID(ctx context.Context, id uuid.UUID) (GetLessonByIDRow, error)
 	GetModuleByID(ctx context.Context, id uuid.UUID) (Module, error)
+	GetRequirementsSessionByRequestID(ctx context.Context, requestID uuid.UUID) (RequirementsSession, error)
+	GetRequirementsSessionForUpdate(ctx context.Context, requestID uuid.UUID) (RequirementsSession, error)
 	IsCourseContentComplete(ctx context.Context, courseID uuid.UUID) (*bool, error)
 	ListCoursesCreatedAtAsc(ctx context.Context, arg ListCoursesCreatedAtAscParams) ([]Course, error)
 	ListCoursesCreatedAtDesc(ctx context.Context, arg ListCoursesCreatedAtDescParams) ([]Course, error)
@@ -64,6 +69,7 @@ type Querier interface {
 	ListCoursesTitleDesc(ctx context.Context, arg ListCoursesTitleDescParams) ([]Course, error)
 	ListCoursesUpdatedAtAsc(ctx context.Context, arg ListCoursesUpdatedAtAscParams) ([]Course, error)
 	ListCoursesUpdatedAtDesc(ctx context.Context, arg ListCoursesUpdatedAtDescParams) ([]Course, error)
+	ListGenerationAnalyses(ctx context.Context, requestID uuid.UUID) ([]GenerationAnalysis, error)
 	ListGenerationCompletionCandidates(ctx context.Context, limitRows int32) ([]uuid.UUID, error)
 	ListGenerationJobsByRequestID(ctx context.Context, requestID uuid.UUID) ([]GenerationJob, error)
 	ListGenerationRequestsByOwner(ctx context.Context, arg ListGenerationRequestsByOwnerParams) ([]ListGenerationRequestsByOwnerRow, error)
@@ -91,6 +97,7 @@ type Querier interface {
 	RenewGenerationJobLease(ctx context.Context, arg RenewGenerationJobLeaseParams) (int64, error)
 	ReplaceLessonContent(ctx context.Context, arg ReplaceLessonContentParams) (ReplaceLessonContentRow, error)
 	RequeueExpiredGenerationJobs(ctx context.Context, requeuedAt time.Time) (int64, error)
+	RetireRequirementsAnalysis(ctx context.Context, arg RetireRequirementsAnalysisParams) (int64, error)
 	RetryGenerationJob(ctx context.Context, arg RetryGenerationJobParams) (int64, error)
 	SaveGenerationRetryReceipt(ctx context.Context, arg SaveGenerationRetryReceiptParams) error
 	SupersedeGenerationOperation(ctx context.Context, arg SupersedeGenerationOperationParams) (int64, error)
@@ -98,6 +105,7 @@ type Querier interface {
 	UpdateGenerationRequest(ctx context.Context, arg UpdateGenerationRequestParams) (GenerationRequest, error)
 	UpdateLesson(ctx context.Context, arg UpdateLessonParams) (UpdateLessonRow, error)
 	UpdateModule(ctx context.Context, arg UpdateModuleParams) (Module, error)
+	UpdateRequirementsSession(ctx context.Context, arg UpdateRequirementsSessionParams) (RequirementsSession, error)
 }
 
 var _ Querier = (*Queries)(nil)

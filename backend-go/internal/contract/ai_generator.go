@@ -5,25 +5,38 @@ import (
 	"encoding/json"
 
 	"github.com/Grimmjow06100/course-ai/backend-go/internal/domain"
+	"github.com/google/uuid"
 )
 
-type AnalysisInput struct {
-	Prompt string
+// RequirementsAnalysisInput contains only the learner context needed for one
+// analysis turn. Authentication and persistence metadata are deliberately
+// excluded from the provider boundary.
+type RequirementsAnalysisInput struct {
+	InitialUserPrompt string
+	Session           domain.RequirementsSession
+	PreviousAnalysis  *domain.GenerationAnalysis
 }
 
-type AnalysisOutput struct {
-	Summary domain.AnalysisSummary
-	Raw     json.RawMessage
+// RequirementsAnalysisOutput is a provider-neutral analysis draft. The
+// application service assigns identity, sequence and timestamps before creating
+// the immutable domain.GenerationAnalysis.
+type RequirementsAnalysisOutput struct {
+	Decision         domain.AnalysisDecision
+	ProposedChanges  []domain.BriefFieldProposal
+	FieldsToClarify  []domain.BriefFieldPath
+	OutOfScopeReason *string
+	WarningMessage   *string
+	Update           domain.RequirementsUpdate
+	Questionnaire    *domain.QuestionnaireDraft
+	Raw              json.RawMessage
+	PromptVersion    string
 }
 
+// ArchitectureInput requires a user-confirmed brief. The AI adapter must not
+// rebuild requirements from the original prompt or provisional analysis.
 type ArchitectureInput struct {
-	Request      domain.GenerationRequest
-	Title        string
-	Synopsis     string
-	CurrentLevel domain.Level
-	TargetLevel  domain.Level
-	Goals        []string
-	Language     domain.CourseLanguage
+	RequestID uuid.UUID
+	Brief     domain.TargetBrief
 }
 
 type ArchitectureOutput struct {
@@ -56,7 +69,7 @@ type LessonContentOutput struct {
 }
 
 type CourseAIGenerator interface {
-	AnalyzePrompt(ctx context.Context, input AnalysisInput) (AnalysisOutput, error)
+	AnalyzeRequirements(ctx context.Context, input RequirementsAnalysisInput) (RequirementsAnalysisOutput, error)
 	GenerateArchitecture(ctx context.Context, input ArchitectureInput) (ArchitectureOutput, error)
 	GenerateLessonPlan(ctx context.Context, input LessonPlanInput) (LessonPlanOutput, error)
 	GenerateLessonContent(ctx context.Context, input LessonContentInput) (LessonContentOutput, error)

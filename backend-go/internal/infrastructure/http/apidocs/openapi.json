@@ -85,7 +85,7 @@
       "get": {
         "tags": ["System"],
         "operationId": "getReadiness",
-        "summary": "Vérifier PostgreSQL et le worker de génération",
+        "summary": "Vérifier la disponibilité de PostgreSQL pour l’API",
         "responses": {
           "200": {
             "description": "L'API est prête à accepter du trafic.",
@@ -98,7 +98,7 @@
             }
           },
           "503": {
-            "description": "PostgreSQL est indisponible ou le worker est désactivé.",
+            "description": "PostgreSQL est indisponible. La disponibilité des workers est contrôlée séparément.",
             "content": {
               "application/json": {
                 "schema": {
@@ -262,12 +262,12 @@
         }
       }
     },
-    "/api/generations/{requestID}/clarifications": {
+    "/api/generations/{requestID}/requirements/answers": {
       "post": {
         "tags": ["Generations"],
-        "operationId": "submitGenerationClarifications",
-        "summary": "Soumettre les clarifications et continuer la génération",
-        "description": "Valide les réponses contre les questions persistées, confirme le brief puis enfile atomiquement le job d'architecture. selectedValues doit utiliser les champs value reçus dans clarificationQuestions. Un rejeu strictement identique est idempotent.",
+        "operationId": "submitGenerationRequirementsAnswers",
+        "summary": "Soumettre les reponses au questionnaire actif",
+        "description": "Valide les reponses contre le round et la version persistes, puis enfile un nouveau job d'analyse. Cette operation ne confirme pas le brief et ne genere pas encore l'architecture.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestID"
@@ -278,26 +278,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SubmitClarificationsRequest"
+                "$ref": "#/components/schemas/SubmitRequirementsAnswersRequest"
               },
               "example": {
+                "roundId": "9de7e45a-4e1b-4f94-90a7-2633fe9b0f86",
+                "requirementsVersion": 4,
                 "answers": [
                   {
-                    "questionId": "currentLevel",
+                    "questionId": "current-level",
                     "selectedValues": ["beginner"]
-                  },
-                  {
-                    "questionId": "targetLevel",
-                    "selectedValues": ["advanced"]
-                  },
-                  {
-                    "questionId": "goals",
-                    "selectedValues": ["server_administration"]
                   }
-                ],
-                "title": "Administration Linux de débutant à avancé",
-                "synopsis": "Une progression pratique couvrant le shell, le système et l'administration de serveurs.",
-                "language": "fr"
+                ]
               }
             }
           }
@@ -333,12 +324,12 @@
         }
       }
     },
-    "/api/generations/{requestID}/structure": {
+    "/api/generations/{requestID}/requirements/confirm": {
       "post": {
         "tags": ["Generations"],
-        "operationId": "generateCourseStructure",
-        "summary": "Enfiler la génération de la structure",
-        "description": "Confirme le brief s'il ne l'est pas encore et enfile l'architecture, les modules et les plans de leçons. Cette opération ne génère pas le contenu détaillé des leçons et refuse une demande encore en attente de clarification.",
+        "operationId": "confirmGenerationRequirements",
+        "summary": "Confirmer le brief de formation",
+        "description": "Confirme exactement la version courante du brief puis enfile le job d'architecture. Une version obsolete est rejetee avec 409.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestID"
@@ -349,19 +340,38 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GenerateStructureRequest"
+                "$ref": "#/components/schemas/ConfirmRequirementsRequest"
               },
               "example": {
-                "title": "Formation Docker pour déployer une API",
-                "synopsis": "Une progression pratique de l'image au déploiement.",
-                "currentLevel": "beginner",
-                "targetLevel": "intermediate",
-                "goals": ["Comprendre Docker", "Conteneuriser une API"],
-                "language": "fr"
+                "requirementsVersion": 6
               }
             }
           }
         },
+        "responses": {
+          "202": { "$ref": "#/components/responses/GenerationAccepted" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/generations/{requestID}/structure": {
+      "post": {
+        "tags": ["Generations"],
+        "operationId": "generateCourseStructure",
+        "summary": "Enfiler la génération de la structure",
+        "description": "Enfile l'architecture a partir du brief deja confirme. Cette operation refuse une collecte de besoins inachevee et ne permet pas de modifier le brief dans la requete.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestID"
+          }
+        ],
         "responses": {
           "202": {
             "$ref": "#/components/responses/GenerationAccepted"
@@ -377,9 +387,6 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
@@ -407,16 +414,6 @@
             "$ref": "#/components/parameters/RequestID"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenerateStructureRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "202": {
             "$ref": "#/components/responses/GenerationAccepted"
@@ -432,9 +429,6 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
@@ -528,7 +522,7 @@
         "tags": ["Generations"],
         "operationId": "getGenerationStatus",
         "summary": "Consulter l'état fonctionnel d'une génération",
-        "description": "Endpoint de polling principal. actionRequired indique au frontend qu'une soumission de clarifications est nécessaire.",
+        "description": "Endpoint de polling principal. actionRequired indique au frontend s'il doit soumettre un questionnaire ou confirmer le brief courant.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestID"
@@ -1638,7 +1632,7 @@
           },
           "reason": {
             "type": "string",
-            "enum": ["worker_disabled", "database_unavailable"]
+            "enum": ["database_unavailable"]
           }
         }
       },
@@ -1667,88 +1661,72 @@
           }
         }
       },
-      "GenerateStructureRequest": {
+      "SubmitRequirementsAnswersRequest": {
         "type": "object",
-        "required": [
-          "title",
-          "synopsis",
-          "currentLevel",
-          "targetLevel",
-          "goals",
-          "language"
-        ],
+        "required": ["roundId", "requirementsVersion", "answers"],
         "properties": {
-          "title": {
+          "roundId": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "format": "uuid"
           },
-          "synopsis": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
+          "requirementsVersion": {
+            "type": "integer",
+            "minimum": 1
           },
-          "currentLevel": {
-            "$ref": "#/components/schemas/Level"
-          },
-          "targetLevel": {
-            "$ref": "#/components/schemas/Level"
-          },
-          "goals": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "language": {
-            "$ref": "#/components/schemas/Language"
-          }
-        }
-      },
-      "SubmitClarificationsRequest": {
-        "type": "object",
-        "required": ["answers", "title", "synopsis", "language"],
-        "properties": {
           "answers": {
             "type": "array",
             "minItems": 1,
             "items": {
-              "$ref": "#/components/schemas/ClarificationAnswerRequest"
+              "$ref": "#/components/schemas/QuestionnaireAnswerRequest"
             }
-          },
-          "title": {
+          }
+        }
+      },
+      "ConfirmRequirementsRequest": {
+        "type": "object",
+        "required": ["requirementsVersion"],
+        "properties": {
+          "requirementsVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "QuestionnaireAnswerRequest": {
+        "type": "object",
+        "required": ["questionId"],
+        "properties": {
+          "questionId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200
           },
-          "synopsis": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
-          },
-          "language": {
-            "$ref": "#/components/schemas/Language"
-          }
-        }
-      },
-      "ClarificationAnswerRequest": {
-        "type": "object",
-        "required": ["questionId", "selectedValues"],
-        "properties": {
-          "questionId": {
-            "type": "string",
-            "enum": ["goals", "currentLevel", "targetLevel"]
-          },
           "selectedValues": {
             "type": "array",
-            "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 5,
             "items": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 200
             }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "nullable": true
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "boolean": {
+            "type": "boolean",
+            "nullable": true
           }
         }
       },
@@ -1838,15 +1816,19 @@
       "GenerationSummaryResponse": {
         "type": "object",
         "required": [
+          "generationAttempt",
+          "contentComplete",
+          "failureCode",
           "requestId",
           "courseId",
           "initialUserPrompt",
           "title",
           "pipelineStatus",
+          "requirementsStatus",
           "courseStatus",
           "currentStep",
-          "progressPercent",
           "isOutOfScope",
+          "requiresUserAction",
           "failureMessage",
           "createdAt",
           "updatedAt"
@@ -1870,6 +1852,10 @@
           "pipelineStatus": {
             "$ref": "#/components/schemas/PipelineStatus"
           },
+          "requirementsStatus": {
+            "type": "string",
+            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "cancelled", "failed"]
+          },
           "courseStatus": {
             "allOf": [
               {
@@ -1882,12 +1868,10 @@
             "type": "string",
             "nullable": true
           },
-          "progressPercent": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100
-          },
           "isOutOfScope": {
+            "type": "boolean"
+          },
+          "requiresUserAction": {
             "type": "boolean"
           },
           "failureMessage": {
@@ -2035,26 +2019,33 @@
       "GenerationStatusResponse": {
         "type": "object",
         "required": [
+          "generationAttempt",
+          "contentComplete",
+          "failureCode",
           "requestId",
           "courseId",
           "pipelineStatus",
           "courseStatus",
           "currentStep",
-          "progressPercent",
           "failureMessage",
-          "isOutOfScope",
-          "errorMessage",
-          "warningMessage",
-          "suggestedTitle",
-          "shortSynopsis",
-          "detectedCurrentLevel",
-          "detectedTargetLevel",
-          "detectedGoal",
-          "detectedLanguage",
-          "clarificationQuestions",
+          "analysis",
+          "requirements",
+          "confirmedBrief",
           "actionRequired"
         ],
         "properties": {
+          "generationAttempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "contentComplete": {
+            "type": "boolean"
+          },
+          "failureCode": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["generation_failed", "finalization_failed"]
+          },
           "requestId": {
             "type": "string",
             "format": "uuid"
@@ -2079,67 +2070,28 @@
             "type": "string",
             "nullable": true
           },
-          "progressPercent": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100
-          },
           "failureMessage": {
             "type": "string",
             "nullable": true
           },
-          "isOutOfScope": {
-            "type": "boolean"
-          },
-          "errorMessage": {
-            "type": "string",
-            "nullable": true
-          },
-          "warningMessage": {
-            "type": "string",
-            "nullable": true
-          },
-          "suggestedTitle": {
-            "type": "string",
-            "nullable": true
-          },
-          "shortSynopsis": {
-            "type": "string",
-            "nullable": true
-          },
-          "detectedCurrentLevel": {
+          "analysis": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/Level"
+                "$ref": "#/components/schemas/GenerationAnalysisResponse"
               }
             ],
             "nullable": true
           },
-          "detectedTargetLevel": {
+          "requirements": {
+            "$ref": "#/components/schemas/RequirementsCollectionResponse"
+          },
+          "confirmedBrief": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/Level"
+                "$ref": "#/components/schemas/TargetBriefResponse"
               }
             ],
             "nullable": true
-          },
-          "detectedGoal": {
-            "type": "string",
-            "nullable": true
-          },
-          "detectedLanguage": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Language"
-              }
-            ],
-            "nullable": true
-          },
-          "clarificationQuestions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClarificationQuestionResponse"
-            }
           },
           "actionRequired": {
             "allOf": [
@@ -2148,35 +2100,378 @@
               }
             ],
             "nullable": true
+          }
+        }
+      },
+      "GenerationAnalysisResponse": {
+        "type": "object",
+        "required": ["version", "decision", "fieldsToClarify", "outOfScopeReason", "warningMessage"],
+        "properties": {
+          "version": { "type": "integer", "minimum": 1 },
+          "decision": {
+            "type": "string",
+            "enum": ["ask_questions", "ready_for_confirmation", "out_of_scope"]
           },
-          "generationAttempt": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Monotonic generation attempt, distinct from job retry count."
+          "fieldsToClarify": {
+            "type": "array",
+            "items": { "type": "string" }
           },
-          "contentComplete": {
-            "type": "boolean",
-            "description": "Persisted course content validated independently of pipeline status."
-          },
-          "failureCode": {
+          "outOfScopeReason": { "type": "string", "nullable": true },
+          "warningMessage": { "type": "string", "nullable": true }
+        }
+      },
+      "RequirementsCollectionResponse": {
+        "type": "object",
+        "required": ["version", "status", "stopReason", "draftBrief", "missingRequiredFields", "assumptions", "conflicts", "currentQuestionnaire"],
+        "properties": {
+          "stopReason": {
             "type": "string",
             "nullable": true,
-            "enum": ["generation_failed", "finalization_failed"],
-            "description": "Safe translatable public failure category."
+            "enum": ["brief_complete", "user_confirmed", "out_of_scope", "max_forms_reached", "max_questions_reached", "max_agent_turns_reached", "timeout", "unresolved_conflict", "user_cancelled", null]
+          },
+          "version": { "type": "integer", "minimum": 1 },
+          "status": {
+            "type": "string",
+            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "cancelled", "failed"]
+          },
+          "draftBrief": { "$ref": "#/components/schemas/TargetBriefResponse" },
+          "missingRequiredFields": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "assumptions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/BriefAssumptionResponse" }
+          },
+          "conflicts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/BriefConflictResponse" }
+          },
+          "currentQuestionnaire": {
+            "allOf": [{ "$ref": "#/components/schemas/ActiveQuestionnaireResponse" }],
+            "nullable": true
           }
+        }
+      },
+      "BriefAssumptionResponse": {
+        "type": "object",
+        "required": ["field", "value", "reason", "acceptedByUser"],
+        "properties": {
+          "field": { "type": "string" },
+          "value": { "type": "string" },
+          "reason": { "type": "string" },
+          "acceptedByUser": { "type": "boolean" }
+        }
+      },
+      "BriefConflictResponse": {
+        "type": "object",
+        "required": ["fields", "message", "resolved"],
+        "properties": {
+          "fields": { "type": "array", "items": { "type": "string" } },
+          "message": { "type": "string" },
+          "resolved": { "type": "boolean" }
+        }
+      },
+      "ActiveQuestionnaireResponse": {
+        "type": "object",
+        "required": ["roundId", "sequence", "version", "questions"],
+        "properties": {
+          "roundId": { "type": "string", "format": "uuid" },
+          "sequence": { "type": "integer", "minimum": 1 },
+          "version": { "type": "integer", "minimum": 1 },
+          "questions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QuestionnaireQuestionResponse" }
+          }
+        }
+      },
+      "QuestionnaireQuestionResponse": {
+        "type": "object",
+        "required": ["id", "targetFields", "type", "question", "required", "priority", "options", "dependsOn", "maxAnswers", "maxLength"],
+        "properties": {
+          "id": { "type": "string" },
+          "targetFields": { "type": "array", "items": { "type": "string" } },
+          "type": {
+            "type": "string",
+            "enum": ["single_choice", "multi_choice", "free_text", "duration", "number", "boolean"]
+          },
+          "question": { "type": "string" },
+          "required": { "type": "boolean" },
+          "priority": { "type": "integer", "minimum": 0 },
+          "options": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QuestionnaireOptionResponse" }
+          },
+          "dependsOn": {
+            "allOf": [{ "$ref": "#/components/schemas/QuestionConditionResponse" }],
+            "nullable": true
+          },
+          "maxAnswers": { "type": "integer", "minimum": 0 },
+          "maxLength": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "QuestionnaireOptionResponse": {
+        "type": "object",
+        "required": ["value", "label"],
+        "properties": {
+          "value": { "type": "string" },
+          "label": { "type": "string" }
+        }
+      },
+      "QuestionConditionResponse": {
+        "type": "object",
+        "required": ["questionId", "allowedValues"],
+        "properties": {
+          "questionId": { "type": "string" },
+          "allowedValues": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "TargetBriefResponse": {
+        "type": "object",
+        "description": "Brief cible canonique. La duree totale n'est pas fournie par l'utilisateur; elle est derivee des lecons generees.",
+        "additionalProperties": false,
+        "required": [
+          "version", "confirmedAt", "title", "synopsis", "subject", "currentLevel", "targetLevel",
+          "goals", "primaryGoal", "secondaryGoals", "language", "targetAudience", "targetRole",
+          "professionalContext", "useCase", "priorExperience", "prerequisites", "scope", "schedule",
+          "pedagogy", "environment", "assessment", "finalProject", "constraints", "freshness", "resolution"
+        ],
+        "properties": {
+          "version": { "type": "integer", "minimum": 0 },
+          "confirmedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "title": { "type": "string" },
+          "synopsis": { "type": "string" },
+          "subject": { "type": "string" },
+          "currentLevel": { "type": "string", "enum": ["", "beginner", "intermediate", "advanced", "expert", "unknown"] },
+          "targetLevel": { "type": "string", "enum": ["", "beginner", "intermediate", "advanced", "expert", "unknown"] },
+          "goals": { "type": "array", "items": { "type": "string" } },
+          "primaryGoal": { "type": "string" },
+          "secondaryGoals": { "type": "array", "items": { "type": "string" } },
+          "language": { "type": "string", "enum": ["", "fr", "en"] },
+          "targetAudience": { "type": "string", "nullable": true },
+          "targetRole": { "type": "string", "nullable": true },
+          "professionalContext": { "type": "string", "nullable": true },
+          "useCase": { "type": "string", "nullable": true },
+          "priorExperience": { "type": "array", "items": { "type": "string" } },
+          "prerequisites": { "type": "array", "items": { "type": "string" } },
+          "scope": { "$ref": "#/components/schemas/ScopeDefinitionResponse" },
+          "schedule": { "$ref": "#/components/schemas/ScheduleConstraintsResponse" },
+          "pedagogy": { "$ref": "#/components/schemas/PedagogyPreferencesResponse" },
+          "environment": {
+            "allOf": [{ "$ref": "#/components/schemas/TechnicalEnvironmentResponse" }],
+            "nullable": true
+          },
+          "assessment": { "$ref": "#/components/schemas/AssessmentDefinitionResponse" },
+          "finalProject": {
+            "allOf": [{ "$ref": "#/components/schemas/FinalProjectBriefResponse" }],
+            "nullable": true
+          },
+          "constraints": { "$ref": "#/components/schemas/CourseConstraintsResponse" },
+          "freshness": { "$ref": "#/components/schemas/FreshnessRequirementsResponse" },
+          "resolution": { "$ref": "#/components/schemas/BriefResolutionResponse" }
+        }
+      },
+      "ScopeDefinitionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["includedTopics", "excludedTopics", "requiredTechnologies", "forbiddenTechnologies", "depth"],
+        "properties": {
+          "includedTopics": { "type": "array", "items": { "type": "string" } },
+          "excludedTopics": { "type": "array", "items": { "type": "string" } },
+          "requiredTechnologies": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TechnologyRequirementResponse" }
+          },
+          "forbiddenTechnologies": { "type": "array", "items": { "type": "string" } },
+          "depth": { "type": "string", "enum": ["", "overview", "practical", "professional", "advanced"] }
+        }
+      },
+      "TechnologyRequirementResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version", "usage"],
+        "properties": {
+          "name": { "type": "string" },
+          "version": { "type": "string", "nullable": true },
+          "usage": { "type": "string", "nullable": true }
+        }
+      },
+      "ScheduleConstraintsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "weeklyAvailabilityMinutes", "sessionDurationMinutes", "deadline", "pace"],
+        "properties": {
+          "mode": { "type": "string", "enum": ["", "flexible", "deadline"] },
+          "weeklyAvailabilityMinutes": { "type": "integer", "minimum": 0 },
+          "sessionDurationMinutes": { "type": "integer", "minimum": 0 },
+          "deadline": { "type": "string", "format": "date-time", "nullable": true },
+          "pace": { "type": "string", "enum": ["", "relaxed", "standard", "intensive"] }
+        }
+      },
+      "PedagogyPreferencesResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "format", "theoryPracticeRatio", "learningModes", "projectBased", "includeQuizzes",
+          "includeExercises", "includeCodeLabs", "feedbackMode"
+        ],
+        "properties": {
+          "format": { "type": "string", "enum": ["", "balanced", "theory", "practice", "project", "assessment"] },
+          "theoryPracticeRatio": { "type": "string", "nullable": true },
+          "learningModes": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["explanation", "guided_practice", "hands_on", "troubleshooting", "quiz", "project"] }
+          },
+          "projectBased": { "type": "boolean" },
+          "includeQuizzes": { "type": "boolean" },
+          "includeExercises": { "type": "boolean" },
+          "includeCodeLabs": { "type": "boolean" },
+          "feedbackMode": { "type": "string", "enum": ["", "immediate", "on_demand", "final"] }
+        }
+      },
+      "TechnicalEnvironmentResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operatingSystem", "architecture", "runtimeVersions", "tools", "cloudProvider", "database",
+          "executionMode", "canInstallTools", "hasInternetAccess"
+        ],
+        "properties": {
+          "operatingSystem": { "type": "string", "nullable": true },
+          "architecture": { "type": "string", "nullable": true },
+          "runtimeVersions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RuntimeRequirementResponse" }
+          },
+          "tools": { "type": "array", "items": { "type": "string" } },
+          "cloudProvider": { "type": "string", "nullable": true },
+          "database": { "type": "string", "nullable": true },
+          "executionMode": { "type": "string", "nullable": true },
+          "canInstallTools": { "type": "boolean" },
+          "hasInternetAccess": { "type": "boolean" }
+        }
+      },
+      "RuntimeRequirementResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version"],
+        "properties": {
+          "name": { "type": "string" },
+          "version": { "type": "string", "nullable": true }
+        }
+      },
+      "AssessmentDefinitionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["methods", "successCriteria", "passingCriteria", "finalAssessmentRequired", "certification"],
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["quiz", "exercise", "project", "self_check", "interview"] }
+          },
+          "successCriteria": { "type": "array", "items": { "type": "string" } },
+          "passingCriteria": { "type": "array", "items": { "type": "string" } },
+          "finalAssessmentRequired": { "type": "boolean" },
+          "certification": {
+            "allOf": [{ "$ref": "#/components/schemas/CertificationTargetResponse" }],
+            "nullable": true
+          }
+        }
+      },
+      "CertificationTargetResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version", "referenceUrl"],
+        "properties": {
+          "name": { "type": "string" },
+          "version": { "type": "string", "nullable": true },
+          "referenceUrl": { "type": "string", "format": "uri", "nullable": true }
+        }
+      },
+      "FinalProjectBriefResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "description", "deliverables", "constraints", "requiredSkills"],
+        "properties": {
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "deliverables": { "type": "array", "items": { "type": "string" } },
+          "constraints": { "type": "array", "items": { "type": "string" } },
+          "requiredSkills": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "CourseConstraintsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allowedTools", "forbiddenTools", "accessibilityNeeds", "securityConstraints",
+          "productionContext", "privacyConstraints", "other"
+        ],
+        "properties": {
+          "allowedTools": { "type": "array", "items": { "type": "string" } },
+          "forbiddenTools": { "type": "array", "items": { "type": "string" } },
+          "accessibilityNeeds": { "type": "array", "items": { "type": "string" } },
+          "securityConstraints": { "type": "array", "items": { "type": "string" } },
+          "productionContext": { "type": "boolean" },
+          "privacyConstraints": { "type": "array", "items": { "type": "string" } },
+          "other": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "FreshnessRequirementsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requiresCurrentInformation", "referenceDate", "officialSourcesOnly", "targetRelease"],
+        "properties": {
+          "requiresCurrentInformation": { "type": "boolean" },
+          "referenceDate": { "type": "string", "format": "date-time", "nullable": true },
+          "officialSourcesOnly": { "type": "boolean" },
+          "targetRelease": { "type": "string", "nullable": true }
+        }
+      },
+      "BriefResolutionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["confirmedByUser", "needsDiagnostic", "assumptions", "conflicts", "evidence"],
+        "properties": {
+          "confirmedByUser": { "type": "boolean" },
+          "needsDiagnostic": { "type": "boolean" },
+          "assumptions": { "type": "array", "items": { "$ref": "#/components/schemas/BriefAssumptionResponse" } },
+          "conflicts": { "type": "array", "items": { "$ref": "#/components/schemas/BriefConflictResponse" } },
+          "evidence": { "type": "array", "items": { "$ref": "#/components/schemas/BriefFieldEvidenceResponse" } }
+        }
+      },
+      "BriefFieldEvidenceResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fieldPath", "source", "confidence", "confirmed", "updatedAt"],
+        "properties": {
+          "fieldPath": { "type": "string" },
+          "source": { "type": "string", "enum": ["explicit", "clarification", "inferred", "default"] },
+          "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+          "confirmed": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "date-time" }
         }
       },
       "GenerationActionRequiredResponse": {
         "type": "object",
-        "required": ["type", "url"],
+        "required": ["type", "url", "requirementsVersion", "roundId"],
         "properties": {
           "type": {
             "type": "string",
-            "enum": ["submit_clarifications"]
+            "enum": ["submit_requirements_answers", "confirm_requirements"]
           },
           "url": {
             "type": "string",
             "format": "uri-reference"
+          },
+          "requirementsVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       },
@@ -2195,34 +2490,25 @@
       "GenerationRequestResponse": {
         "type": "object",
         "required": [
+          "generationAttempt",
           "id",
           "initialUserPrompt",
           "pipelineStatus",
           "currentStep",
-          "progressPercent",
           "failureMessage",
           "startedAt",
           "completedAt",
-          "isOutOfScope",
-          "errorMessage",
-          "warningMessage",
-          "suggestedTitle",
-          "shortSynopsis",
-          "detectedCurrentLevel",
-          "detectedTargetLevel",
-          "detectedGoal",
-          "detectedLanguage",
-          "clarificationQuestions",
-          "clarificationAnswers",
+          "analysis",
+          "requirements",
           "confirmedBrief",
-          "analysisCompletedAt",
-          "briefConfirmedAt",
-          "clarificationsSubmittedAt",
-          "clarificationVersion",
           "createdAt",
           "updatedAt"
         ],
         "properties": {
+          "generationAttempt": {
+            "type": "integer",
+            "minimum": 1
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -2236,11 +2522,6 @@
           "currentStep": {
             "type": "string",
             "nullable": true
-          },
-          "progressPercent": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100
           },
           "failureMessage": {
             "type": "string",
@@ -2256,91 +2537,24 @@
             "format": "date-time",
             "nullable": true
           },
-          "isOutOfScope": {
-            "type": "boolean"
-          },
-          "errorMessage": {
-            "type": "string",
-            "nullable": true
-          },
-          "warningMessage": {
-            "type": "string",
-            "nullable": true
-          },
-          "suggestedTitle": {
-            "type": "string",
-            "nullable": true
-          },
-          "shortSynopsis": {
-            "type": "string",
-            "nullable": true
-          },
-          "detectedCurrentLevel": {
+          "analysis": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/Level"
+                "$ref": "#/components/schemas/GenerationAnalysisResponse"
               }
             ],
             "nullable": true
           },
-          "detectedTargetLevel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Level"
-              }
-            ],
-            "nullable": true
-          },
-          "detectedGoal": {
-            "type": "string",
-            "nullable": true
-          },
-          "detectedLanguage": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Language"
-              }
-            ],
-            "nullable": true
-          },
-          "clarificationQuestions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClarificationQuestionResponse"
-            }
-          },
-          "clarificationAnswers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClarificationAnswerResponse"
-            }
+          "requirements": {
+            "$ref": "#/components/schemas/RequirementsCollectionResponse"
           },
           "confirmedBrief": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/GenerationBriefResponse"
+                "$ref": "#/components/schemas/TargetBriefResponse"
               }
             ],
             "nullable": true
-          },
-          "analysisCompletedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "briefConfirmedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "clarificationsSubmittedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "clarificationVersion": {
-            "type": "integer",
-            "minimum": 0
           },
           "createdAt": {
             "type": "string",
@@ -2349,89 +2563,6 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "ClarificationQuestionResponse": {
-        "type": "object",
-        "required": ["id", "question", "options", "allowMultiple"],
-        "properties": {
-          "id": {
-            "type": "string",
-            "enum": ["goals", "currentLevel", "targetLevel"]
-          },
-          "question": {
-            "type": "string"
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClarificationOptionResponse"
-            }
-          },
-          "allowMultiple": {
-            "type": "boolean"
-          }
-        }
-      },
-      "ClarificationOptionResponse": {
-        "type": "object",
-        "required": ["value", "label"],
-        "properties": {
-          "value": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          }
-        }
-      },
-      "ClarificationAnswerResponse": {
-        "type": "object",
-        "required": ["questionId", "selectedValues"],
-        "properties": {
-          "questionId": {
-            "type": "string"
-          },
-          "selectedValues": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "GenerationBriefResponse": {
-        "type": "object",
-        "required": [
-          "title",
-          "synopsis",
-          "currentLevel",
-          "targetLevel",
-          "goals",
-          "language"
-        ],
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "synopsis": {
-            "type": "string"
-          },
-          "currentLevel": {
-            "$ref": "#/components/schemas/Level"
-          },
-          "targetLevel": {
-            "$ref": "#/components/schemas/Level"
-          },
-          "goals": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "language": {
-            "$ref": "#/components/schemas/Language"
           }
         }
       },

@@ -1,3 +1,4 @@
+import { statusFixture } from '@/test/requirements-fixture'
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PropsWithChildren } from 'react'
@@ -59,7 +60,9 @@ it('offers access to completed content without claiming the pipeline succeeded',
 it('refreshes a terminal status when window focus returns', async () => {
   vi.useFakeTimers()
   const { cache, Wrapper } = setup()
-  get.mockResolvedValue(success({ pipelineStatus: 'failed', requestId: 'request' }))
+  get.mockResolvedValue(
+    success(statusFixture({ pipelineStatus: 'failed', requestId: 'request', actionRequired: null })),
+  )
   const hook = renderHook(() => useGenerationStatus('request'), {
     wrapper: Wrapper,
   })
@@ -67,7 +70,9 @@ it('refreshes a terminal status when window focus returns', async () => {
     await vi.advanceTimersByTimeAsync(10)
   })
   expect(hook.result.current.data?.pipelineStatus).toBe('failed')
-  get.mockResolvedValue(success({ pipelineStatus: 'completed', requestId: 'request' }))
+  get.mockResolvedValue(
+    success(statusFixture({ pipelineStatus: 'completed', requestId: 'request', actionRequired: null })),
+  )
   await act(async () => {
     await vi.advanceTimersByTimeAsync(60_000)
     focusManager.setFocused(false)

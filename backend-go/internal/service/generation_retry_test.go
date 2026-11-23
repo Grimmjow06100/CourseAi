@@ -33,9 +33,6 @@ func TestPrepareFailedRequestRetryResumesAnalysis(t *testing.T) {
 func TestPrepareFailedRequestRetryResumesArchitectureWithPersistedBrief(t *testing.T) {
 	now := time.Date(2026, time.August, 29, 10, 0, 0, 0, time.UTC)
 	request := analyzedGenerationRequest(t, now)
-	if err := request.ConfirmDetectedBrief(now); err != nil {
-		t.Fatalf("confirm detected brief: %v", err)
-	}
 	confirmedTitle := request.ConfirmedBrief.Title
 	if err := request.MarkFailed("architecture failed", now); err != nil {
 		t.Fatalf("mark failed: %v", err)

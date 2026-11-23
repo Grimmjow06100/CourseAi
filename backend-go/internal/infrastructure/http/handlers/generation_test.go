@@ -82,22 +82,13 @@ func TestGenerationHandlerStructureEnqueuesAndReturnsAccepted(t *testing.T) {
 	jobID := uuid.New()
 	service := &generationServiceStub{}
 	service.enqueueStructure = func(_ context.Context, params contract.GenerateStructureParams) (contract.GenerationStarted, error) {
-		if params.RequestID != requestID || params.Title != "Linux" || params.Language != domain.CourseLanguageFR {
+		if params.RequestID != requestID {
 			t.Fatalf("unexpected structure params: %+v", params)
 		}
 		return acceptedGeneration(jobID, requestID), nil
 	}
 	router := generationTestRouter(service)
-	body := `{
-		"title":"Linux",
-		"synopsis":"Linux administration",
-		"currentLevel":"beginner",
-		"targetLevel":"advanced",
-		"goals":["Administer servers"],
-		"language":"fr"
-	}`
-	request := httptest.NewRequest(http.MethodPost, "/api/generations/"+requestID.String()+"/structure", bytes.NewBufferString(body))
-	request.Header.Set("Content-Type", "application/json")
+	request := httptest.NewRequest(http.MethodPost, "/api/generations/"+requestID.String()+"/structure", nil)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 
@@ -106,29 +97,55 @@ func TestGenerationHandlerStructureEnqueuesAndReturnsAccepted(t *testing.T) {
 	}
 }
 
-func TestGenerationHandlerSubmitsClarifications(t *testing.T) {
+func TestGenerationHandlerConfirmsRequirements(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	requestID := uuid.New()
 	jobID := uuid.New()
 	service := &generationServiceStub{}
-	service.submitClarifications = func(_ context.Context, params contract.SubmitClarificationsParams) (contract.GenerationStarted, error) {
-		if params.RequestID != requestID || params.Title != "Linux" || params.Language != domain.CourseLanguageFR || len(params.Answers) != 1 {
-			t.Fatalf("unexpected clarification params: %+v", params)
+	service.confirmRequirements = func(_ context.Context, params contract.ConfirmRequirementsParams) (contract.GenerationStarted, error) {
+		if params.RequestID != requestID || params.RequirementsVersion != 4 {
+			t.Fatalf("unexpected confirmation params: %+v", params)
 		}
-		if params.Answers[0].QuestionID != domain.ClarificationIDCurrentLevel || params.Answers[0].SelectedValues[0] != "beginner" {
-			t.Fatalf("unexpected clarification answer: %+v", params.Answers[0])
+		return acceptedGeneration(jobID, requestID), nil
+	}
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/generations/"+requestID.String()+"/requirements/confirm",
+		bytes.NewBufferString(`{"requirementsVersion":4}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	generationTestRouter(service).ServeHTTP(response, request)
+
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestGenerationHandlerSubmitsRequirementsAnswers(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	requestID := uuid.New()
+	jobID := uuid.New()
+	roundID := uuid.New()
+	service := &generationServiceStub{}
+	service.submitRequirementsAnswers = func(_ context.Context, params contract.SubmitRequirementsAnswersParams) (contract.GenerationStarted, error) {
+		if params.RequestID != requestID || params.RoundID != roundID || params.RequirementsVersion != 2 || len(params.Answers) != 1 {
+			t.Fatalf("unexpected requirements params: %+v", params)
+		}
+		if params.Answers[0].QuestionID != "current-level" || params.Answers[0].SelectedValues[0] != "beginner" {
+			t.Fatalf("unexpected requirements answer: %+v", params.Answers[0])
 		}
 		return acceptedGeneration(jobID, requestID), nil
 	}
 	router := generationTestRouter(service)
 	body := `{
-		"answers":[{"questionId":"currentLevel","selectedValues":["beginner"]}],
-		"title":"Linux",
-		"synopsis":"Linux administration",
-		"language":"fr"
+		"roundId":"` + roundID.String() + `",
+		"requirementsVersion":2,
+		"answers":[{"questionId":"current-level","selectedValues":["beginner"]}]
 	}`
-	request := httptest.NewRequest(http.MethodPost, "/api/generations/"+requestID.String()+"/clarifications", bytes.NewBufferString(body))
+	request := httptest.NewRequest(http.MethodPost, "/api/generations/"+requestID.String()+"/requirements/answers", bytes.NewBufferString(body))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
@@ -180,10 +197,6 @@ func TestGenerationHandlerRemainingRoutes(t *testing.T) {
 		return acceptedGeneration(jobID, id), nil
 	}
 	router := generationTestRouter(service)
-	structureBody := `{
-		"title":"Linux","synopsis":"Linux administration","currentLevel":"beginner",
-		"targetLevel":"advanced","goals":["Administer servers"],"language":"fr"
-	}`
 	tests := []struct {
 		name       string
 		method     string
@@ -191,7 +204,7 @@ func TestGenerationHandlerRemainingRoutes(t *testing.T) {
 		body       string
 		wantStatus int
 	}{
-		{name: "retry structure", method: http.MethodPost, path: "/api/generations/" + requestID.String() + "/structure/retry", body: structureBody, wantStatus: http.StatusAccepted},
+		{name: "retry structure", method: http.MethodPost, path: "/api/generations/" + requestID.String() + "/structure/retry", wantStatus: http.StatusAccepted},
 		{name: "lesson content", method: http.MethodPost, path: "/api/generations/lessons/" + lessonID.String() + "/content", wantStatus: http.StatusAccepted},
 		{name: "module content", method: http.MethodPost, path: "/api/generations/modules/" + moduleID.String() + "/contents", wantStatus: http.StatusAccepted},
 		{name: "job status", method: http.MethodGet, path: "/api/generation-jobs/" + jobID.String(), wantStatus: http.StatusOK},
@@ -214,11 +227,11 @@ func TestGenerationHandlerRemainingRoutes(t *testing.T) {
 	}
 }
 
-func TestGenerationHandlerRejectsInvalidStructureEnumsAndUnavailableService(t *testing.T) {
+func TestGenerationHandlerRejectsInvalidRequirementsPayloadAndUnavailableService(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	requestID := uuid.New()
-	body := `{"title":"Linux","synopsis":"Course","currentLevel":"novice","targetLevel":"advanced","goals":["Learn"],"language":"fr"}`
-	request := httptest.NewRequest(http.MethodPost, "/api/generations/"+requestID.String()+"/structure", bytes.NewBufferString(body))
+	body := `{"roundId":"invalid","requirementsVersion":0,"answers":[]}`
+	request := httptest.NewRequest(http.MethodPost, "/api/generations/"+requestID.String()+"/requirements/answers", bytes.NewBufferString(body))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	generationTestRouter(&generationServiceStub{}).ServeHTTP(response, request)
@@ -239,7 +252,8 @@ func generationTestRouter(service contract.CourseGenerationService) *gin.Engine 
 	handler := NewGenerationHandler(service, service, nil)
 	router.GET("/api/generations", handler.List)
 	router.POST("/api/generations", handler.Start)
-	router.POST("/api/generations/:requestID/clarifications", handler.SubmitClarifications)
+	router.POST("/api/generations/:requestID/requirements/answers", handler.SubmitRequirementsAnswers)
+	router.POST("/api/generations/:requestID/requirements/confirm", handler.ConfirmRequirements)
 	router.POST("/api/generations/:requestID/structure", handler.Structure)
 	router.POST("/api/generations/:requestID/structure/retry", handler.RetryStructure)
 	router.POST("/api/generations/lessons/:lessonID/content", handler.LessonContent)
@@ -266,19 +280,20 @@ func acceptedGeneration(jobID, requestID uuid.UUID) contract.GenerationStarted {
 }
 
 type generationServiceStub struct {
-	jobs                 func(context.Context, uuid.UUID) ([]domain.GenerationJob, error)
-	list                 func(context.Context, contract.GenerationHistoryFilters) (contract.Page[contract.GenerationSummary], error)
-	start                func(context.Context, contract.StartGenerationParams) (contract.GenerationStarted, error)
-	enqueueStructure     func(context.Context, contract.GenerateStructureParams) (contract.GenerationStarted, error)
-	submitClarifications func(context.Context, contract.SubmitClarificationsParams) (contract.GenerationStarted, error)
-	retryStructure       func(context.Context, contract.GenerateStructureParams) (contract.GenerationStarted, error)
-	lessonContent        func(context.Context, uuid.UUID) (contract.GenerationStarted, error)
-	moduleContent        func(context.Context, uuid.UUID) (contract.GenerationStarted, error)
-	job                  func(context.Context, uuid.UUID) (domain.GenerationJob, error)
-	status               func(context.Context, uuid.UUID) (contract.GenerationStatus, error)
-	result               func(context.Context, uuid.UUID) (contract.GenerationResult, error)
-	retry                func(context.Context, uuid.UUID) (contract.GenerationStarted, error)
-	deleteRequest        func(context.Context, uuid.UUID) error
+	jobs                      func(context.Context, uuid.UUID) ([]domain.GenerationJob, error)
+	list                      func(context.Context, contract.GenerationHistoryFilters) (contract.Page[contract.GenerationSummary], error)
+	start                     func(context.Context, contract.StartGenerationParams) (contract.GenerationStarted, error)
+	enqueueStructure          func(context.Context, contract.GenerateStructureParams) (contract.GenerationStarted, error)
+	submitRequirementsAnswers func(context.Context, contract.SubmitRequirementsAnswersParams) (contract.GenerationStarted, error)
+	confirmRequirements       func(context.Context, contract.ConfirmRequirementsParams) (contract.GenerationStarted, error)
+	retryStructure            func(context.Context, contract.GenerateStructureParams) (contract.GenerationStarted, error)
+	lessonContent             func(context.Context, uuid.UUID) (contract.GenerationStarted, error)
+	moduleContent             func(context.Context, uuid.UUID) (contract.GenerationStarted, error)
+	job                       func(context.Context, uuid.UUID) (domain.GenerationJob, error)
+	status                    func(context.Context, uuid.UUID) (contract.GenerationStatus, error)
+	result                    func(context.Context, uuid.UUID) (contract.GenerationResult, error)
+	retry                     func(context.Context, uuid.UUID) (contract.GenerationStarted, error)
+	deleteRequest             func(context.Context, uuid.UUID) error
 }
 
 func (s *generationServiceStub) ListGenerationJobs(ctx context.Context, id uuid.UUID) ([]domain.GenerationJob, error) {
@@ -309,11 +324,18 @@ func (s *generationServiceStub) EnqueueCourseStructure(ctx context.Context, para
 	return s.enqueueStructure(ctx, params)
 }
 
-func (s *generationServiceStub) SubmitClarifications(ctx context.Context, params contract.SubmitClarificationsParams) (contract.GenerationStarted, error) {
-	if s.submitClarifications == nil {
+func (s *generationServiceStub) SubmitRequirementsAnswers(ctx context.Context, params contract.SubmitRequirementsAnswersParams) (contract.GenerationStarted, error) {
+	if s.submitRequirementsAnswers == nil {
 		return contract.GenerationStarted{}, nil
 	}
-	return s.submitClarifications(ctx, params)
+	return s.submitRequirementsAnswers(ctx, params)
+}
+
+func (s *generationServiceStub) ConfirmRequirements(ctx context.Context, params contract.ConfirmRequirementsParams) (contract.GenerationStarted, error) {
+	if s.confirmRequirements == nil {
+		return contract.GenerationStarted{}, nil
+	}
+	return s.confirmRequirements(ctx, params)
 }
 
 func (s *generationServiceStub) EnqueueStructureRetry(ctx context.Context, params contract.GenerateStructureParams) (contract.GenerationStarted, error) {

@@ -13,12 +13,16 @@ import type {
 } from '@/shared/api/types'
 import { newestTracking } from './tracking-state'
 
-export function useGenerationTracking(requestId: string) {
+export function useGenerationTracking(
+  requestId: string,
+  options: { enabled?: boolean; poll?: boolean } = {},
+) {
   const client = useApiClient()
   const cache = useQueryClient()
   const key = generationKeys.tracking(requestId)
   return useQuery({
     queryKey: key,
+    enabled: options.enabled ?? true,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
@@ -43,6 +47,7 @@ export function useGenerationTracking(requestId: string) {
       return snapshot
     },
     refetchInterval(query) {
+      if (options.poll === false) return false
       if (query.state.error instanceof ApiError && [401, 403, 404].includes(query.state.error.status))
         return false
       const state = query.state.data

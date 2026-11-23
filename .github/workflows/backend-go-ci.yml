@@ -68,8 +68,10 @@ jobs:
           go test -race ./internal/... ./cmd/...
       - name: Vulnerability scan
         run: govulncheck ./...
-      - name: Build Linux binary
-        run: CGO_ENABLED=0 GOOS=linux go build -trimpath ./cmd/api
+      - name: Build Linux binaries
+        run: |
+          CGO_ENABLED=0 GOOS=linux go build -trimpath -o /tmp/course-ai-api ./cmd/api
+          CGO_ENABLED=0 GOOS=linux go build -trimpath -o /tmp/course-ai-worker ./cmd/worker
 
   docker:
     runs-on: ubuntu-latest

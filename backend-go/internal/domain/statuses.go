@@ -337,7 +337,7 @@ func (s GenerationPipelineStatus) CanTransitionTo(next GenerationPipelineStatus)
 	case PipelineStatusRunning:
 		return next == PipelineStatusAwaitingClarification || next == PipelineStatusCompleted || next == PipelineStatusFailed
 	case PipelineStatusAwaitingClarification:
-		return next == PipelineStatusQueued || next == PipelineStatusFailed
+		return next == PipelineStatusQueued || next == PipelineStatusCompleted || next == PipelineStatusFailed
 	default:
 		return false
 	}

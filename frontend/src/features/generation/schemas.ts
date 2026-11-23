@@ -13,12 +13,3 @@ export const generationListSearchSchema = z.object({
     .catch(undefined),
   page: z.coerce.number().int().positive().catch(1),
 })
-
-export const clarificationFormSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-  synopsis: z.string().trim().min(1).max(2000),
-  language: z.enum(['fr', 'en']),
-  answers: z.record(z.string(), z.array(z.string()).min(1).max(4)),
-})
-
-export type ClarificationFormValues = z.infer<typeof clarificationFormSchema>

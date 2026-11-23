@@ -40,28 +40,31 @@ func NewCourseAIGenerator(client *openaisdk.Client, prompts contract.PromptStore
 	}
 }
 
-func (g *CourseAIGenerator) AnalyzePrompt(ctx context.Context, input contract.AnalysisInput) (contract.AnalysisOutput, error) {
-	if strings.TrimSpace(input.Prompt) == "" {
-		return contract.AnalysisOutput{}, ErrMissingPromptInput
+func (g *CourseAIGenerator) AnalyzeRequirements(ctx context.Context, input contract.RequirementsAnalysisInput) (contract.RequirementsAnalysisOutput, error) {
+	if strings.TrimSpace(input.InitialUserPrompt) == "" {
+		return contract.RequirementsAnalysisOutput{}, ErrMissingPromptInput
 	}
-
-	payload := map[string]string{"prompt": input.Prompt}
-	raw, err := g.callStructuredJSON(ctx, "analysis", payload, "analysis_response", analysisSchema())
+	if err := input.Session.Validate(); err != nil {
+		return contract.RequirementsAnalysisOutput{}, err
+	}
+	payload, err := openaidto.RequirementsPromptInput(input)
 	if err != nil {
-		return contract.AnalysisOutput{}, err
+		return contract.RequirementsAnalysisOutput{}, err
+	}
+	raw, err := g.callStructuredJSON(ctx, "analysis", payload, "analysis_response", analysisSchemaForSession(input.Session))
+	if err != nil {
+		return contract.RequirementsAnalysisOutput{}, err
 	}
 
-	var response openaidto.AnalysisResponse
+	var response openaidto.RequirementsAnalysisResponse
 	if err := json.Unmarshal(raw, &response); err != nil {
-		return contract.AnalysisOutput{}, fmt.Errorf("%w: analysis json: %v", ErrInvalidModelOutput, err)
+		return contract.RequirementsAnalysisOutput{}, fmt.Errorf("%w: analysis json: %v", ErrInvalidModelOutput, err)
 	}
-
-	summary, err := response.ToDomain()
+	output, err := response.ToContract(raw)
 	if err != nil {
-		return contract.AnalysisOutput{}, err
+		return contract.RequirementsAnalysisOutput{}, err
 	}
-
-	return contract.AnalysisOutput{Summary: summary, Raw: raw}, nil
+	return output, nil
 }
 
 func (g *CourseAIGenerator) GenerateArchitecture(ctx context.Context, input contract.ArchitectureInput) (contract.ArchitectureOutput, error) {

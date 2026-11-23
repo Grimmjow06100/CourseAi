@@ -20,6 +20,7 @@ import { Route as AuthenticatedCoursesIndexRouteImport } from './routes/_authent
 import { Route as AuthenticatedGenerationsIndexRouteImport } from './routes/_authenticated.generations.index'
 import { Route as AuthenticatedGenerationsRequestIdRouteImport } from './routes/_authenticated.generations.$requestId'
 import { Route as AuthenticatedCoursesCourseIdIndexRouteImport } from './routes/_authenticated.courses.$courseId.index'
+import { Route as AuthenticatedCoursesCourseIdProjectRouteImport } from './routes/_authenticated.courses.$courseId.project'
 import { Route as AuthenticatedCoursesCourseIdLessonsLessonIdRouteImport } from './routes/_authenticated.courses.$courseId.lessons.$lessonId'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
@@ -80,6 +81,12 @@ const AuthenticatedCoursesCourseIdIndexRoute =
     path: '/courses/$courseId/',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedCoursesCourseIdProjectRoute =
+  AuthenticatedCoursesCourseIdProjectRouteImport.update({
+    id: '/courses/$courseId/project',
+    path: '/courses/$courseId/project',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedCoursesCourseIdLessonsLessonIdRoute =
   AuthenticatedCoursesCourseIdLessonsLessonIdRouteImport.update({
     id: '/courses/$courseId/lessons/$lessonId',
@@ -97,6 +104,7 @@ export interface FileRoutesByFullPath {
   '/generations/$requestId': typeof AuthenticatedGenerationsRequestIdRoute
   '/courses/': typeof AuthenticatedCoursesIndexRoute
   '/generations/': typeof AuthenticatedGenerationsIndexRoute
+  '/courses/$courseId/project': typeof AuthenticatedCoursesCourseIdProjectRoute
   '/courses/$courseId/': typeof AuthenticatedCoursesCourseIdIndexRoute
   '/courses/$courseId/lessons/$lessonId': typeof AuthenticatedCoursesCourseIdLessonsLessonIdRoute
 }
@@ -110,6 +118,7 @@ export interface FileRoutesByTo {
   '/generations/$requestId': typeof AuthenticatedGenerationsRequestIdRoute
   '/courses': typeof AuthenticatedCoursesIndexRoute
   '/generations': typeof AuthenticatedGenerationsIndexRoute
+  '/courses/$courseId/project': typeof AuthenticatedCoursesCourseIdProjectRoute
   '/courses/$courseId': typeof AuthenticatedCoursesCourseIdIndexRoute
   '/courses/$courseId/lessons/$lessonId': typeof AuthenticatedCoursesCourseIdLessonsLessonIdRoute
 }
@@ -125,6 +134,7 @@ export interface FileRoutesById {
   '/_authenticated/generations/$requestId': typeof AuthenticatedGenerationsRequestIdRoute
   '/_authenticated/courses/': typeof AuthenticatedCoursesIndexRoute
   '/_authenticated/generations/': typeof AuthenticatedGenerationsIndexRoute
+  '/_authenticated/courses/$courseId/project': typeof AuthenticatedCoursesCourseIdProjectRoute
   '/_authenticated/courses/$courseId/': typeof AuthenticatedCoursesCourseIdIndexRoute
   '/_authenticated/courses/$courseId/lessons/$lessonId': typeof AuthenticatedCoursesCourseIdLessonsLessonIdRoute
 }
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
     | '/generations/$requestId'
     | '/courses/'
     | '/generations/'
+    | '/courses/$courseId/project'
     | '/courses/$courseId/'
     | '/courses/$courseId/lessons/$lessonId'
   fileRoutesByTo: FileRoutesByTo
@@ -153,6 +164,7 @@ export interface FileRouteTypes {
     | '/generations/$requestId'
     | '/courses'
     | '/generations'
+    | '/courses/$courseId/project'
     | '/courses/$courseId'
     | '/courses/$courseId/lessons/$lessonId'
   id:
@@ -167,6 +179,7 @@ export interface FileRouteTypes {
     | '/_authenticated/generations/$requestId'
     | '/_authenticated/courses/'
     | '/_authenticated/generations/'
+    | '/_authenticated/courses/$courseId/project'
     | '/_authenticated/courses/$courseId/'
     | '/_authenticated/courses/$courseId/lessons/$lessonId'
   fileRoutesById: FileRoutesById
@@ -258,6 +271,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCoursesCourseIdIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/courses/$courseId/project': {
+      id: '/_authenticated/courses/$courseId/project'
+      path: '/courses/$courseId/project'
+      fullPath: '/courses/$courseId/project'
+      preLoaderRoute: typeof AuthenticatedCoursesCourseIdProjectRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/courses/$courseId/lessons/$lessonId': {
       id: '/_authenticated/courses/$courseId/lessons/$lessonId'
       path: '/courses/$courseId/lessons/$lessonId'
@@ -274,6 +294,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedGenerationsRequestIdRoute: typeof AuthenticatedGenerationsRequestIdRoute
   AuthenticatedCoursesIndexRoute: typeof AuthenticatedCoursesIndexRoute
   AuthenticatedGenerationsIndexRoute: typeof AuthenticatedGenerationsIndexRoute
+  AuthenticatedCoursesCourseIdProjectRoute: typeof AuthenticatedCoursesCourseIdProjectRoute
   AuthenticatedCoursesCourseIdIndexRoute: typeof AuthenticatedCoursesCourseIdIndexRoute
   AuthenticatedCoursesCourseIdLessonsLessonIdRoute: typeof AuthenticatedCoursesCourseIdLessonsLessonIdRoute
 }
@@ -285,6 +306,8 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
     AuthenticatedGenerationsRequestIdRoute,
   AuthenticatedCoursesIndexRoute: AuthenticatedCoursesIndexRoute,
   AuthenticatedGenerationsIndexRoute: AuthenticatedGenerationsIndexRoute,
+  AuthenticatedCoursesCourseIdProjectRoute:
+    AuthenticatedCoursesCourseIdProjectRoute,
   AuthenticatedCoursesCourseIdIndexRoute:
     AuthenticatedCoursesCourseIdIndexRoute,
   AuthenticatedCoursesCourseIdLessonsLessonIdRoute:
