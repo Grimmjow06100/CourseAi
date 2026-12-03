@@ -47,6 +47,9 @@ lerna-debug.log*
 .temp
 .tmp
 
+# Machine-specific instructions and files
+/.local/
+
 # Runtime data
 pids
 *.pid

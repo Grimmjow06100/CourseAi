@@ -22,15 +22,9 @@ export default defineConfig({
     { name: 'desktop', use: { viewport: { width: 1440, height: 1000 } } },
   ],
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4180',
+    command: 'npm run dev -- --host 127.0.0.1 --port 4180 --strictPort',
     url: 'http://127.0.0.1:4180',
     reuseExistingServer: process.env.PLAYWRIGHT_REUSE_SERVER === 'true',
     timeout: 120_000,
-    env: {
-      VITE_API_BASE_URL: 'http://api.course-ai.test',
-      // Syntactically valid fixture; Clerk is bypassed only by the development E2E runtime.
-      VITE_CLERK_PUBLISHABLE_KEY: `pk_test_${btoa('clerk.course-ai.test$')}`,
-      VITE_E2E_MODE: 'true',
-    },
   },
 })

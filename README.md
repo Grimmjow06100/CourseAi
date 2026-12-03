@@ -4,7 +4,25 @@ Course AI est une application de generation de formations IT avec l'IA.
 
 **Site en production : [www.courseai.site](http://www.courseai.site)**
 
-Le backend officiel du projet est le backend Go situe dans `backend-go/`.
+## Reprendre le projet
+
+Le point d'entrée pour un nouveau contributeur ou agent IA est
+[`docs/README.md`](docs/README.md). Il donne l'ordre de lecture, les sources de
+vérité et distingue les documents maintenus des audits historiques.
+
+Pour capturer le contexte local sans lire de secrets :
+
+```powershell
+./scripts/context-report.ps1
+```
+
+Lire ensuite [`docs/context-bootstrap.md`](docs/context-bootstrap.md). Avant
+tout travail de migration, utiliser la
+[`baseline pré-migration cloud-native`](docs/cloud-native-baseline.md), qui
+sépare les faits vérifiés, les propositions AWS et les décisions encore
+ouvertes.
+
+Le backend officiel du projet est le backend Go situe dans `backend/`.
 
 ## Etat actuel
 
@@ -23,7 +41,7 @@ Le backend Go contient aujourd'hui :
 - une authentification Clerk avec ownership des demandes, jobs et formations ;
 - une base PostgreSQL locale via Docker Compose.
 
-La generation IA est cablee dans le service separe `cmd/worker/app.go` via `internal/infrastructure/openai` et les prompts Markdown de `backend-go/prompts`.
+La generation IA est cablee dans le service separe `cmd/worker/app.go` via `internal/infrastructure/openai` et les prompts Markdown de `backend/prompts`.
 
 ## Stack
 
@@ -38,7 +56,7 @@ La generation IA est cablee dans le service separe `cmd/worker/app.go` via `inte
 
 ```txt
 .
-├── backend-go/           # backend Go officiel
+├── backend/              # backend Go officiel
 │   ├── cmd/api/          # point d'entree HTTP
 │   ├── cmd/worker/       # execution des jobs et appels IA
 │   ├── internal/         # code applicatif Go
@@ -62,17 +80,17 @@ La generation IA est cablee dans le service separe `cmd/worker/app.go` via `inte
 ├── frontend/             # frontend React/Vite
 ├── docker-compose.yml    # PostgreSQL local
 ├── .env.example          # variables Docker Compose locales
-├── TASKS.md              # historique des taches terminees
+├── docs/ai-change-log.md # historique des changements IA
 └── README.md
 ```
 
 ## Prerequis
 
-- Go 1.27+
+- Go 1.27.4 ou ultérieur
 - Docker Desktop
 - Goose CLI pour les migrations
 - Une cle OpenAI valide
-- Node.js 24.x et une publishable key Clerk pour le frontend
+- Node.js 24.x pour l’atelier frontend
 
 Installer Goose si besoin :
 
@@ -92,16 +110,16 @@ docker compose up -d
 Puis cote backend Go :
 
 ```powershell
-cd backend-go
+cd backend
 Copy-Item .env.example .env
 go mod download
 make migrate-up
 go run ./cmd/api
 ```
 
-Dans un second terminal depuis `backend-go`, lancer `go run ./cmd/worker`. Les deux services utilisent la meme base PostgreSQL. Le worker expose sa sante sur le port 8081 ; l’API reste disponible quand le worker est arrete.
+Dans un second terminal depuis `backend`, lancer `go run ./cmd/worker`. Les deux services utilisent la meme base PostgreSQL. Le worker expose sa sante sur le port 8081 ; l’API reste disponible quand le worker est arrete.
 
-Le [guide de deploiement API/worker](backend-go/docs/api-worker-deployment.md) detaille les deux services Railway, leurs variables et la bascule.
+Le [guide de deploiement API/worker](backend/docs/api-worker-deployment.md) detaille les deux services Railway, leurs variables et la bascule.
 
 L'API demarre par defaut sur :
 
@@ -109,17 +127,17 @@ L'API demarre par defaut sur :
 http://localhost:8080
 ```
 
-Puis cote frontend :
+L’atelier frontend peut démarrer indépendamment du backend :
 
 ```powershell
 cd frontend
-Copy-Item .env.example .env.local
 npm ci
-npm run api:generate
 npm run dev
 ```
 
-Configurer `VITE_CLERK_PUBLISHABLE_KEY` dans `frontend/.env.local`. Le client est disponible par defaut sur `http://localhost:5173`. Sa documentation d'architecture et de deploiement se trouve dans `frontend/README.md` et `frontend/docs/architecture.md`.
+Ouvrir `http://localhost:5173`. L’atelier sert à valider les composants de chat,
+de quiz et d’affichage des formations avant de construire les pages, le routage
+et l’authentification. Voir le [guide frontend](frontend/README.md).
 
 Healthcheck :
 
@@ -147,7 +165,7 @@ POSTGRES_DB=course_ai
 POSTGRES_PORT=5433
 ```
 
-Dans `backend-go/.env` :
+Dans `backend/.env` :
 
 ```env
 APP_ENV=development
@@ -227,11 +245,11 @@ GET  /api/generation-jobs/:jobID
 `POST /api/generations/:requestID/structure/retry` relance uniquement l'etape structure sur une request `failed` dont l'echec vient de `architecture_generation` ou `lesson_plan_generation`; la route ne prend pas de body et les donnees partielles sont supprimees avant relance.
 `POST /api/generations/lessons/:lessonID/content` et `POST /api/generations/modules/:moduleID/contents` retournent aussi `202`; suivre leur etat avec `GET /api/generation-jobs/:jobID`.
 
-Le header `Idempotency-Key` est recommande sur `POST /api/generations` et est scope par Clerk User ID. Toutes les migrations Goose, jusqu'a `00015_progressive_requirements.sql`, doivent etre appliquees avant le demarrage.
+Le header `Idempotency-Key` est recommande sur `POST /api/generations` et est scope par Clerk User ID. Toutes les migrations Goose, jusqu'a la migration la plus récente du dossier `backend/migrations` (`00017_generation_request_timestamps.sql` au moment de cette mise à jour), doivent être appliquées avant le démarrage.
 
 ## Exemples rapides
 
-Les comptes sont crees dans le frontend avec Clerk. Pour appeler une route metier :
+Pour appeler une route métier, fournir un jeton de session Clerk :
 
 ```http
 Authorization: Bearer <session-token-clerk>
@@ -308,7 +326,7 @@ GET /api/courses?page=1&pageSize=20&search=docker&orderBy=created_at&orderDirect
 
 ## Migrations
 
-Appliquer les migrations depuis `backend-go/` :
+Appliquer les migrations depuis `backend/` :
 
 ```powershell
 make migrate-up
@@ -328,7 +346,7 @@ make migrate-status
 
 ## Commandes utiles
 
-Depuis `backend-go/` :
+Depuis `backend/` :
 
 ```powershell
 make test
@@ -339,7 +357,7 @@ go run ./cmd/api
 go fmt ./...
 ```
 
-Les tests unitaires sont colocalises avec les packages Go. Les tests qui utilisent la base reelle sont regroupes dans `backend-go/tests/integration/postgres`; `make test-integration` les active explicitement et utilise la base definie par `DATABASE_URL`.
+Les tests unitaires sont colocalises avec les packages Go. Les tests qui utilisent la base reelle sont regroupes dans `backend/tests/integration/postgres`; `make test-integration` les active explicitement et utilise la base definie par `DATABASE_URL`.
 
 Depuis la racine :
 
@@ -349,7 +367,8 @@ docker compose down
 ```
 
 
-## Refonte du site
+## Historique du site
 
-Le suivi distingue les résultats terminés, partiels et échoués, avec opérations versionnées et reprises ciblées. Voir le [guide de livraison](docs/site-refactor-release.md) et la [documentation frontend](frontend/docs/site-refactor.md).
+Le [guide de livraison](docs/site-refactor-release.md) et la [documentation de
+refonte](frontend/docs/site-refactor.md) décrivent l’application précédente.
 

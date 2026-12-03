@@ -53,14 +53,6 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/shared/api/context.tsx'],
-    rules: { 'react-refresh/only-export-components': 'off' },
-  },
-  {
-    files: ['src/features/auth/guard.ts'],
-    rules: { '@typescript-eslint/only-throw-error': 'off' },
-  },
-  {
     files: ['src/**/*.{ts,tsx}'],
     plugins: { local: { rules: { architecture } } },
     rules: {

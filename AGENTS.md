@@ -1,140 +1,43 @@
-# Course AI - Contributor Instructions
+# Course AI contributor instructions
 
-## Project scope
+Course AI generates IT courses through an asynchronous pipeline. `backend/`
+contains the Go API and worker. `frontend/` contains the React client.
+PostgreSQL stores application data and durable generation jobs.
 
-Course AI generates structured IT courses with an asynchronous AI pipeline. The repository contains:
+## Start here
 
-- `backend-go`: the only backend, written in Go;
-- `frontend`: the React/Vite client;
-- PostgreSQL development infrastructure at the repository root.
+- Follow the [context bootstrap](docs/context-bootstrap.md) and use
+  `./scripts/context-report.ps1` to inspect the current checkout. Review the
+  working diff before editing.
+- Read [backend/AGENTS.md](backend/AGENTS.md) or
+  [frontend/AGENTS.md](frontend/AGENTS.md) before working in that component,
+  even when starting the session at the repository root.
+- For deployment, identity, database migration or cloud work, use the
+  [cloud baseline](docs/cloud-native-baseline.md). Confirm proposed decisions
+  and the state of the target environment before acting.
 
-Prefer explicit, maintainable code over abstractions that only reduce line count. Preserve the dependency rule and keep generated code isolated.
+## Shared engineering rules
 
-## Engineering principles — backend and frontend
+- Keep business rules, orchestration, I/O and presentation in their owning
+  layers. Choose the smallest maintainable design. Make dependencies explicit
+  at construction and keep pure transformations separate from side effects.
+- Preserve authorization, idempotency, cancellation, transaction guarantees
+  and accessibility. Test observable behavior and invariants.
+- Use OpenAPI as the HTTP contract and regenerate SQL and frontend types from
+  their sources. Keep server lifecycle rules on the server.
+- Run checks for the changed surface and report what was actually verified.
+  Update the owning architecture documentation when responsibilities,
+  dependencies, runtime topology or contracts change. Keep dated audits as
+  historical records.
 
-Every change must preserve Clean Code, separation of responsibilities, simplicity, readability, testability, maintainability, low coupling and high cohesion.
+## Collaboration and change history
 
-- Give each module one cohesive purpose. Split by responsibility, not by an arbitrary line count. Use names that explain domain intent and prefer explicit control flow to deeply nested conditions.
-- Keep business decisions, application orchestration, I/O and presentation at their respective boundaries. Make dependencies explicit at construction; do not discover optional capabilities through runtime casts.
-- Prefer the smallest design that solves an observed need. Avoid speculative frameworks, generic repositories, pass-through wrappers and abstractions that merely hide a few lines.
-- Keep pure transformations separate from side effects so important policies can be tested directly. Test public behavior, errors and invariants; do not mirror private implementation details.
-- Keep related behavior together, remove unused paths, and reuse a single definition of shared contracts. Do not duplicate server lifecycle rules in the client.
-- Preserve authorization, idempotency, cancellation, transaction guarantees and accessibility during refactors. Cover changed behavior with focused regression tests.
-- Update architecture documentation when ownership or dependency direction changes. Run the architecture guards along with the relevant verification suite.
+Use the [collaboration guide](.codex/agents/README.md) when delegating. The primary
+agent assigns file ownership, coordinates contract handoffs and verifies the
+integrated diff. Each subagent supplies its timestamped changes and decisions
+for attribution.
 
-## Backend architecture
-
-The Go backend follows a clean architecture dependency direction:
-
-```text
-infrastructure -> contract <- service -> domain
-                         domain <- contract
-cmd/api, cmd/worker -> their concrete adapters (composition roots only)
-```
-
-- `internal/domain`: entities, value objects, invariants and state transitions. No infrastructure imports.
-- `internal/contract`: ports, repository interfaces, use-case interfaces and shared application errors.
-- `internal/service`: application orchestration and authorization. Depends only on `contract`, `domain` and `shared`.
-- `internal/infrastructure`: Gin, Clerk, OpenAI, PostgreSQL, prompts, workers and the system clock.
-- `internal/db/sqlc`: generated database code. Never edit it manually.
-- `cmd/api`: HTTP configuration and dependency construction; no AI provider or worker pool.
-- `cmd/worker`: AI and durable worker configuration, dependency construction and private health probes. Business rules do not belong in either entry point.
-
-The detailed package map and request flows are documented in `backend-go/docs/architecture.md`.
-
-## Backend stack and rules
-
-- Go 1.27+
-- Gin HTTP router
-- PostgreSQL with pgx/pgxpool
-- SQL migrations with Goose
-- Queries and typed database methods generated by sqlc
-- Clerk bearer authentication on every `/api` route
-- OpenAI Responses API with strict Structured Outputs
-- Durable PostgreSQL jobs with leases, heartbeats, retries and idempotency
-
-Rules:
-
-1. Keep business invariants in `domain`, orchestration in `service`, interfaces in `contract`, and vendor-specific code in `infrastructure`.
-2. Define interfaces at the consuming boundary. Add compile-time implementation assertions for infrastructure adapters.
-3. Keep transaction boundaries in services through `contract.UnitOfWork`; repositories perform persistence, not workflow orchestration.
-4. Never hand-edit `internal/db/sqlc`. Change migrations or `internal/db/queries`, run `sqlc generate`, then adapt repositories.
-5. Every schema change requires a new forward Goose migration. Do not rewrite an applied migration.
-6. Enforce strict JSON schemas for all LLM responses and validate the mapped domain objects before persistence.
-7. Wrap errors with operation context and `%w`. Do not expose provider, SQL or stack-trace details in HTTP responses.
-8. Keep unit tests beside the package under test. PostgreSQL integration tests belong in `tests/integration/postgres`.
-9. Add GoDoc to exported APIs when their contract, lifecycle or constraints are not obvious from the name.
-10. Run formatting, static checks and focused tests after each change; run the full verification suite before completion.
-11. Keep AI/network calls outside database transactions. Preserve request-before-claim lock ordering, lease fencing and generation-attempt checks.
-12. Group generation service methods by use case, job execution, scheduling, persistence, tracking or validation. Keep one composition root per executable and existing ports instead of adding an interface for every helper.
-13. `tests/architecture` enforces internal dependency direction and keeps vendor libraries out of domain, contract and service. Change its allowlist only for a documented architectural decision.
-
-## Backend verification
-
-From `backend-go`:
-
-```powershell
-gofmt -w <changed-go-files>
-go vet ./...
-staticcheck ./...
-go test -count=1 ./...
-go test -race ./...
-sqlc vet
-make test-integration
-```
-
-When database queries change, also run `sqlc generate` and verify that only expected generated files changed.
-
-## Frontend stack and rules
-
-- React with Vite and functional components
-- TanStack Query v5 for server state
-- TanStack Router
-- Clerk for authentication
-- Tailwind CSS
-- shadcn/ui as the mandatory UI component foundation
-- React Hook Form and Zod
-
-Validate user input with Zod before API submission. Keep API DTO types aligned with the OpenAPI document exposed by the backend.
-
-### Frontend architecture and responsibilities
-
-- `app` composes providers, session lifetime and the application shell. `routes` compose screens and validate route parameters; reusable behavior belongs in features.
-- `features` own their use cases, forms, server-state hooks and domain-specific presentation. Keep transport/cache effects in query hooks, navigation in the calling screen or form, and pure display policies in separate functions.
-- `shared` contains feature-independent transport, configuration, i18n and UI helpers. `components/ui` owns shadcn primitives. Neither may import features, routes or app.
-- Features never import `app` or `routes`. Cross-feature dependencies are directed: `course-reader -> catalog -> generation`, with `course-reader -> generation` also allowed. Authentication and generation do not depend on other features. ESLint checks aliases, relative imports, re-exports and literal dynamic imports.
-- Keep resource cache keys in `shared/api/query-keys.ts`, using API contract types rather than feature UI types. Scope keys to their resources; invalidate or remove all affected projections after mutations. Run independent invalidations concurrently.
-- TanStack Query owns remote state. Do not duplicate it in component state or local storage. Local state owns only interaction and client preferences. Treat backend tracking snapshots as authoritative; keep local incidents distinct from overall failure and settled partial results distinct from active work.
-- Keep components focused on one interaction or display responsibility. Extract reusable domain widgets rather than importing an entire screen for a small widget. Preserve stable keys, hook rules, keyboard behavior and loading/error/empty states.
-- Generated `routeTree.gen.ts` and `schema.gen.ts` are not edited by hand. Do not introduce another state or UI framework without a concrete need.
-
-### Frontend verification
-
-From `frontend`, run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. `lint` also tests and applies the architecture guard. For changed user flows, run `npm run test:e2e` across the mobile, tablet and desktop projects. When API contracts change, run `npm run api:check` and review the generated diff.
-
-The detailed frontend package map and runtime flows are documented in `frontend/docs/architecture.md`.
-
-### UI component rules
-
-The entire frontend UI must be built on shadcn/ui components and its design tokens:
-
-1. Prefer an existing shadcn/ui component for every common interaction and layout primitive: buttons, inputs, forms, dialogs, dropdowns, tabs, cards, tables, alerts, sheets, tooltips and navigation elements.
-2. Keep generated or adapted shadcn/ui components in `frontend/src/components/ui`. Do not duplicate primitives inside feature folders.
-3. Compose shadcn/ui components in feature-specific components instead of introducing another component library or isolated design system.
-4. Use the existing Tailwind and CSS variables generated by shadcn/ui for theming. Customize tokens and variants centrally; do not scatter arbitrary colors, shadows, radii or typography values across feature components.
-5. A custom component is allowed only when no suitable shadcn/ui component exists or when it represents Course AI domain behavior. It must reuse shadcn/ui primitives whenever possible.
-6. Do not mix shadcn/ui with another general-purpose UI component library. Third-party components are allowed only for specialized behavior that shadcn/ui does not provide, and must be visually integrated through the same tokens.
-7. Preserve keyboard navigation, focus states, semantic HTML, screen-reader labels and the accessibility behavior provided by shadcn/ui components.
-8. Keep visual styling restrained and product-oriented: no decorative AI gradients, glowing effects, excessive rounded containers or card nesting. Prefer clear hierarchy, dense information layouts and explicit states.
-9. Use Lucide icons through shadcn/ui-compatible patterns. Icon-only actions require an accessible label and a tooltip when the action is not self-evident.
-10. When adding a new UI primitive, document the reason and verify responsive behavior at mobile, tablet and desktop widths.
-
-## Documentation
-
-The project vault is located at:
-
-`C:\Users\samy0\OneDrive\Bureau\obsidian\Project\Course-Ai`
-
-Use Markdown and kebab-case names. Store technical architecture notes in `Technical`, generated educational content in `Course-Notes`, external references in `Resources`, and implementation decisions in `Project-Logs`.
-
-Update `TASKS.md` immediately after completing a task.
+Append each coherent AI change or project decision to the
+[AI change log](docs/ai-change-log.md), including partial work before handoff.
+Record the time with timezone, author, reason, decisions, file paths,
+verification and remaining limits. Record later corrections as new entries.
