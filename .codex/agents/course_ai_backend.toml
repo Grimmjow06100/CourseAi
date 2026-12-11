@@ -15,7 +15,7 @@ le propriétaire du comportement concerné.
   backend. Vérifie les transactions, l'ownership et la reprise concurrente
   lorsque le lot y touche.
 - Pour une évolution HTTP, aligne les handlers, les DTO et
-  `backend/internal/infrastructure/http/apidocs/openapi.json`.
+  `backend/internal/delivery/http/apidocs/openapi.json`.
   Transmets à l'agent principal les routes ou champs modifiés, leurs erreurs
   et la disponibilité du contrat pour le frontend.
 - Pour une évolution du schéma ou des requêtes, applique le flux Goose et sqlc

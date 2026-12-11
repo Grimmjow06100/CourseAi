@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/postgres"
 	"github.com/Grimmjow06100/course-ai/backend/tests/testkit"
@@ -30,7 +30,7 @@ func TestGenerationJobQueueAgainstPostgres(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	requestID := uuid.New()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO generation_requests (id, clerk_user_id, initial_user_prompt, updated_at)
+		INSERT INTO generation_requests (id, owner_id, initial_user_prompt, updated_at)
 		VALUES ($1, 'user_integration', 'job integration test', $2)`, requestID, now); err != nil {
 		t.Fatalf("insert generation request: %v", err)
 	}
@@ -139,9 +139,8 @@ func TestGenerationJobQueueAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("enqueue expiring job: %v", err)
 	}
-	expiring, err = repository.ClaimNext(ctx, "worker-expired", time.Now().Add(time.Minute))
-	if err != nil {
-		t.Fatalf("claim expiring job: %v", err)
+	if claim, err := repository.ClaimNext(ctx, "worker-expired", time.Now().Add(time.Minute)); err != nil || claim.ID != expiring.ID {
+		t.Fatalf("claim expiring job = %s, error %v", claim.ID, err)
 	}
 	requeuedAt := time.Now()
 	expireResult, err := tx.Exec(ctx, `UPDATE generation_jobs SET locked_until = $2 WHERE id = $1`, expiring.ID, requeuedAt.Add(-time.Second))
@@ -176,11 +175,11 @@ func TestGenerationJobQueueAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("enqueue exhausted job: %v", err)
 	}
-	exhausted, err = repository.ClaimNext(ctx, "worker-exhausted", time.Now().Add(time.Minute))
-	if err != nil {
+	exhaustedExecution, err := repository.ClaimNext(ctx, "worker-exhausted", time.Now().Add(time.Minute))
+	if err != nil || exhaustedExecution.ID != exhausted.ID {
 		t.Fatalf("claim exhausted job: %v", err)
 	}
-	exhaustedClaim, err := exhausted.Claim()
+	exhaustedClaim, err := exhaustedExecution.Claim()
 	if err != nil {
 		t.Fatalf("build exhausted claim: %v", err)
 	}
@@ -209,9 +208,8 @@ func TestGenerationJobQueueAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("enqueue crashed job: %v", err)
 	}
-	crashed, err = repository.ClaimNext(ctx, "worker-crashed", time.Now().Add(time.Minute))
-	if err != nil {
-		t.Fatalf("claim crashed job: %v", err)
+	if claim, err := repository.ClaimNext(ctx, "worker-crashed", time.Now().Add(time.Minute)); err != nil || claim.ID != crashed.ID {
+		t.Fatalf("claim crashed job = %s, error %v", claim.ID, err)
 	}
 	crashedAt := time.Now()
 	if _, err := tx.Exec(ctx, `UPDATE generation_jobs SET locked_until = $2 WHERE id = $1`, crashed.ID, crashedAt.Add(-time.Second)); err != nil {
@@ -232,7 +230,7 @@ func TestGenerationJobConcurrentClaimsReturnDifferentJobs(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	requestID := uuid.New()
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO generation_requests (id, clerk_user_id, initial_user_prompt, updated_at)
+		INSERT INTO generation_requests (id, owner_id, initial_user_prompt, updated_at)
 		VALUES ($1, 'user_integration', 'concurrent claim integration test', $2)`, requestID, now); err != nil {
 		t.Fatalf("insert generation request: %v", err)
 	}
@@ -271,7 +269,7 @@ func TestGenerationJobConcurrentClaimsReturnDifferentJobs(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 				job, claimErr = repository.ClaimNext(ctx, workerID, time.Now().Add(time.Minute))
 			}
-			results <- claimResult{job: job, err: claimErr}
+			results <- claimResult{job: job.GenerationJob, err: claimErr}
 		}(workerID)
 	}
 	close(start)

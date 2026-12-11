@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
 	"github.com/jackc/pgx/v5"
@@ -36,6 +37,7 @@ func Open(ctx context.Context, databaseConfig config.DatabaseConfig) (*pgxpool.P
 	poolConfig.MaxConnIdleTime = databaseConfig.MaxConnectionIdle
 	poolConfig.MaxConnLifetime = databaseConfig.MaxConnectionLife
 	poolConfig.HealthCheckPeriod = databaseConfig.HealthCheckPeriod
+	poolConfig.ConnConfig.Tracer = newPGXTracer()
 	previousAfterConnect := poolConfig.AfterConnect
 	poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		if previousAfterConnect != nil {
@@ -57,6 +59,14 @@ func Open(ctx context.Context, databaseConfig config.DatabaseConfig) (*pgxpool.P
 	}
 
 	return pool, nil
+}
+
+// Ready verifies the actual relations used by durable dispatch and tracing.
+func Ready(ctx context.Context, pool *pgxpool.Pool) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	_, err := pool.Exec(ctx, "SELECT j.trace_parent, o.dispatch_seq FROM generation_jobs j CROSS JOIN generation_job_outbox o LIMIT 0")
+	return err
 }
 
 func registerPostgresEnumTypes(ctx context.Context, conn *pgx.Conn) error {

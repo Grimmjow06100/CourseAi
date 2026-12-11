@@ -57,23 +57,8 @@ func TestClassifyProviderRequestError(t *testing.T) {
 	}
 }
 
-func TestInvalidModelOutputIsRetryable(t *testing.T) {
-	t.Parallel()
-
-	wrapped := errors.Join(errors.New("decode response"), ErrInvalidModelOutput)
-	var retryable testRetryableError
-	if !errors.As(wrapped, &retryable) || !retryable.Retryable() {
-		t.Fatal("invalid model output must be retryable")
-	}
-}
-
 func TestProviderErrorMetadataAndRetryAfterFormats(t *testing.T) {
 	t.Parallel()
-
-	sentinel := retryableSentinel{message: "retry", code: "retry_code"}
-	if sentinel.Error() != "retry" || sentinel.ErrorCode() != "retry_code" || !sentinel.Retryable() {
-		t.Fatalf("unexpected sentinel metadata: %+v", sentinel)
-	}
 
 	now := time.Date(2026, time.August, 13, 10, 0, 0, 0, time.UTC)
 	tests := []struct {

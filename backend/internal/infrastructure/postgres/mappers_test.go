@@ -129,7 +129,7 @@ func TestSQLCEntityMappers(t *testing.T) {
 	}
 
 	courseRow := dbsqlc.Course{
-		ID: courseID, RequestID: requestID, ClerkUserID: "user_test", Language: dbsqlc.CourseLanguage("fr"),
+		ID: courseID, RequestID: requestID, OwnerID: "user_test", Language: dbsqlc.CourseLanguage("fr"),
 		Status: dbsqlc.CourseGenerationStatus("analysis_completed"), InitialUserPrompt: "Linux",
 		Title: "Linux", Synopsis: "Course", CurrentLevel: dbsqlc.Level("beginner"), TargetLevel: dbsqlc.Level("advanced"),
 		Prerequisites: json.RawMessage(`[]`), Goals: json.RawMessage(`["admin"]`), AcquiredSkills: json.RawMessage(`[]`),

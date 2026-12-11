@@ -42,22 +42,22 @@ func (q *Queries) CancelGenerationJob(ctx context.Context, arg CancelGenerationJ
 
 const claimNextGenerationJob = `-- name: ClaimNextGenerationJob :one
 WITH request_lock AS MATERIALIZED (
-  SELECT r.id FROM generation_requests r JOIN LATERAL (
+  SELECT r.id, r.generation_attempt FROM generation_requests r JOIN LATERAL (
     SELECT j.priority, j.available_at, j.created_at, j.id FROM generation_jobs j
     WHERE j.request_id = r.id AND j.generation_attempt = r.generation_attempt AND j.is_current
-      AND j.status IN ('queued', 'retry_scheduled') AND j.available_at <= CURRENT_TIMESTAMP AND j.attempt_count < j.max_attempts
+      AND j.status IN ('queued', 'retry_scheduled') AND j.available_at <= statement_timestamp() AND j.attempt_count < j.max_attempts
     ORDER BY j.priority DESC, j.available_at, j.created_at, j.id LIMIT 1
   ) next_job ON true
   ORDER BY next_job.priority DESC, next_job.available_at, next_job.created_at, next_job.id
   FOR UPDATE OF r SKIP LOCKED LIMIT 1
 ), candidate AS (
-  SELECT id
-  FROM generation_jobs
-  WHERE request_id IN (SELECT id FROM request_lock) AND is_current AND status IN ('queued', 'retry_scheduled')
-    AND available_at <= CURRENT_TIMESTAMP
-    AND attempt_count < max_attempts
-  ORDER BY priority DESC, available_at ASC, created_at ASC, id ASC
-  FOR UPDATE SKIP LOCKED
+  SELECT j.id
+  FROM request_lock r JOIN generation_jobs j ON j.request_id = r.id AND j.generation_attempt = r.generation_attempt
+  WHERE j.is_current AND j.status IN ('queued', 'retry_scheduled')
+    AND j.available_at <= clock_timestamp()
+    AND j.attempt_count < j.max_attempts
+  ORDER BY j.priority DESC, j.available_at ASC, j.created_at ASC, j.id ASC
+  FOR UPDATE OF j SKIP LOCKED
   LIMIT 1
 )
 UPDATE generation_jobs AS job
@@ -66,14 +66,14 @@ SET
   attempt_count = job.attempt_count + 1,
   locked_by = $1,
   locked_until = $2,
-  started_at = COALESCE(job.started_at, CURRENT_TIMESTAMP),
-  updated_at = CURRENT_TIMESTAMP,
+  started_at = COALESCE(job.started_at, clock_timestamp()),
+  updated_at = clock_timestamp(),
   last_error_code = NULL,
   last_error_message = NULL
 FROM candidate
 WHERE job.id = candidate.id
-  AND $2 > CURRENT_TIMESTAMP
-RETURNING job.id, job.request_id, job.parent_job_id, job.kind, job.status, job.target_id, job.idempotency_key, job.payload, job.priority, job.attempt_count, job.max_attempts, job.available_at, job.locked_by, job.locked_until, job.started_at, job.completed_at, job.last_error_code, job.last_error_message, job.created_at, job.updated_at, job.failure_handled_at, job.generation_attempt, job.is_current, job.operation_version, job.supersedes_job_id
+  AND $2 > clock_timestamp()
+RETURNING job.id, job.request_id, job.parent_job_id, job.kind, job.status, job.target_id, job.idempotency_key, job.payload, job.priority, job.attempt_count, job.max_attempts, job.available_at, job.locked_by, job.locked_until, job.started_at, job.completed_at, job.last_error_code, job.last_error_message, job.created_at, job.updated_at, job.failure_handled_at, job.generation_attempt, job.is_current, job.operation_version, job.supersedes_job_id, job.dispatch_seq, job.trace_parent
 `
 
 type ClaimNextGenerationJobParams struct {
@@ -110,43 +110,52 @@ func (q *Queries) ClaimNextGenerationJob(ctx context.Context, arg ClaimNextGener
 		&i.IsCurrent,
 		&i.OperationVersion,
 		&i.SupersedesJobID,
+		&i.DispatchSeq,
+		&i.TraceParent,
 	)
 	return i, err
 }
 
 const completeGenerationJob = `-- name: CompleteGenerationJob :execrows
 WITH request_lock AS MATERIALIZED (
- SELECT r.id FROM generation_requests r JOIN generation_jobs j ON j.request_id = r.id WHERE j.id = $2 FOR UPDATE OF r
+  SELECT r.id, r.generation_attempt
+  FROM generation_requests r JOIN generation_jobs j ON j.request_id = r.id
+  WHERE j.id = $4 FOR UPDATE OF r
+), locked_job AS MATERIALIZED (
+  SELECT j.id, j.locked_until FROM request_lock r JOIN generation_jobs j
+    ON j.request_id = r.id AND j.generation_attempt = r.generation_attempt
+  WHERE j.id = $4 AND j.is_current
+  FOR UPDATE OF j
 )
 UPDATE generation_jobs AS job
-SET
-  status = 'completed',
-  locked_by = NULL,
-  locked_until = NULL,
-  completed_at = $1,
-  last_error_code = NULL,
-  last_error_message = NULL,
-  updated_at = $1
-WHERE job.id = $2 AND job.request_id IN (SELECT id FROM request_lock)
+SET status = 'completed',
+    locked_by = NULL,
+    locked_until = NULL,
+    completed_at = $1,
+    last_error_code = NULL,
+    last_error_message = NULL,
+    updated_at = $1
+FROM locked_job
+WHERE job.id = locked_job.id
   AND job.status = 'running'
-  AND job.locked_by = $3
-  AND job.attempt_count = $4
-  AND job.locked_until > CURRENT_TIMESTAMP
+  AND job.locked_by = $2
+  AND job.attempt_count = $3
+  AND locked_job.locked_until > clock_timestamp()
 `
 
 type CompleteGenerationJobParams struct {
 	CompletedAt  *time.Time `db:"completed_at" json:"completed_at"`
-	ID           uuid.UUID  `db:"id" json:"id"`
 	WorkerID     *string    `db:"worker_id" json:"worker_id"`
 	AttemptCount int32      `db:"attempt_count" json:"attempt_count"`
+	ID           uuid.UUID  `db:"id" json:"id"`
 }
 
 func (q *Queries) CompleteGenerationJob(ctx context.Context, arg CompleteGenerationJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, completeGenerationJob,
 		arg.CompletedAt,
-		arg.ID,
 		arg.WorkerID,
 		arg.AttemptCount,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
@@ -171,6 +180,7 @@ func (q *Queries) CountPendingGenerationJobsWithAdmissionLock(ctx context.Contex
 }
 
 const enqueueGenerationJob = `-- name: EnqueueGenerationJob :one
+WITH enqueued AS (
 INSERT INTO generation_jobs (
   is_current, operation_version, supersedes_job_id,
   generation_attempt,
@@ -194,7 +204,8 @@ INSERT INTO generation_jobs (
   last_error_message,
   failure_handled_at,
   created_at,
-  updated_at
+  updated_at,
+  trace_parent
 )
 VALUES (
   $1, $2, $3,
@@ -219,10 +230,22 @@ VALUES (
   $22,
   $23,
   $24,
-  $25
+  $25,
+  $26
 )
 ON CONFLICT DO NOTHING
-RETURNING id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id
+RETURNING id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id, dispatch_seq, trace_parent
+), scheduled AS (
+  INSERT INTO generation_job_outbox (job_id, dispatch_seq, publish_after)
+  SELECT enqueued.id, enqueued.dispatch_seq, enqueued.available_at FROM enqueued
+  WHERE enqueued.is_current
+)
+SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key,
+       payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until,
+       started_at, completed_at, last_error_code, last_error_message, created_at, updated_at,
+       failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id,
+       dispatch_seq, trace_parent
+FROM enqueued
 `
 
 type EnqueueGenerationJobParams struct {
@@ -251,9 +274,40 @@ type EnqueueGenerationJobParams struct {
 	FailureHandledAt  *time.Time          `db:"failure_handled_at" json:"failure_handled_at"`
 	CreatedAt         time.Time           `db:"created_at" json:"created_at"`
 	UpdatedAt         time.Time           `db:"updated_at" json:"updated_at"`
+	TraceParent       *string             `db:"trace_parent" json:"trace_parent"`
 }
 
-func (q *Queries) EnqueueGenerationJob(ctx context.Context, arg EnqueueGenerationJobParams) (GenerationJob, error) {
+type EnqueueGenerationJobRow struct {
+	ID                uuid.UUID           `db:"id" json:"id"`
+	RequestID         uuid.UUID           `db:"request_id" json:"request_id"`
+	ParentJobID       pgtype.UUID         `db:"parent_job_id" json:"parent_job_id"`
+	Kind              GenerationJobKind   `db:"kind" json:"kind"`
+	Status            GenerationJobStatus `db:"status" json:"status"`
+	TargetID          pgtype.UUID         `db:"target_id" json:"target_id"`
+	IdempotencyKey    string              `db:"idempotency_key" json:"idempotency_key"`
+	Payload           json.RawMessage     `db:"payload" json:"payload"`
+	Priority          int32               `db:"priority" json:"priority"`
+	AttemptCount      int32               `db:"attempt_count" json:"attempt_count"`
+	MaxAttempts       int32               `db:"max_attempts" json:"max_attempts"`
+	AvailableAt       time.Time           `db:"available_at" json:"available_at"`
+	LockedBy          *string             `db:"locked_by" json:"locked_by"`
+	LockedUntil       *time.Time          `db:"locked_until" json:"locked_until"`
+	StartedAt         *time.Time          `db:"started_at" json:"started_at"`
+	CompletedAt       *time.Time          `db:"completed_at" json:"completed_at"`
+	LastErrorCode     *string             `db:"last_error_code" json:"last_error_code"`
+	LastErrorMessage  *string             `db:"last_error_message" json:"last_error_message"`
+	CreatedAt         time.Time           `db:"created_at" json:"created_at"`
+	UpdatedAt         time.Time           `db:"updated_at" json:"updated_at"`
+	FailureHandledAt  *time.Time          `db:"failure_handled_at" json:"failure_handled_at"`
+	GenerationAttempt int32               `db:"generation_attempt" json:"generation_attempt"`
+	IsCurrent         bool                `db:"is_current" json:"is_current"`
+	OperationVersion  int32               `db:"operation_version" json:"operation_version"`
+	SupersedesJobID   pgtype.UUID         `db:"supersedes_job_id" json:"supersedes_job_id"`
+	DispatchSeq       int64               `db:"dispatch_seq" json:"dispatch_seq"`
+	TraceParent       *string             `db:"trace_parent" json:"trace_parent"`
+}
+
+func (q *Queries) EnqueueGenerationJob(ctx context.Context, arg EnqueueGenerationJobParams) (EnqueueGenerationJobRow, error) {
 	row := q.db.QueryRow(ctx, enqueueGenerationJob,
 		arg.IsCurrent,
 		arg.OperationVersion,
@@ -280,8 +334,9 @@ func (q *Queries) EnqueueGenerationJob(ctx context.Context, arg EnqueueGeneratio
 		arg.FailureHandledAt,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.TraceParent,
 	)
-	var i GenerationJob
+	var i EnqueueGenerationJobRow
 	err := row.Scan(
 		&i.ID,
 		&i.RequestID,
@@ -308,37 +363,46 @@ func (q *Queries) EnqueueGenerationJob(ctx context.Context, arg EnqueueGeneratio
 		&i.IsCurrent,
 		&i.OperationVersion,
 		&i.SupersedesJobID,
+		&i.DispatchSeq,
+		&i.TraceParent,
 	)
 	return i, err
 }
 
 const failGenerationJob = `-- name: FailGenerationJob :execrows
 WITH request_lock AS MATERIALIZED (
- SELECT r.id FROM generation_requests r JOIN generation_jobs j ON j.request_id = r.id WHERE j.id = $4 FOR UPDATE OF r
+  SELECT r.id, r.generation_attempt
+  FROM generation_requests r JOIN generation_jobs j ON j.request_id = r.id
+  WHERE j.id = $6 FOR UPDATE OF r
+), locked_job AS MATERIALIZED (
+  SELECT j.id, j.locked_until FROM request_lock r JOIN generation_jobs j
+    ON j.request_id = r.id AND j.generation_attempt = r.generation_attempt
+  WHERE j.id = $6 AND j.is_current
+  FOR UPDATE OF j
 )
 UPDATE generation_jobs AS job
-SET
-  status = 'failed',
-  locked_by = NULL,
-  locked_until = NULL,
-  completed_at = $1,
-  last_error_code = $2,
-  last_error_message = $3,
-  updated_at = $1
-WHERE job.id = $4 AND job.request_id IN (SELECT id FROM request_lock)
+SET status = 'failed',
+    locked_by = NULL,
+    locked_until = NULL,
+    completed_at = $1,
+    last_error_code = $2,
+    last_error_message = $3::text,
+    updated_at = $1
+FROM locked_job
+WHERE job.id = locked_job.id
   AND job.status = 'running'
-  AND job.locked_by = $5
-  AND job.attempt_count = $6
-  AND job.locked_until > CURRENT_TIMESTAMP
+  AND job.locked_by = $4
+  AND job.attempt_count = $5
+  AND locked_job.locked_until > clock_timestamp()
 `
 
 type FailGenerationJobParams struct {
 	FailedAt     *time.Time `db:"failed_at" json:"failed_at"`
 	ErrorCode    *string    `db:"error_code" json:"error_code"`
-	ErrorMessage *string    `db:"error_message" json:"error_message"`
-	ID           uuid.UUID  `db:"id" json:"id"`
+	ErrorMessage string     `db:"error_message" json:"error_message"`
 	WorkerID     *string    `db:"worker_id" json:"worker_id"`
 	AttemptCount int32      `db:"attempt_count" json:"attempt_count"`
+	ID           uuid.UUID  `db:"id" json:"id"`
 }
 
 func (q *Queries) FailGenerationJob(ctx context.Context, arg FailGenerationJobParams) (int64, error) {
@@ -346,9 +410,9 @@ func (q *Queries) FailGenerationJob(ctx context.Context, arg FailGenerationJobPa
 		arg.FailedAt,
 		arg.ErrorCode,
 		arg.ErrorMessage,
-		arg.ID,
 		arg.WorkerID,
 		arg.AttemptCount,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
@@ -357,7 +421,7 @@ func (q *Queries) FailGenerationJob(ctx context.Context, arg FailGenerationJobPa
 }
 
 const getGenerationJobByID = `-- name: GetGenerationJobByID :one
-SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id
+SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id, dispatch_seq, trace_parent
 FROM generation_jobs
 WHERE id = $1
 `
@@ -391,12 +455,14 @@ func (q *Queries) GetGenerationJobByID(ctx context.Context, id uuid.UUID) (Gener
 		&i.IsCurrent,
 		&i.OperationVersion,
 		&i.SupersedesJobID,
+		&i.DispatchSeq,
+		&i.TraceParent,
 	)
 	return i, err
 }
 
 const getGenerationJobByIdempotencyKey = `-- name: GetGenerationJobByIdempotencyKey :one
-SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id
+SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id, dispatch_seq, trace_parent
 FROM generation_jobs
 WHERE idempotency_key = $1
 `
@@ -430,6 +496,8 @@ func (q *Queries) GetGenerationJobByIdempotencyKey(ctx context.Context, idempote
 		&i.IsCurrent,
 		&i.OperationVersion,
 		&i.SupersedesJobID,
+		&i.DispatchSeq,
+		&i.TraceParent,
 	)
 	return i, err
 }
@@ -443,19 +511,25 @@ SELECT
   count(*) FILTER (WHERE status = 'failed')::bigint AS failed,
   count(*) FILTER (WHERE status = 'cancelled')::bigint AS cancelled,
   count(*) FILTER (WHERE status = 'running' AND locked_until <= CURRENT_TIMESTAMP)::bigint AS expired_leases,
-  count(*) FILTER (WHERE status = 'failed' AND failure_handled_at IS NULL)::bigint AS unreconciled_failures
+  count(*) FILTER (WHERE status = 'failed' AND failure_handled_at IS NULL)::bigint AS unreconciled_failures,
+  count(*) FILTER (WHERE is_current AND available_at <= CURRENT_TIMESTAMP AND status IN ('queued', 'retry_scheduled') AND attempt_count < max_attempts)::bigint AS due,
+  COALESCE(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - min(available_at) FILTER (
+    WHERE is_current AND available_at <= CURRENT_TIMESTAMP AND status IN ('queued', 'retry_scheduled') AND attempt_count < max_attempts
+  ))), 0)::double precision AS oldest_due_seconds
 FROM generation_jobs
 `
 
 type GetGenerationQueueMetricsRow struct {
-	Queued               int64 `db:"queued" json:"queued"`
-	RetryScheduled       int64 `db:"retry_scheduled" json:"retry_scheduled"`
-	Running              int64 `db:"running" json:"running"`
-	Completed            int64 `db:"completed" json:"completed"`
-	Failed               int64 `db:"failed" json:"failed"`
-	Cancelled            int64 `db:"cancelled" json:"cancelled"`
-	ExpiredLeases        int64 `db:"expired_leases" json:"expired_leases"`
-	UnreconciledFailures int64 `db:"unreconciled_failures" json:"unreconciled_failures"`
+	Queued               int64   `db:"queued" json:"queued"`
+	RetryScheduled       int64   `db:"retry_scheduled" json:"retry_scheduled"`
+	Running              int64   `db:"running" json:"running"`
+	Completed            int64   `db:"completed" json:"completed"`
+	Failed               int64   `db:"failed" json:"failed"`
+	Cancelled            int64   `db:"cancelled" json:"cancelled"`
+	ExpiredLeases        int64   `db:"expired_leases" json:"expired_leases"`
+	UnreconciledFailures int64   `db:"unreconciled_failures" json:"unreconciled_failures"`
+	Due                  int64   `db:"due" json:"due"`
+	OldestDueSeconds     float64 `db:"oldest_due_seconds" json:"oldest_due_seconds"`
 }
 
 func (q *Queries) GetGenerationQueueMetrics(ctx context.Context) (GetGenerationQueueMetricsRow, error) {
@@ -470,12 +544,14 @@ func (q *Queries) GetGenerationQueueMetrics(ctx context.Context) (GetGenerationQ
 		&i.Cancelled,
 		&i.ExpiredLeases,
 		&i.UnreconciledFailures,
+		&i.Due,
+		&i.OldestDueSeconds,
 	)
 	return i, err
 }
 
 const listGenerationJobsByRequestID = `-- name: ListGenerationJobsByRequestID :many
-SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id
+SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id, dispatch_seq, trace_parent
 FROM generation_jobs
 WHERE request_id = $1
 ORDER BY created_at ASC, id ASC
@@ -516,6 +592,8 @@ func (q *Queries) ListGenerationJobsByRequestID(ctx context.Context, requestID u
 			&i.IsCurrent,
 			&i.OperationVersion,
 			&i.SupersedesJobID,
+			&i.DispatchSeq,
+			&i.TraceParent,
 		); err != nil {
 			return nil, err
 		}
@@ -528,7 +606,7 @@ func (q *Queries) ListGenerationJobsByRequestID(ctx context.Context, requestID u
 }
 
 const listUnreconciledFailedGenerationJobs = `-- name: ListUnreconciledFailedGenerationJobs :many
-SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id
+SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id, dispatch_seq, trace_parent
 FROM generation_jobs
 WHERE status = 'failed'
   AND failure_handled_at IS NULL
@@ -571,6 +649,8 @@ func (q *Queries) ListUnreconciledFailedGenerationJobs(ctx context.Context, limi
 			&i.IsCurrent,
 			&i.OperationVersion,
 			&i.SupersedesJobID,
+			&i.DispatchSeq,
+			&i.TraceParent,
 		); err != nil {
 			return nil, err
 		}
@@ -583,10 +663,13 @@ func (q *Queries) ListUnreconciledFailedGenerationJobs(ctx context.Context, limi
 }
 
 const lockGenerationJobClaim = `-- name: LockGenerationJobClaim :one
-SELECT id FROM generation_jobs
-WHERE id = $1 AND locked_by = $2 AND attempt_count = $3
-  AND is_current AND status = 'running' AND locked_until > clock_timestamp()
-FOR UPDATE
+WITH locked_job AS MATERIALIZED (
+  SELECT id, locked_until FROM generation_jobs
+  WHERE id = $1 AND locked_by = $2 AND attempt_count = $3
+    AND is_current AND status = 'running'
+  FOR UPDATE
+)
+SELECT id FROM locked_job WHERE locked_until > clock_timestamp()
 `
 
 type LockGenerationJobClaimParams struct {
@@ -648,31 +731,40 @@ func (q *Queries) PurgeTerminalGenerationJobsBefore(ctx context.Context, arg Pur
 }
 
 const renewGenerationJobLease = `-- name: RenewGenerationJobLease :execrows
-UPDATE generation_jobs
-SET
-  locked_until = $1,
-  updated_at = CURRENT_TIMESTAMP
-WHERE id = $2
-  AND status = 'running'
-  AND locked_by = $3
-  AND attempt_count = $4
-  AND locked_until > CURRENT_TIMESTAMP
-  AND $1 > CURRENT_TIMESTAMP
+WITH request_lock AS MATERIALIZED (
+  SELECT r.id, r.generation_attempt
+  FROM generation_requests r JOIN generation_jobs j ON j.request_id = r.id
+  WHERE j.id = $4 FOR UPDATE OF r
+), locked_job AS MATERIALIZED (
+  SELECT j.id, j.locked_until FROM request_lock r JOIN generation_jobs j
+    ON j.request_id = r.id AND j.generation_attempt = r.generation_attempt
+  WHERE j.id = $4 AND j.is_current
+  FOR UPDATE OF j
+)
+UPDATE generation_jobs AS job
+SET locked_until = $1, updated_at = clock_timestamp()
+FROM locked_job
+WHERE job.id = locked_job.id
+  AND job.status = 'running'
+  AND job.locked_by = $2
+  AND job.attempt_count = $3
+  AND locked_job.locked_until > clock_timestamp()
+  AND $1 > clock_timestamp()
 `
 
 type RenewGenerationJobLeaseParams struct {
 	LockedUntil  *time.Time `db:"locked_until" json:"locked_until"`
-	ID           uuid.UUID  `db:"id" json:"id"`
 	WorkerID     *string    `db:"worker_id" json:"worker_id"`
 	AttemptCount int32      `db:"attempt_count" json:"attempt_count"`
+	ID           uuid.UUID  `db:"id" json:"id"`
 }
 
 func (q *Queries) RenewGenerationJobLease(ctx context.Context, arg RenewGenerationJobLeaseParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renewGenerationJobLease,
 		arg.LockedUntil,
-		arg.ID,
 		arg.WorkerID,
 		arg.AttemptCount,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
@@ -680,87 +772,130 @@ func (q *Queries) RenewGenerationJobLease(ctx context.Context, arg RenewGenerati
 	return result.RowsAffected(), nil
 }
 
-const requeueExpiredGenerationJobs = `-- name: RequeueExpiredGenerationJobs :execrows
+const requeueExpiredGenerationJobs = `-- name: RequeueExpiredGenerationJobs :one
 WITH request_locks AS MATERIALIZED (
- SELECT r.id FROM generation_requests r WHERE EXISTS (
-   SELECT 1 FROM generation_jobs j WHERE j.request_id = r.id AND j.status = 'running' AND j.locked_until <= $1
- ) ORDER BY r.id FOR UPDATE OF r
+  SELECT r.id, r.generation_attempt
+  FROM generation_requests r
+  WHERE EXISTS (
+    SELECT 1 FROM generation_jobs j
+    WHERE j.request_id = r.id
+      AND ((j.status = 'running' AND j.locked_until <= statement_timestamp())
+        OR (j.status IN ('queued', 'retry_scheduled') AND (NOT j.is_current OR j.generation_attempt <> r.generation_attempt)))
+  )
+  ORDER BY r.id LIMIT 100 FOR UPDATE OF r SKIP LOCKED
+), locked_jobs AS MATERIALIZED (
+  SELECT j.id, j.status, j.locked_until, j.is_current AND j.generation_attempt = r.generation_attempt AS current_operation
+  FROM request_locks r JOIN generation_jobs j ON j.request_id = r.id
+  WHERE (j.status = 'running' AND j.locked_until <= statement_timestamp())
+    OR (j.status IN ('queued', 'retry_scheduled') AND (NOT j.is_current OR j.generation_attempt <> r.generation_attempt))
+  ORDER BY j.locked_until, j.id
+  LIMIT 100 FOR UPDATE OF j SKIP LOCKED
+), expired AS (
+  UPDATE generation_jobs AS job
+  SET status = CASE
+      WHEN NOT locked_jobs.current_operation THEN 'cancelled'::generation_job_status
+      WHEN job.attempt_count < job.max_attempts THEN 'retry_scheduled'::generation_job_status
+      ELSE 'failed'::generation_job_status
+    END,
+    dispatch_seq = CASE
+      WHEN locked_jobs.current_operation AND job.attempt_count < job.max_attempts THEN job.dispatch_seq + 1
+      ELSE job.dispatch_seq
+    END,
+    available_at = clock_timestamp(),
+    locked_by = NULL,
+    locked_until = NULL,
+    completed_at = CASE
+      WHEN NOT locked_jobs.current_operation OR job.attempt_count >= job.max_attempts THEN clock_timestamp()
+      ELSE NULL
+    END,
+    last_error_code = CASE
+      WHEN NOT locked_jobs.current_operation THEN NULL
+      WHEN job.attempt_count < job.max_attempts THEN 'lease_expired'
+      ELSE 'max_attempts_exhausted'
+    END,
+    last_error_message = CASE
+      WHEN locked_jobs.current_operation THEN 'worker lease expired before the job completed'
+      ELSE NULL
+    END,
+    updated_at = clock_timestamp()
+  FROM locked_jobs
+  WHERE job.id = locked_jobs.id
+    AND (locked_jobs.status <> 'running' OR locked_jobs.locked_until <= clock_timestamp())
+  RETURNING job.id, job.dispatch_seq, job.available_at, job.status
+), scheduled AS (
+  INSERT INTO generation_job_outbox (job_id, dispatch_seq, publish_after)
+  SELECT id, dispatch_seq, available_at FROM expired WHERE status = 'retry_scheduled'
 )
-UPDATE generation_jobs
-SET
-  status = CASE
-    WHEN attempt_count < max_attempts THEN 'retry_scheduled'::generation_job_status
-    ELSE 'failed'::generation_job_status
-  END,
-  available_at = $1,
-  locked_by = NULL,
-  locked_until = NULL,
-  completed_at = CASE WHEN attempt_count >= max_attempts THEN $1 ELSE NULL END,
-  last_error_code = CASE
-    WHEN attempt_count < max_attempts THEN 'lease_expired'
-    ELSE 'max_attempts_exhausted'
-  END,
-  last_error_message = 'worker lease expired before the job completed',
-  updated_at = $1
-WHERE request_id IN (SELECT id FROM request_locks) AND status = 'running'
-  AND locked_until <= $1
+SELECT count(*)::bigint FROM expired
 `
 
-func (q *Queries) RequeueExpiredGenerationJobs(ctx context.Context, requeuedAt time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, requeueExpiredGenerationJobs, requeuedAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) RequeueExpiredGenerationJobs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, requeueExpiredGenerationJobs)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
-const retryGenerationJob = `-- name: RetryGenerationJob :execrows
+const retryGenerationJob = `-- name: RetryGenerationJob :one
 WITH request_lock AS MATERIALIZED (
- SELECT r.id FROM generation_requests r JOIN generation_jobs j ON j.request_id = r.id WHERE j.id = $4 FOR UPDATE OF r
+  SELECT r.id, r.generation_attempt
+  FROM generation_requests r JOIN generation_jobs j ON j.request_id = r.id
+  WHERE j.id = $1 FOR UPDATE OF r
+), locked_job AS MATERIALIZED (
+  SELECT j.id, j.locked_until FROM request_lock r JOIN generation_jobs j
+    ON j.request_id = r.id AND j.generation_attempt = r.generation_attempt
+  WHERE j.id = $1 AND j.is_current
+  FOR UPDATE OF j
+), retried AS (
+  UPDATE generation_jobs AS job
+  SET status = CASE
+      WHEN job.attempt_count < job.max_attempts THEN 'retry_scheduled'::generation_job_status
+      ELSE 'failed'::generation_job_status
+    END,
+    dispatch_seq = CASE WHEN job.attempt_count < job.max_attempts THEN job.dispatch_seq + 1 ELSE job.dispatch_seq END,
+    available_at = $2,
+    locked_by = NULL,
+    locked_until = NULL,
+    completed_at = CASE WHEN job.attempt_count >= job.max_attempts THEN clock_timestamp() ELSE NULL END,
+    last_error_code = CASE
+      WHEN job.attempt_count < job.max_attempts THEN $3::text
+      ELSE 'max_attempts_exhausted'
+    END,
+    last_error_message = $4::text,
+    updated_at = clock_timestamp()
+  FROM locked_job
+  WHERE job.id = locked_job.id
+    AND job.status = 'running'
+    AND job.locked_by = $5
+    AND job.attempt_count = $6
+    AND locked_job.locked_until > clock_timestamp()
+  RETURNING job.id, job.dispatch_seq, job.available_at, job.status
+), scheduled AS (
+  INSERT INTO generation_job_outbox (job_id, dispatch_seq, publish_after)
+  SELECT id, dispatch_seq, available_at FROM retried WHERE status = 'retry_scheduled'
 )
-UPDATE generation_jobs AS job
-SET
-  status = CASE
-    WHEN attempt_count < max_attempts THEN 'retry_scheduled'::generation_job_status
-    ELSE 'failed'::generation_job_status
-  END,
-  available_at = $1,
-  locked_by = NULL,
-  locked_until = NULL,
-  completed_at = CASE WHEN attempt_count >= max_attempts THEN CURRENT_TIMESTAMP ELSE NULL END,
-  last_error_code = CASE
-    WHEN attempt_count < max_attempts THEN $2
-    ELSE 'max_attempts_exhausted'
-  END,
-  last_error_message = $3,
-  updated_at = CURRENT_TIMESTAMP
-WHERE job.id = $4 AND job.request_id IN (SELECT id FROM request_lock)
-  AND job.status = 'running'
-  AND job.locked_by = $5
-  AND job.attempt_count = $6
-  AND job.locked_until > CURRENT_TIMESTAMP
+SELECT count(*)::bigint FROM retried
 `
 
 type RetryGenerationJobParams struct {
-	RetryAt      time.Time `db:"retry_at" json:"retry_at"`
-	ErrorCode    *string   `db:"error_code" json:"error_code"`
-	ErrorMessage *string   `db:"error_message" json:"error_message"`
 	ID           uuid.UUID `db:"id" json:"id"`
+	RetryAt      time.Time `db:"retry_at" json:"retry_at"`
+	ErrorCode    string    `db:"error_code" json:"error_code"`
+	ErrorMessage string    `db:"error_message" json:"error_message"`
 	WorkerID     *string   `db:"worker_id" json:"worker_id"`
 	AttemptCount int32     `db:"attempt_count" json:"attempt_count"`
 }
 
 func (q *Queries) RetryGenerationJob(ctx context.Context, arg RetryGenerationJobParams) (int64, error) {
-	result, err := q.db.Exec(ctx, retryGenerationJob,
+	row := q.db.QueryRow(ctx, retryGenerationJob,
+		arg.ID,
 		arg.RetryAt,
 		arg.ErrorCode,
 		arg.ErrorMessage,
-		arg.ID,
 		arg.WorkerID,
 		arg.AttemptCount,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }

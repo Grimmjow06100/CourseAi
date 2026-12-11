@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/postgres"
 	"github.com/Grimmjow06100/course-ai/backend/tests/testkit"
@@ -31,8 +31,8 @@ func TestGenerationHistoryIsScopedAndPaginated(t *testing.T) {
 	}
 
 	page, err := repository.ListGenerationRequests(ctx, contract.GenerationHistoryFilters{
-		ClerkUserID: "user_history",
-		Pagination:  contract.Pagination{Page: 1, PageSize: 1},
+		OwnerID:    "user_history",
+		Pagination: contract.Pagination{Page: 1, PageSize: 1},
 	})
 	if err != nil {
 		t.Fatalf("list generation history: %v", err)

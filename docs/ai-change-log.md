@@ -427,3 +427,393 @@ supplémentaire.
   `govulncheck` sans vulnérabilité détectée. Côté frontend, TypeScript,
   formatage, lint, test unitaire, build et les trois scénarios Playwright
   ont réussi. L’empreinte et les preuves sont consignées dans les notes du lot 0.
+
+## 2026-12-03T15:35:49+01:00 — Clôturer P-01 après la validation de la CI
+
+- **Auteur et motif.** Codex, agent principal. Confirmer les preuves de P-01
+  après la publication du commit candidat par l’utilisateur.
+- **Décision.** Retenir `a2e27d23401bb31eb2af83f0d49c589eb1d1fa19` sur
+  `refactor/aws-cloud-native-migration` comme point de départ de la migration.
+- **Fichiers.** `docs/ai-change-log.md` et, dans le vault sous
+  `Project/Course-Ai/Plan de refactorisation cloud-native/`, les notes
+  `00 - Index et feuille de route.md`, `02 - Registre des problèmes.md` et
+  `10 - Décisions et pilotage.md`. Elles consignent le statut, le SHA et les preuves.
+- **Vérification et limites.** Checkout indépendant et inventaire déjà
+  vérifiés. GitHub Actions confirme, pour ce SHA et l’événement `push`, le
+  succès de [Backend Go CI](https://github.com/Grimmjow06100/CourseAi/actions/runs/47103822033)
+  et de [Frontend CI](https://github.com/Grimmjow06100/CourseAi/actions/runs/47103821792).
+  P-02 reste ouvert pour le choix de version RDS et la preuve de restauration.
+
+## 2026-12-03T17:07:15+01:00 — Solder P-02 par décision de pilotage
+
+- **Auteur et motif.** Codex, agent principal, consigne la décision de
+  l’utilisateur de solder P-02 et de passer au cadrage D-01.
+- **Fichiers.** `docs/ai-change-log.md` et, dans `Project/Course-Ai/Plan de
+  refactorisation cloud-native/` du vault, `02 - Registre des problèmes.md`
+  et `10 - Décisions et pilotage.md`.
+- **Vérification et limites.** `docker-compose.yml` et
+  `.github/workflows/backend-ci.yml` déclarent `postgres:18.3` dans la copie
+  de travail. La clôture est enregistrée par décision et la preuve de
+  restauration est écartée pour cette clôture. Les choix de D-01 sont à valider.
+
+## 2026-12-03T17:26:48+01:00 — Acter le parcours local comme périmètre de D-01
+
+- **Auteur et motif.** Codex, agent principal, consigne le périmètre local
+  demandé par l’utilisateur pour adapter le code à la cible cloud-native.
+- **Décision.** Les lots L1 à L4 apportent un démarrage local, le transport
+  SQS émulé, la connexion Cognito et les composants de collecte, de lecture
+  et de quiz. Le parcours de preuve relie ces composants au worker et
+  vérifie la séparation des comptes. Le compte, la région, le domaine et
+  le budget du MVP seront cadrés avec les lots de déploiement AWS.
+- **Fichiers.** `docs/ai-change-log.md` et, dans `Project/Course-Ai/Plan de
+  refactorisation cloud-native/` du vault, `00 - Index et feuille de route.md`
+  et `10 - Décisions et pilotage.md`.
+- **Vérification et limites.** Relecture des notes et du lien D-01. Le code
+  actuel compose Clerk et un worker alimenté par PostgreSQL. La SPA expose
+  l’atelier initial. Le parcours local décrit reste à implémenter.
+
+## 2026-12-03T23:02:20+01:00 — Installer les dépendances applicatives de migration
+
+- **Auteur et motif.** Codex, agent principal. Préparer les dépendances
+  de SQS, de la connexion Cognito et de l’observabilité du parcours local.
+- **Fichiers.** `backend/go.mod`, `backend/go.sum`, `frontend/package.json`,
+  `frontend/package-lock.json`, `frontend/docs/architecture.md` et ce journal.
+- **Décisions.** Ajout des modules AWS SDK Go v2 pour SQS, de JWX v3 et du
+  SDK OpenTelemetry avec les exporteurs OTLP/HTTP et le pont `slog`.
+  Ajout de `oidc-client-ts` et `react-oidc-context` et retrait de
+  `@clerk/react` et `@clerk/localizations`, sans imports côté frontend.
+  Le Go SDK Clerk sert encore aux routes authentifiées de l’API. Les
+  nouveaux modules Go seront directs après branchement de leurs imports.
+- **Vérification et limites.** `go mod verify`, la compilation des nouvelles
+  bibliothèques et `go test -mod=readonly -count=1 ./...` ont réussi. Sous
+  Node 24, les imports OIDC se chargent et TypeScript, lint, contrôle de
+  formatage, Vitest et build passent. Les intégrations SQS, Cognito et
+  OpenTelemetry restent à réaliser dans leurs lots.
+
+## 2026-12-04T22:59:48+01:00 — Remplacer l’authentification Clerk par Cognito
+
+- **Auteur et motif.** Codex, agent principal. Brancher la connexion Cognito
+  de la SPA et l’authentification de l’API derrière une frontière indépendante
+  du fournisseur.
+- **Décisions.** Le middleware HTTP dépend de `contract.Authenticator`. Seule
+  la composition de l’API choisit Cognito. Le vérificateur contrôle signature
+  et claims avec un cache de clés JWKS et renvoie un identifiant propriétaire
+  dérivé de l’émetteur et du sujet. La migration `00018` renomme les colonnes
+  et les index en préservant les anciennes valeurs. Leur réattribution à des
+  comptes Cognito exige une correspondance vérifiée. Le worker continue à
+  gérer les jobs pour leurs propriétaires existants.
+- **Fichiers backend.** `backend/cmd/api/app.go`, `backend/internal/config/`,
+  `backend/internal/contract/`, `backend/internal/domain/`,
+  `backend/internal/service/`, `backend/internal/infrastructure/auth/`,
+  `backend/internal/infrastructure/http/` et `backend/internal/infrastructure/postgres/`
+  pour le contrat de principal, le nouvel adaptateur, les contrôles HTTP,
+  les propriétaires, leurs mappers et les tests. `backend/migrations/00018_neutral_ownership.sql`,
+  `backend/sqlc.yaml`, `backend/internal/db/queries/{courses,generation_requests,ownership}.sql`
+  et `backend/internal/db/sqlc/` pour le schéma et le code généré.
+  `backend/tests/architecture/dependencies_test.go` et les tests PostgreSQL
+  associés couvrent la dépendance au contrat et l’isolation des propriétaires.
+  Le SDK Clerk a été retiré de `backend/go.mod` et `backend/go.sum`.
+- **Fichiers frontend.** `frontend/src/features/authentication/`,
+  `frontend/src/main.tsx`, `frontend/src/shared/api/schema.gen.ts`,
+  `frontend/vite.config.ts`, `frontend/playwright.config.ts` et
+  `frontend/tests/e2e/cognito-session.spec.ts`. La SPA utilise PKCE,
+  vérifie l’accès par `GET /api/session` et isole l’atelier autonome en
+  développement. Les modèles `.env`, les README, les consignes des composants,
+  `docs/context-bootstrap.md`, `backend/docs/{architecture,api-worker-deployment}.md`
+  et `frontend/docs/architecture.md` décrivent le nouveau branchement.
+- **Configuration locale.** Les paramètres publics du client Cognito fourni
+  sont dans `backend/.env` et `frontend/.env.local`, ignorés par Git. Vite
+  charge la paire HTTPS de `.local/cognito/` pour les retours sur localhost.
+  L’utilisateur a ajouté le retour HTTPS de déconnexion dans Cognito.
+- **Vérification et limites.** Tests Go avec détecteur de courses, `go vet`,
+  Staticcheck v0.8.2, `sqlc vet` et régénérations SQL/OpenAPI reproductibles. Migrations sur
+  PostgreSQL 18.3 depuis une base vide et depuis le schéma version 17 avec
+  données, puis intégration PostgreSQL réussie. TypeScript, lint, Vitest et
+  build Vite passent. Six scénarios Playwright exercent l’atelier et le
+  parcours PKCE avec vérification API et déconnexion simulées. Le lancement
+  HTTPS local redirige vers le vrai formulaire Cognito et le retour HTTPS
+  de déconnexion est accepté. L’échange réel de jetons reste à vérifier avec
+  un compte du pool. La migration a été exercée sur des bases jetables.
+
+## 2026-12-05T00:11:25+01:00 — Auditer le backend pour l’outbox PostgreSQL et SQS
+
+- **Auteur et motif.** Codex, agent principal. Cartographier les changements de code et de base nécessaires au lot L2 demandé par l’utilisateur.
+- **Fichiers modifiés.** Ce journal et, dans le vault, `Project/Course-Ai/Technical/Audit backend - Outbox PostgreSQL et SQS.md`.
+- **Périmètre lu.** `backend/internal/contract/generation_jobs.go`, `backend/internal/db/queries/{generation_jobs,generation_tracking}.sql`, dépôts et unité de travail PostgreSQL, services de génération, boucle et maintenance du worker, composition API et worker, migrations 1 à 18, configuration et tests existants.
+- **Propositions consignées.** Écrire l’outbox dans le commit du job, identifier chaque mise à disposition par une séquence, acquérir les jobs SQS par UUID et séquence, puis confirmer la réception après contrôle de l’état durable. Corriger la reprise des jobs obsolètes et l’horloge des baux avant la bascule. Conserver un chemin de retour au dépilement PostgreSQL.
+- **Vérification et limites.** Migrations 1 à 18 et deux scénarios SQL reproduits sur PostgreSQL 18.3 jetable avec données de test. L’ancien job redevient réclamable après expiration et une transition utilise encore l’heure de début de transaction pour accepter un bail expiré. Empreinte de la note vérifiée. Le code applicatif, le schéma et la configuration du projet n’ont pas été modifiés dans ce lot. Les scénarios SQS et de bascule restent à exécuter après implémentation.
+
+## 2026-12-05T19:04:10+01:00 — Rétablir PostgreSQL 18.3 dans Docker Compose
+
+- **Auteur et motif.** Codex, agent principal. Rétablir le service local signalé en boucle de redémarrage. Le volume `course-ai_postgres_data` contenait un cluster PostgreSQL 16 au chemin des anciennes images.
+- **Fichiers.** `docker-compose.yml` monte désormais `postgres18_data` sur `/var/lib/postgresql`. `README.md` décrit la reprise depuis un ancien volume. Ce journal consigne la migration locale.
+- **Décision et opérations.** Copier le volume source monté en lecture seule. Démarrer la copie isolée avec `postgres:16-alpine`, exporter la seule base applicative `course_ai`, puis restaurer l’archive dans le nouveau volume PostgreSQL 18.3. La restauration conserve les objets et rôles utilisés dans cette base. Les autres bases du cluster source étaient hors du périmètre de la restauration. Le schéma Goose restauré reste en version 17.
+- **Vérification.** Les 12 tables publiques ont les mêmes tailles en lignes avant et après restauration. Docker signale `healthy` avec zéro redémarrage. Une requête PostgreSQL via TCP et une connexion depuis l’hôte au port publié 5433 ont réussi.
+- **Limite.** Après retrait de la copie temporaire, Docker ne répertoriait plus le volume source, ce qui a été constaté au contrôle final. Le journal d’événements consultable confirme le retrait de la copie temporaire par Codex et ne permet pas de dater ou d’expliquer la disparition du volume source. La base applicative restaurée est disponible sur `course-ai_postgres18_data`.
+
+## 2026-12-05T23:36:16+01:00 — Clarifier les responsabilités du backend Go
+
+- **Auteur et motif.** Codex, agent principal. Auditer les frontières du backend et retirer les abstractions redondantes signalées par l’utilisateur.
+- **Décisions.** Le port transactionnel `GenerationJobStore` traite l’admission, les lectures et le remplacement des jobs. `GenerationJobExecutionStore` traite acquisition, baux, résultats et maintenance. Les capacités de réconciliation du worker sont vérifiées à la compilation. Le suivi garde sa projection et le format des reçus idempotents. Les mutations `Supersede` et `RetireAnalysis` sont passées au dépôt de jobs, dans la transaction existante.
+- **Fichiers des ports.** `backend/internal/contract/{doc,errors,generation_jobs,generation_pipeline,generation_tracking,runtime,prompts}.go`. Suppression du contrat agrégé de génération inutilisé en production et du port de prompts partagé. `backend/internal/infrastructure/openai/ai_generator.go` ne demande qu’une lecture de prompt. Suppression de `backend/internal/infrastructure/prompts/assertions.go`.
+- **Fichiers domaine et services.** `backend/internal/domain/{errors,generation_jobs,generation_request_aggregate,generation_request_test}.go` regroupe l’identité d’opération, l’appartenance à la tentative courante, le prompt initial et l’erreur métier de complétion déjà présente. `backend/internal/service/` branche les nouveaux ports dans les commandes, les lectures, la planification, les retries, le catalogue et l’exécuteur. Les doublons d’erreurs sentinelles sont retirés et les doubles de tests sont adaptés.
+- **Fichiers des adaptateurs.** `backend/internal/infrastructure/postgres/{assertions,generation_job_repository,generation_job_repository_test,generation_tracking_repository,repositories}.go`, la boucle et les tests dans `backend/internal/infrastructure/jobs/`, les réponses et leurs tests dans `backend/internal/infrastructure/http/{dto,handlers,middlewares}/`. Les URL de génération et de questionnaire sont composées côté HTTP. Les liens, le JSON public et le mapping des erreurs métier restent compatibles.
+- **Audit et limites.** `backend/docs/architecture.md` décrit les frontières, le couplage JSON du suivi, les sorties brutes conservées dans les entités et le type de service partagé par les deux exécutables. Le refactor réutilise les requêtes SQL, les migrations et le contrat OpenAPI existants.
+- **Vérifications constatées.** `git diff --check`, `go test -count=1 ./...`, `go test -race ./...`, `go vet ./...`, Staticcheck v0.8.2 et `sqlc vet` passent. Staticcheck v0.8.1 présent sur le poste échoue à lire les données d’export de Go 1.27.4. Le contrôle a été relancé avec la version de CI. La suite d’intégration PostgreSQL passe après les migrations 1 à 18 sur un conteneur PostgreSQL 18.3 jetable.
+
+## 2026-12-06T00:04:23+01:00 — Organiser le backend en domaine, application, infrastructure et livraison
+
+- **Auteur et motif.** Codex, agent principal. Appliquer l’arborescence cible demandée et rendre les frontières exécutoires par les tests de dépendances.
+- **Déplacements.** `backend/internal/contract/` vers `backend/internal/application/contract/`, `backend/internal/service/` vers `backend/internal/application/services/`, `backend/internal/infrastructure/http/` vers `backend/internal/delivery/http/`, `backend/internal/infrastructure/auth/` vers `backend/internal/infrastructure/cognito/`. Les fichiers cibles comprennent `application/contract/{authenticator,course_repository}.go` et `application/services/course_catalog.go`. Le domaine et PostgreSQL conservent leurs répertoires. Les packages transverses `config`, `db` et `shared` gardent leur emplacement.
+- **Fichiers des dépendances.** Imports et déclarations Go dans les packages déplacés, les autres adaptateurs, `backend/cmd/` et `backend/tests/integration/postgres/`. `backend/tests/architecture/dependencies_test.go` vérifie les frontières des nouveaux packages et des deux exécutables.
+- **Fichiers d’outillage et de documentation.** `frontend/package.json`, `.github/workflows/frontend-ci.yml`, `scripts/context-report.ps1`, `backend/{AGENTS,README}.md`, `backend/docs/architecture.md`, `docs/{README,context-bootstrap,ai-change-log}.md`, `.claude/agents/course-ai-backend.md`, `.codex/agents/{README.md,course_ai_backend.toml}`. Les audits datés gardent leurs références historiques.
+- **Vérifications constatées.** Tests Go, détecteur de courses, `go vet`, Staticcheck v0.8.2, `sqlc vet` et tests d’intégration après les 18 migrations sur PostgreSQL 18.3 jetable. Le rapport contextuel trouve 29 chemins et 31 opérations. L’empreinte OpenAPI et les types du frontend générés via `npm run api:generate` correspondent aux fichiers avant le déplacement. `git diff --check` passe.
+
+## 2026-12-06T01:36:36+01:00 — Migrer le transport des jobs vers l’outbox PostgreSQL et SQS
+
+- **Auteur et motif.** Codex, agent principal, avec les sous-agents persistance, worker et plateforme. Implémenter le transport L2 demandé et les corrections relevées par l’audit du 5 décembre.
+- **Persistance.** `backend/migrations/00019_generation_job_outbox.sql` ajoute la séquence de livraison et l’outbox, avec rattrapage des jobs éligibles. `backend/sqlc.yaml`, les sources SQL et le Go généré dans `backend/internal/db/`, ainsi que `backend/internal/infrastructure/postgres/`, implémentent les écritures atomiques, le claim par UUID et séquence, la confirmation avec jeton, la réparation et la purge. Le reaper traite les opérations obsolètes en lots bornés. Les transitions relisent l’heure PostgreSQL après acquisition des verrous. Tests dans `backend/tests/integration/postgres/generation_job_outbox_test.go`.
+- **Worker et transport.** `backend/internal/application/contract/generation_delivery.go`, `backend/internal/infrastructure/jobs/{worker_pool,maintenance,sqs_worker,outbox_relay}.go` et leurs tests séparent le relais, l’acquisition et l’issue durable. Le worker acquitte après décision confirmée par PostgreSQL et renouvelle la visibilité SQS indépendamment du bail SQL. Les publications échouées réessaient avec délai borné sans supprimer l’intention. La réparation reprend la même séquence après 15 minutes pour un job toujours éligible.
+- **Composition.** `backend/cmd/worker/app.go`, le SDK SQS dans `backend/internal/infrastructure/sqs/`, `backend/go.mod`, les fichiers de configuration sous `backend/internal/config/`, `backend/.env.example` et le test d’architecture branchent les deux modes. Le mode PostgreSQL reste le défaut de bascule et de retour arrière. Le mode SQS utilise une file Standard. La connexion à l’émulateur utilise son origine locale, sa CA et ses propres identifiants.
+- **Démarrage et guide.** `scripts/start-sqs-worker.ps1`, `docs/context-bootstrap.md`, `backend/README.md`, `backend/docs/architecture.md` et `backend/docs/api-worker-deployment.md` décrivent le démarrage local, le provisionnement idempotent de la file et de la DLQ, la bascule et le retour arrière.
+- **Vérifications effectuées.** Migrations 1 à 19 sur PostgreSQL 18.3 jetable et rattrapage sur une version 18 peuplée. `backend/tests/integration/sqs/outbox_test.go` a exercé la création, la publication, la réception, le retry durable et l’achèvement sur l’émulateur installé 1.0.1036. Le lanceur a également vérifié la redélivrance et la suppression. Les files de test ont été supprimées et l’émulateur partagé est resté disponible. La qualification porte sur le poste local. La construction isolée de l’émulateur 1.0.1046 a été arrêtée à l’étape RPM.
+- **Contrôles Go et SQL.** `go test -count=1 ./...`, `go test -race ./...`, `go vet`, Staticcheck v0.8.2, `sqlc generate`, `sqlc vet` et `git diff --check` passent. La suite PostgreSQL générale et les tests ciblés couvrent aussi le rollback, les doublons, le rattrapage, les opérations obsolètes et l’expiration d’un bail pendant une attente entre deux connexions.
+
+## 2026-12-06T18:30:01+01:00 — Ajouter le playground du chat de génération
+
+- **Auteur et motif.** Codex, agent principal. Construire le parcours de
+  génération et son questionnaire dans un même fil de discussion,
+  utilisable avec les données locales ou avec l’API après connexion Cognito.
+- **Décisions.** Afficher une question à la fois et conserver les réponses
+  dans le dialogue. Envoyer un tour complet avec son identifiant et la
+  version attendue, puis demander la validation du brief. Réutiliser la
+  clé d’idempotence lors d’une nouvelle tentative de la même demande.
+  Réinitialiser le fil lors d’un changement de source ou d’une nouvelle
+  conversation. L’accès direct en mode mock est disponible en développement.
+- **Fichiers du chat.** Dans `frontend/src/features/generation/`,
+  `chat-bubble.tsx`, `generation-brief.tsx`, `generation-playground.css`,
+  `generation-playground.tsx`, `questionnaire-chat.tsx`, `questionnaire.ts`,
+  `generation-api.ts`, `generation-mock.ts`, `generation-transport.ts` et
+  `use-generation-conversation.ts`. Les clés de requête sont dans
+  `frontend/src/shared/api/query-keys.ts`. Les deux adaptateurs suivent
+  le cycle de statuts et d’actions décrit par le contrat OpenAPI existant.
+- **Composition et documentation.** `frontend/src/app/component-workbench.tsx`,
+  `frontend/src/main.tsx` et `frontend/src/features/authentication/cognito-session.tsx`
+  branchent la source et la session vérifiée. `frontend/README.md` et
+  `frontend/docs/architecture.md` décrivent le démarrage et le flux.
+- **Tests et limites.** `frontend/src/app/component-workbench.test.tsx`,
+  `frontend/src/features/generation/questionnaire.test.ts` et
+  `frontend/tests/e2e/{component-workbench,cognito-session}.spec.ts`.
+  TypeScript, la garde d’architecture, ESLint, Prettier, le build Vite,
+  7 tests Vitest et 9 scénarios Playwright passent sous Node.js 24. Chromium
+  et axe ont vérifié l’atelier aux largeurs 390, 768 et 1440 pixels. Les
+  appels HTTP et Cognito du parcours API ont été simulés dans Playwright.
+
+## 2026-12-06T21:30:24+01:00 — Ajouter les modes d’apparence Système, Clair et Sombre
+
+- **Auteur et motif.** Codex, agent principal. Donner un réglage d’apparence
+  à l’atelier de génération et aux écrans de connexion de l’application.
+- **Décisions.** Le navigateur mémorise le choix. Système est la valeur
+  initiale et suit les changements de `prefers-color-scheme`. Clair et
+  Sombre restent sélectionnés au rechargement. Le thème s’applique à la
+  racine du document avant le rendu et laisse le fil en cours affiché.
+- **Fichiers.** `frontend/src/shared/lib/theme-preference.ts` applique la
+  préférence, `frontend/src/main.tsx` l’initialise et
+  `frontend/src/components/ui/theme-select.tsx` fournit le sélecteur natif.
+  `frontend/src/app/component-workbench.tsx` et
+  `frontend/src/features/authentication/cognito-session.tsx` exposent le
+  contrôle. `frontend/src/features/generation/generation-playground.css`
+  décline la palette du chat. `frontend/README.md` et
+  `frontend/docs/architecture.md` décrivent le réglage.
+- **Vérification.** TypeScript, la garde d’architecture, ESLint, Prettier,
+  le build Vite, 7 tests Vitest et 12 scénarios Playwright passent sous
+  Node.js 24. `frontend/tests/e2e/component-workbench.spec.ts` couvre
+  les changements du système, les choix manuels, leur restauration et
+  l’accessibilité des palettes avec axe.
+  `frontend/tests/e2e/cognito-session.spec.ts` vérifie la continuité avec
+  l’écran de connexion simulé. La vérification navigateur utilise
+  Chromium à 390, 768 et 1440 pixels.
+
+## 2026-12-06T22:15:02+01:00 — Auditer le frontend et intégrer les primitives shadcn/ui
+
+- **Auteur et motif.** Codex, agent principal. Auditer l’atelier React et les
+  écrans Cognito, puis normaliser leurs contrôles et leurs cartes.
+- **Décisions.** Importer les neuf primitives du registre officiel New York v4
+  et les raccorder à l’utilitaire `cn` du dépôt. Utiliser `NativeSelect` pour
+  les trois thèmes et les contrôles Radix pour les réponses simples et multiples.
+  Partager les tokens clair et sombre entre les écrans. Le fil, les questions
+  conditionnelles et la progression sont composés dans la fonctionnalité de génération.
+- **Primitives.** `frontend/src/components/ui/` contient `alert.tsx`,
+  `button.tsx`, `card.tsx`, `checkbox.tsx`, `input.tsx`, `label.tsx`,
+  `native-select.tsx`, `radio-group.tsx` et `textarea.tsx`, ainsi que
+  l’adaptation de `theme-select.tsx`.
+  La licence MIT est publiée depuis `frontend/public/shadcn-license.txt`.
+- **Intégration.** `frontend/src/app/component-workbench.tsx`,
+  `frontend/src/features/authentication/cognito-session.tsx`,
+  `frontend/src/features/generation/{generation-brief.tsx,generation-playground.tsx,questionnaire-chat.tsx}`
+  composent les contrôles. `frontend/src/index.css` et
+  `frontend/src/features/generation/generation-playground.css` centralisent
+  la palette commune et les styles de dialogue. `frontend/README.md`,
+  `frontend/docs/architecture.md` et `frontend/docs/ui-audit.md` décrivent le lot.
+- **Vérification et limites.** TypeScript, la garde d’architecture, ESLint,
+  Prettier, le build Vite, 7 tests Vitest et 12 scénarios Chromium passent.
+  `frontend/tests/e2e/{component-workbench,cognito-session}.spec.ts`
+  vérifie le clavier, les thèmes, les parcours mock et API simulé sur
+  390, 768 et 1440 pixels. La licence publiée correspond à sa source.
+  Le JavaScript final pèse 501,80 ko minifiés et 153,05 ko en gzip.
+  Vite conserve son avertissement au seuil de 500 ko. Le premier essai
+  avec `Select` pesait 572,31 ko minifiés.
+
+## 2026-12-08T23:41:27+01:00 — Extraire LLMProvider du générateur de cours
+
+- **Auteur et motif.** Codex, agent principal. Séparer la génération de cours
+  de l’appel au modèle pour partager le pipeline entre OpenAI et un scénario local.
+- **Décisions.** Le point de composition du worker choisit `LLM_PROVIDER`
+  au démarrage et injecte le fournisseur au constructeur du générateur.
+  `openai` est le mode par défaut. `mock` utilise les réponses du
+  questionnaire enregistrées pour construire le brief du scénario Linux
+  et produit des contenus de test. Chaque appel transmet le nom du prompt,
+  les instructions, l’entrée JSON et le schéma de sortie.
+- **Générateur et adaptateurs.** `backend/internal/infrastructure/courseai/`
+  possède `Generator`, `LLMProvider`, les schémas, les DTO et leurs tests.
+  `backend/internal/infrastructure/openai/{client,assertions,errors,json_extract,client_test,errors_test,json_extract_test}.go`
+  conserve l’appel Responses API, les options strictes, le cache et le
+  classement des erreurs. Les erreurs d’extraction JSON utilisent un diagnostic générique pour protéger
+  le texte du modèle.
+  `backend/internal/infrastructure/mockllm/provider.go` et ses quatre fichiers
+  JSON fournissent les données de démonstration.
+- **Configuration et documentation.** `backend/cmd/worker/app.go`,
+  `backend/internal/config/{config,config_test,llm}.go` et `backend/.env.example`
+  branchent les deux fournisseurs et chargent les paramètres OpenAI en mode
+  OpenAI. `README.md`, `backend/{AGENTS,README}.md`,
+  `backend/docs/{architecture,api-worker-deployment}.md` et
+  `docs/context-bootstrap.md` documentent le démarrage et les responsabilités.
+- **Tests et limites.** `backend/tests/architecture/dependencies_test.go`
+  contrôle la frontière du SDK. `backend/internal/infrastructure/jobs/retry_policy_test.go`
+  utilise l’erreur commune pour vérifier la relance d’un job. Le premier test
+  complet a révélé l’ancien import d’OpenAI, corrigé pendant cette session.
+  `backend/tests/integration/postgres/mock_llm_generation_test.go` exerce le
+  scénario jusqu’à la persistance des leçons, de l’exercice et du quiz.
+  `go test -count=1 ./...`, `go vet ./...`, `go test -race ./...`,
+  Staticcheck v0.8.2 et `sqlc vet` passent. Un serveur HTTP local couvre les
+  quatre requêtes de l’adaptateur OpenAI. Après 19 migrations Goose sur
+  PostgreSQL 18.0 isolé, le test d’intégration reprend le questionnaire
+  après recréation de l’exécuteur et enregistre la formation.
+  Le worker démarre en mode mock et répond à `/health/ready`.
+  La vérification complète du scénario utilise la file PostgreSQL.
+  La compatibilité des schémas avec Bedrock dépend du modèle retenu.
+
+## 2026-12-09T09:21:38+01:00 — Ajouter le fournisseur LLM Amazon Bedrock
+
+- **Auteur et motif.** Codex, agent principal. Rendre Amazon Bedrock
+  sélectionnable pour les quatre étapes du générateur de cours.
+- **Décisions.** `LLM_PROVIDER=bedrock` sélectionne Bedrock Runtime Converse
+  avec un format JSON Schema et une limite de sortie explicite. OpenAI
+  reste le mode par défaut. L’ID ou l’ARN de la cible d’inférence vient de
+  la configuration. Le SDK utilise la chaîne habituelle d’identifiants AWS
+  du worker. La file durable gère les reprises après erreur transitoire.
+- **Adaptateur.** `backend/internal/infrastructure/bedrock/{provider,analysis_schema,errors}.go`
+  traduit les requêtes, normalise les chaînes nullables et vérifie les bornes
+  du schéma d’analyse. Il classe les échecs et journalise des métadonnées
+  d’inférence sans inclure les prompts, les réponses ni les corps d’erreur.
+  `backend/go.mod` et `backend/go.sum` ajoutent Bedrock Runtime v1.64.3
+  et Eventstream v1.7.29 avec les versions AWS SDK existantes.
+- **Composition et usage local.** `backend/cmd/worker/app.go`,
+  `backend/internal/config/{config,llm}.go` et `backend/.env.example`
+  chargent le fournisseur au démarrage. `scripts/start-sqs-worker.ps1`
+  utilise les identifiants de l’émulateur pendant la préparation des files,
+  puis restitue le profil AWS normal au worker. SQS lit ses identifiants
+  locaux directement depuis le fichier dédié.
+- **Documentation.** `README.md`, `backend/{README,AGENTS}.md`,
+  `backend/docs/{architecture,api-worker-deployment}.md` et
+  `docs/context-bootstrap.md` décrivent le fournisseur, ses paramètres
+  et les accès IAM attendus.
+- **Vérification et limites.** Les tests dans
+  `backend/internal/infrastructure/bedrock/{provider,errors}_test.go`,
+  `backend/internal/config/config_test.go` et
+  `backend/tests/architecture/dependencies_test.go` couvrent les échanges
+  Converse simulés, les schémas, les erreurs, le chargement de la configuration
+  et la frontière API/worker. Les builds des deux exécutables, les tests Go,
+  la suite avec le détecteur de courses, `go vet`, Staticcheck v0.8.2
+  et `sqlc vet` passent. Après les 19 migrations Goose sur PostgreSQL 18
+  isolé, le worker Bedrock répond à `/health/ready` et les tests PostgreSQL
+  passent. Le lanceur SQS est vérifié avec des commandes simulées, avec
+  Docker indisponible pour le test d’intégration de l’émulateur.
+  Une invocation AWS réelle reste à vérifier avec le modèle, la région et
+  le rôle retenus.
+
+
+## 2026-12-09T20:03:21+01:00 — Instrumenter le backend avec OpenTelemetry
+
+- **Auteur et motif.** Codex, agent principal. Instrumenter le backend pour
+  suivre une requête et ses traitements asynchrones, y compris les reprises.
+- **SDK et configuration.** `backend/internal/infrastructure/observability/`,
+  `backend/internal/config/{config,config_test,telemetry}.go`,
+  `backend/internal/shared/diagnostic/error.go`, `backend/cmd/{api,worker}/`,
+  `backend/{go.mod,go.sum,.env.example}` initialisent les providers Go et les
+  exporteurs OTLP HTTP par lots. L’activation est explicite et les budgets
+  d’export et d’arrêt sont bornés. Les ressources distinguent API, worker,
+  environnement, version et instance. Les logs `slog` partent sur un seul
+  canal par profil. Les champs privés et les erreurs brutes sont filtrés.
+- **Instrumentation.** `backend/internal/delivery/http/{router.go,middlewares/,handlers/generation.go}`,
+  `backend/internal/infrastructure/cognito/`, `backend/internal/db/{db,telemetry}.go`
+  et `backend/internal/infrastructure/postgres/repositories.go` couvrent
+  routes Gin, codes d’admission, identité, JWKS, pool, requêtes nommées et
+  transactions. La sonde readiness vérifie les relations utilisées et le
+  schéma requis. Les requêtes SQL, paramètres, jetons et IDs propriétaires
+  restent hors des signaux. Le contexte HTTP externe devient un lien et
+  le serveur choisit son échantillonnage.
+- **Corrélation durable.** `backend/migrations/00020_generation_job_trace_context.sql`,
+  `backend/sqlc.yaml`, `backend/internal/db/{queries,sqlc}/`,
+  `backend/internal/application/contract/generation_{jobs,delivery}.go`,
+  `backend/internal/infrastructure/postgres/generation_job_{repository,outbox}.go`,
+  `backend/internal/shared/pointer/pointer.go` conservent le `traceparent`
+  nullable à l’insertion du job. Le pipeline `backend/internal/infrastructure/{jobs,sqs}/`
+  lie l’origine, la publication outbox et les tentatives. Le contexte SQS
+  passe dans un attribut. Les messages anciens restent compatibles. Les
+  métriques mesurent backlog, âge, tentatives, livraison et ACK. Les jauges
+  de files reflètent un état PostgreSQL global et requièrent une agrégation
+  `max` par environnement, file et état. Les nouveaux échecs de jobs
+  persistent un résumé expurgé.
+- **Inférence.** `backend/internal/infrastructure/{inference,courseai,openai,bedrock}/`
+  instrumente les fournisseurs et la validation des réponses structurées.
+  Les compteurs de tokens utilisent les usages rapportés par le fournisseur.
+  Les prompts et les sorties d’inférence restent hors des signaux.
+- **Usage et déploiement.** `docker-compose.yml` et
+  `backend/observability/collector.local.yaml` ajoutent un collecteur local
+  facultatif. `backend/{AGENTS,README}.md` et
+  `backend/docs/{observability,architecture,api-worker-deployment}.md`
+  documentent le démarrage, la destination CloudWatch et l’ordre de
+  migration. Arrêter les anciens binaires avant le changement de projection
+  SQL de la migration `00020`.
+- **Vérifications.** Builds API et worker, tests Go et détecteur de courses,
+  `go vet`, Staticcheck v0.8.2, `sqlc vet` et configuration Compose validés.
+  Les tests vérifient les trois signaux OTLP décodés, la corrélation des
+  logs, la redaction, les attributs SQS et les spans de tentative. Migrations
+  Goose jusqu’à `00020`, aller-retour `00019/00020` et tests d’intégration
+  sur PostgreSQL 18 isolé validés, incluant Gin, outbox, relance et polling
+  PostgreSQL. Le binaire officiel Collector v0.166.0 valide la configuration.
+  Le worker compilé refuse le schéma 19 et reste prêt sur le schéma 20
+  pendant une panne OTLP. `govulncheck` ne signale aucune vulnérabilité.
+- **Limites.** Tests de transport SQS sur client simulé. Docker Desktop
+  indisponible pour le test de l’émulateur en direct. Les exports CloudWatch
+  seront vérifiés lors du raccordement du collecteur sur ECS.
+
+## 2026-12-10T19:22:43+01:00 — Documenter le quiz de spécification et le TargetBrief
+
+- **Auteur et motif.** Codex, agent principal. Documenter le métier en place
+  avant la refonte du questionnaire de spécification et du brief de formation.
+- **Document créé.** `Project/Course-Ai/Technical/Rapport métier - Quiz de spécification et TargetBrief.md`
+  dans le vault Obsidian. La note décrit les entités, les versions, les
+  décisions du modèle, la validation Go, le contrat HTTP, le chat, les
+  données persistées, les quotas et la configuration API et worker.
+- **Choix et constats.** La note décrit le code du checkout
+  `refactor/aws-cloud-native-migration` avec son diff local. Elle documente
+  l’écart entre le mock TypeScript et les interactions autorisées par le
+  domaine, la portée de la confirmation et les copies JSONB conservées
+  après la purge des sorties brutes. Le lot porte sur la documentation.
+- **Vérifications.** Tests Go ciblés sur domaine, configuration, services,
+  génération structurée et HTTP, puis quatre tests Vitest du questionnaire
+  et de l’atelier. La note a été relue dans Obsidian et vérifiée sur disque.
+  Les intégrations PostgreSQL et les fournisseurs distants figurent parmi
+  les références de vérification du rapport.

@@ -15,17 +15,17 @@ const ownsCourse = `-- name: OwnsCourse :one
 SELECT EXISTS (
   SELECT 1
   FROM courses course
-  WHERE course.id = $1 AND course.clerk_user_id = $2
+  WHERE course.id = $1 AND course.owner_id = $2
 )
 `
 
 type OwnsCourseParams struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	ClerkUserID string    `db:"clerk_user_id" json:"clerk_user_id"`
+	ID      uuid.UUID `db:"id" json:"id"`
+	OwnerID string    `db:"owner_id" json:"owner_id"`
 }
 
 func (q *Queries) OwnsCourse(ctx context.Context, arg OwnsCourseParams) (bool, error) {
-	row := q.db.QueryRow(ctx, ownsCourse, arg.ID, arg.ClerkUserID)
+	row := q.db.QueryRow(ctx, ownsCourse, arg.ID, arg.OwnerID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -36,17 +36,17 @@ SELECT EXISTS (
   SELECT 1
   FROM generation_jobs job
   JOIN generation_requests request ON request.id = job.request_id
-  WHERE job.id = $1 AND request.clerk_user_id = $2
+  WHERE job.id = $1 AND request.owner_id = $2
 )
 `
 
 type OwnsGenerationJobParams struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	ClerkUserID string    `db:"clerk_user_id" json:"clerk_user_id"`
+	ID      uuid.UUID `db:"id" json:"id"`
+	OwnerID string    `db:"owner_id" json:"owner_id"`
 }
 
 func (q *Queries) OwnsGenerationJob(ctx context.Context, arg OwnsGenerationJobParams) (bool, error) {
-	row := q.db.QueryRow(ctx, ownsGenerationJob, arg.ID, arg.ClerkUserID)
+	row := q.db.QueryRow(ctx, ownsGenerationJob, arg.ID, arg.OwnerID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -55,17 +55,17 @@ func (q *Queries) OwnsGenerationJob(ctx context.Context, arg OwnsGenerationJobPa
 const ownsGenerationRequest = `-- name: OwnsGenerationRequest :one
 SELECT EXISTS (
   SELECT 1 FROM generation_requests
-  WHERE id = $1 AND clerk_user_id = $2
+  WHERE id = $1 AND owner_id = $2
 )
 `
 
 type OwnsGenerationRequestParams struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	ClerkUserID string    `db:"clerk_user_id" json:"clerk_user_id"`
+	ID      uuid.UUID `db:"id" json:"id"`
+	OwnerID string    `db:"owner_id" json:"owner_id"`
 }
 
 func (q *Queries) OwnsGenerationRequest(ctx context.Context, arg OwnsGenerationRequestParams) (bool, error) {
-	row := q.db.QueryRow(ctx, ownsGenerationRequest, arg.ID, arg.ClerkUserID)
+	row := q.db.QueryRow(ctx, ownsGenerationRequest, arg.ID, arg.OwnerID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -77,17 +77,17 @@ SELECT EXISTS (
   FROM lessons lesson
   JOIN modules module ON module.id = lesson.module_id
   JOIN courses course ON course.id = module.course_id
-  WHERE lesson.id = $1 AND course.clerk_user_id = $2
+  WHERE lesson.id = $1 AND course.owner_id = $2
 )
 `
 
 type OwnsLessonParams struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	ClerkUserID string    `db:"clerk_user_id" json:"clerk_user_id"`
+	ID      uuid.UUID `db:"id" json:"id"`
+	OwnerID string    `db:"owner_id" json:"owner_id"`
 }
 
 func (q *Queries) OwnsLesson(ctx context.Context, arg OwnsLessonParams) (bool, error) {
-	row := q.db.QueryRow(ctx, ownsLesson, arg.ID, arg.ClerkUserID)
+	row := q.db.QueryRow(ctx, ownsLesson, arg.ID, arg.OwnerID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -98,17 +98,17 @@ SELECT EXISTS (
   SELECT 1
   FROM modules module
   JOIN courses course ON course.id = module.course_id
-  WHERE module.id = $1 AND course.clerk_user_id = $2
+  WHERE module.id = $1 AND course.owner_id = $2
 )
 `
 
 type OwnsModuleParams struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	ClerkUserID string    `db:"clerk_user_id" json:"clerk_user_id"`
+	ID      uuid.UUID `db:"id" json:"id"`
+	OwnerID string    `db:"owner_id" json:"owner_id"`
 }
 
 func (q *Queries) OwnsModule(ctx context.Context, arg OwnsModuleParams) (bool, error) {
-	row := q.db.QueryRow(ctx, ownsModule, arg.ID, arg.ClerkUserID)
+	row := q.db.QueryRow(ctx, ownsModule, arg.ID, arg.OwnerID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

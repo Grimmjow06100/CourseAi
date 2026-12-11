@@ -2,7 +2,7 @@
 INSERT INTO generation_requests (
   generation_attempt,
   id,
-  clerk_user_id,
+  owner_id,
   initial_user_prompt,
   pipeline_status,
   current_step,
@@ -16,7 +16,7 @@ INSERT INTO generation_requests (
 VALUES (
   @generation_attempt,
   @id,
-  @clerk_user_id,
+  @owner_id,
   @initial_user_prompt,
   @pipeline_status::generation_pipeline_status,
   sqlc.narg('current_step'),
@@ -33,7 +33,7 @@ RETURNING *;
 UPDATE generation_requests
 SET
   generation_attempt = @generation_attempt,
-  clerk_user_id = @clerk_user_id,
+  owner_id = @owner_id,
   initial_user_prompt = @initial_user_prompt,
   pipeline_status = @pipeline_status::generation_pipeline_status,
   current_step = sqlc.narg('current_step'),
@@ -75,7 +75,7 @@ WHERE gr.id = @id;
 -- name: CountGenerationRequestsByOwner :one
 SELECT count(*)::bigint
 FROM generation_requests AS request
-WHERE request.clerk_user_id = @clerk_user_id
+WHERE request.owner_id = @owner_id
   AND (
     sqlc.narg('pipeline_status')::generation_pipeline_status IS NULL
     OR request.pipeline_status = sqlc.narg('pipeline_status')::generation_pipeline_status
@@ -102,7 +102,7 @@ FROM generation_requests AS request
 LEFT JOIN courses AS course ON course.request_id = request.id
 LEFT JOIN course_content_states cs ON cs.course_id = course.id
 LEFT JOIN requirements_sessions AS session ON session.request_id = request.id
-WHERE request.clerk_user_id = @clerk_user_id
+WHERE request.owner_id = @owner_id
   AND (
     sqlc.narg('pipeline_status')::generation_pipeline_status IS NULL
     OR request.pipeline_status = sqlc.narg('pipeline_status')::generation_pipeline_status
@@ -125,17 +125,17 @@ SELECT
   (
     SELECT count(*)::bigint
     FROM generation_requests AS active_request
-    WHERE active_request.clerk_user_id = @clerk_user_id
+    WHERE active_request.owner_id = @owner_id
       AND active_request.pipeline_status IN ('queued', 'running', 'awaiting_clarification')
   ) AS active_requests,
   ((
     SELECT count(*)::bigint
     FROM generation_requests AS daily_request
-    WHERE daily_request.clerk_user_id = @clerk_user_id
+    WHERE daily_request.owner_id = @owner_id
       AND daily_request.created_at >= @created_since
   ) + (
     SELECT count(*)::bigint FROM generation_retry_commands retry JOIN generation_requests r ON r.id = retry.request_id
-    WHERE r.clerk_user_id = @clerk_user_id AND retry.created_at >= @created_since
+    WHERE r.owner_id = @owner_id AND retry.created_at >= @created_since
   ))::bigint AS daily_requests,
   (
     SELECT count(*)::bigint

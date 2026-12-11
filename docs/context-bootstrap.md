@@ -42,23 +42,30 @@ flowchart LR
     A -->|transactions et lecture| P[(PostgreSQL)]
     A -->|enqueue durable| P
     W[Worker Go] -->|claim, lease, heartbeat| P
-    W -->|Responses API| O[OpenAI]
+    P -->|intentions de publication| W
+    W <-->|livraisons en mode SQS| S[SQS]
+    W --> L[LLMProvider]
+    L --> O[OpenAI]
+    L --> B[Amazon Bedrock]
+    L --> M[Mock local]
     W -->|résultats et états| P
-    C[Clerk] -->|identité vérifiée| A
+    C[Cognito] -->|identité vérifiée| A
 ```
 
 - Le frontend est un atelier autonome pour développer le chat, le quiz et
   l’affichage d’une formation. L’intégration API, les pages, le routage et
-  la connexion Clerk suivent la validation des composants. Voir
+  la session Cognito sont composés autour des fonctionnalités. Voir
   [l’architecture frontend](../frontend/docs/architecture.md).
 - L'API authentifie, autorise, valide les commandes et lit les projections. Elle
   ne charge ni clé OpenAI ni pool de workers.
-- Le worker charge les prompts et OpenAI, revendique les jobs PostgreSQL et
-  persiste leur résultat. Il ne charge pas Clerk.
-- PostgreSQL est à la fois le stockage transactionnel et la file durable. Ce
-  couplage est intentionnel tant qu'une limite mesurée ne justifie pas une autre
-  file.
-- Les appels OpenAI restent hors transaction. Les leases, heartbeats, fences,
+- Le worker charge les prompts et le fournisseur sélectionné, revendique
+  les jobs PostgreSQL et persiste leur résultat. Il charge les paramètres
+  de génération et de santé privée.
+- PostgreSQL conserve les jobs et leur outbox dans les mêmes transactions.
+  Le worker peut dépiler depuis PostgreSQL ou publier et recevoir des
+  notifications via SQS. La base contrôle les acquisitions et la reprise.
+  Voir le [guide du worker et de l’émulateur](../backend/docs/api-worker-deployment.md).
+- Les appels aux modèles restent hors transaction. Les leases, heartbeats, fences,
   tentatives et clés d'idempotence protègent la reprise.
 
 ## Carte du dépôt
@@ -68,9 +75,10 @@ flowchart LR
 | `backend/cmd/api` | Composition et cycle de vie du serveur HTTP |
 | `backend/cmd/worker` | Composition du générateur, du worker pool et de sa sonde privée |
 | `backend/internal/domain` | Entités, valeurs, invariants et transitions pures |
-| `backend/internal/contract` | Ports consommés par les services et erreurs applicatives |
-| `backend/internal/service` | Orchestration, autorisation et frontières transactionnelles |
-| `backend/internal/infrastructure` | Gin, Clerk, OpenAI, PostgreSQL, prompts, jobs et horloge |
+| `backend/internal/application/contract` | Ports consommés par les services et erreurs applicatives |
+| `backend/internal/application/services` | Orchestration, autorisation et frontières transactionnelles |
+| `backend/internal/delivery/http` | Routeur Gin, handlers, authentification HTTP, DTO et OpenAPI |
+| `backend/internal/infrastructure` | Cognito, OpenAI, Bedrock, PostgreSQL, prompts, jobs et horloge |
 | `backend/internal/db/queries` | Requêtes sqlc maintenues à la main |
 | `backend/internal/db/sqlc` | Code généré, jamais modifié à la main |
 | `backend/migrations` | Historique Goose immuable et ordonné |
@@ -86,11 +94,12 @@ flowchart LR
 
 ### Backend
 
-- La direction reste `infrastructure -> contract <- service -> domain`, avec
-  `contract -> domain`. Les exécutables sont uniquement des composition roots.
+- Les services applicatifs, les adaptateurs et la livraison HTTP dépendent des
+  ports d’`application/contract`. Les ports et services utilisent les types du
+  domaine. Les exécutables assemblent les implémentations.
 - Les services fixent les transactions ; les repositories persistent sans
   orchestrer un workflow.
-- L'ownership Clerk est contrôlé avant toute lecture ou mutation métier.
+- L'ownership du principal est contrôlé avant toute lecture ou mutation métier.
 - Une confirmation de brief porte sur une version précise et ne doit pas devenir
   implicite au cours d'une reprise.
 - L'ordre request-before-claim, les generation attempts et le lease fencing ne
@@ -111,7 +120,7 @@ flowchart LR
   fichiers de route à l’activation de TanStack Router.
 - Les composants communs reposent sur shadcn/ui, ses tokens et ses garanties
   d'accessibilité.
-- Quand le transport Clerk sera réintroduit, conserver le corps et
+- Lors de l'intégration des appels API authentifiés, conserver le corps et
   l’`Idempotency-Key` si un `401` déclenche une actualisation partagée du jeton.
 
 ### Exploitation
@@ -130,10 +139,10 @@ flowchart LR
 | Besoin | Commencer par | Vérifier au minimum |
 |---|---|---|
 | Invariant ou statut métier | `internal/domain` | Tests de domaine et de service |
-| Nouveau cas d'usage | `internal/contract`, puis `internal/service` | Autorisation, transaction, erreurs |
+| Nouveau cas d'usage | `internal/application/contract`, puis `internal/application/services` | Autorisation, transaction, erreurs |
 | Route ou DTO | Router, handler, DTO, OpenAPI | Tests HTTP, couverture OpenAPI, `api:check` |
 | Schéma ou requête SQL | Nouvelle migration, `db/queries` | `sqlc generate`, vet, intégration PostgreSQL |
-| Fournisseur IA ou prompt | Port consommé, adapter OpenAI, prompts | Schéma strict, validation, erreurs/retry |
+| Fournisseur IA ou prompt | `infrastructure/courseai`, adaptateur sélectionné, prompts | Schéma, validation, erreurs et reprise |
 | Composant métier | Fonctionnalité et atelier | États, interactions, accessibilité et trois largeurs |
 | Primitive visuelle | `components/ui` si shadcn existe | Clavier, lecteur d'écran, trois largeurs |
 | Livraison cloud | Baseline puis IaC | Diff IaC, rollback, coûts, smoke tests |
@@ -164,8 +173,11 @@ npm ci
 npm run dev
 ```
 
-L’API requiert une configuration Clerk de développement et le worker une clé
-OpenAI. L’atelier frontend démarre seul et sans variables d’environnement.
+L’API requiert un client Cognito de développement. Le worker charge une
+clé OpenAI dans son mode par défaut. `LLM_PROVIDER=bedrock` utilise le
+profil AWS du worker et un modèle Converse compatible avec les sorties
+structurées. `LLM_PROVIDER=mock` permet d’exercer le parcours avec le
+modèle simulé. L’atelier frontend démarre seul et sans variables d’environnement.
 Les variables `VITE_*` sont publiques dans le bundle.
 
 ## Vérification

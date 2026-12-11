@@ -19,7 +19,7 @@ INSERT INTO courses (
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 )
 VALUES (
   @id,
@@ -41,7 +41,7 @@ VALUES (
   sqlc.narg('raw_architecture_output')::jsonb,
   @created_at,
   @updated_at,
-  @clerk_user_id
+  @owner_id
 )
 RETURNING
   id,
@@ -64,13 +64,13 @@ RETURNING
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id;
+  owner_id;
 
 -- name: UpdateCourse :one
 UPDATE courses
 SET
   request_id = @request_id,
-  clerk_user_id = @clerk_user_id,
+  owner_id = @owner_id,
   language = @language::course_language,
   status = @status::course_generation_status,
   initial_user_prompt = @initial_user_prompt,
@@ -109,7 +109,7 @@ RETURNING
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id;
+  owner_id;
 
 -- name: GetCourseByID :one
 SELECT
@@ -133,7 +133,7 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
 WHERE id = @id;
 
@@ -159,7 +159,7 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
 WHERE request_id = @request_id;
 
@@ -201,7 +201,7 @@ SELECT
 -- name: CountCourses :one
 SELECT count(*)::bigint
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -233,9 +233,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -269,9 +269,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -305,9 +305,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -341,9 +341,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -377,9 +377,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -413,9 +413,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -449,9 +449,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (
@@ -485,9 +485,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = @clerk_user_id
+WHERE owner_id = @owner_id
   AND (sqlc.narg('status')::course_generation_status IS NULL OR status = sqlc.narg('status')::course_generation_status)
   AND (sqlc.narg('language')::course_language IS NULL OR language = sqlc.narg('language')::course_language)
   AND (

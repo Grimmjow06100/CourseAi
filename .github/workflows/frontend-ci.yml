@@ -4,12 +4,12 @@ on:
   push:
     paths:
       - "frontend/**"
-      - "backend/internal/infrastructure/http/apidocs/openapi.json"
+      - "backend/internal/delivery/http/apidocs/openapi.json"
       - ".github/workflows/frontend-ci.yml"
   pull_request:
     paths:
       - "frontend/**"
-      - "backend/internal/infrastructure/http/apidocs/openapi.json"
+      - "backend/internal/delivery/http/apidocs/openapi.json"
       - ".github/workflows/frontend-ci.yml"
 
 permissions:

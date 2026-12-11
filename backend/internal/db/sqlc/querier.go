@@ -7,14 +7,15 @@ package sqlc
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/google/uuid"
 )
 
 type Querier interface {
+	AcquireGenerationJobPublications(ctx context.Context, arg AcquireGenerationJobPublicationsParams) ([]AcquireGenerationJobPublicationsRow, error)
 	AppendGenerationAnalysis(ctx context.Context, arg AppendGenerationAnalysisParams) (int64, error)
 	CancelGenerationJob(ctx context.Context, arg CancelGenerationJobParams) (int64, error)
+	ClaimGenerationJobDelivery(ctx context.Context, arg ClaimGenerationJobDeliveryParams) (GenerationJob, error)
 	ClaimNextGenerationJob(ctx context.Context, arg ClaimNextGenerationJobParams) (GenerationJob, error)
 	CompleteGenerationJob(ctx context.Context, arg CompleteGenerationJobParams) (int64, error)
 	CompleteLesson(ctx context.Context, id uuid.UUID) (CompleteLessonRow, error)
@@ -40,7 +41,7 @@ type Querier interface {
 	DeleteLessonExercisesByLessonID(ctx context.Context, lessonID uuid.UUID) error
 	DeleteLessonQuizzesByLessonID(ctx context.Context, lessonID uuid.UUID) error
 	DeleteModuleByID(ctx context.Context, id uuid.UUID) (int64, error)
-	EnqueueGenerationJob(ctx context.Context, arg EnqueueGenerationJobParams) (GenerationJob, error)
+	EnqueueGenerationJob(ctx context.Context, arg EnqueueGenerationJobParams) (EnqueueGenerationJobRow, error)
 	FailGenerationJob(ctx context.Context, arg FailGenerationJobParams) (int64, error)
 	GetCourseByID(ctx context.Context, id uuid.UUID) (Course, error)
 	GetCourseByRequestID(ctx context.Context, requestID uuid.UUID) (Course, error)
@@ -48,6 +49,7 @@ type Querier interface {
 	GetGenerationAdmissionUsage(ctx context.Context, arg GetGenerationAdmissionUsageParams) (GetGenerationAdmissionUsageRow, error)
 	GetGenerationJobByID(ctx context.Context, id uuid.UUID) (GenerationJob, error)
 	GetGenerationJobByIdempotencyKey(ctx context.Context, idempotencyKey string) (GenerationJob, error)
+	GetGenerationOutboxMetrics(ctx context.Context) (GetGenerationOutboxMetricsRow, error)
 	GetGenerationQueueMetrics(ctx context.Context) (GetGenerationQueueMetricsRow, error)
 	GetGenerationRequestByCourseID(ctx context.Context, courseID uuid.UUID) (GenerationRequest, error)
 	GetGenerationRequestByID(ctx context.Context, id uuid.UUID) (GenerationRequest, error)
@@ -60,6 +62,7 @@ type Querier interface {
 	GetModuleByID(ctx context.Context, id uuid.UUID) (Module, error)
 	GetRequirementsSessionByRequestID(ctx context.Context, requestID uuid.UUID) (RequirementsSession, error)
 	GetRequirementsSessionForUpdate(ctx context.Context, requestID uuid.UUID) (RequirementsSession, error)
+	InspectGenerationJobDelivery(ctx context.Context, jobID uuid.UUID) (InspectGenerationJobDeliveryRow, error)
 	IsCourseContentComplete(ctx context.Context, courseID uuid.UUID) (*bool, error)
 	ListCoursesCreatedAtAsc(ctx context.Context, arg ListCoursesCreatedAtAscParams) ([]Course, error)
 	ListCoursesCreatedAtDesc(ctx context.Context, arg ListCoursesCreatedAtDescParams) ([]Course, error)
@@ -85,18 +88,22 @@ type Querier interface {
 	ListUnreconciledFailedGenerationJobs(ctx context.Context, limitRows int32) ([]GenerationJob, error)
 	LockGenerationJobClaim(ctx context.Context, arg LockGenerationJobClaimParams) (uuid.UUID, error)
 	MarkGenerationJobFailureHandled(ctx context.Context, arg MarkGenerationJobFailureHandledParams) (int64, error)
+	MarkGenerationJobPublicationSent(ctx context.Context, arg MarkGenerationJobPublicationSentParams) (int64, error)
 	OwnsCourse(ctx context.Context, arg OwnsCourseParams) (bool, error)
 	OwnsGenerationJob(ctx context.Context, arg OwnsGenerationJobParams) (bool, error)
 	OwnsGenerationRequest(ctx context.Context, arg OwnsGenerationRequestParams) (bool, error)
 	OwnsLesson(ctx context.Context, arg OwnsLessonParams) (bool, error)
 	OwnsModule(ctx context.Context, arg OwnsModuleParams) (bool, error)
+	PurgeGenerationJobPublicationsBefore(ctx context.Context, arg PurgeGenerationJobPublicationsBeforeParams) (int64, error)
 	PurgeGenerationRetryReceiptsBefore(ctx context.Context, arg PurgeGenerationRetryReceiptsBeforeParams) (int64, error)
 	PurgePublicGenerationEventsBefore(ctx context.Context, arg PurgePublicGenerationEventsBeforeParams) (int64, error)
 	PurgeRawGenerationOutputsBefore(ctx context.Context, arg PurgeRawGenerationOutputsBeforeParams) (int64, error)
 	PurgeTerminalGenerationJobsBefore(ctx context.Context, arg PurgeTerminalGenerationJobsBeforeParams) (int64, error)
 	RenewGenerationJobLease(ctx context.Context, arg RenewGenerationJobLeaseParams) (int64, error)
+	RepairGenerationJobPublications(ctx context.Context, arg RepairGenerationJobPublicationsParams) (int64, error)
 	ReplaceLessonContent(ctx context.Context, arg ReplaceLessonContentParams) (ReplaceLessonContentRow, error)
-	RequeueExpiredGenerationJobs(ctx context.Context, requeuedAt time.Time) (int64, error)
+	RequeueExpiredGenerationJobs(ctx context.Context) (int64, error)
+	RescheduleGenerationJobPublication(ctx context.Context, arg RescheduleGenerationJobPublicationParams) (int64, error)
 	RetireRequirementsAnalysis(ctx context.Context, arg RetireRequirementsAnalysisParams) (int64, error)
 	RetryGenerationJob(ctx context.Context, arg RetryGenerationJobParams) (int64, error)
 	SaveGenerationRetryReceipt(ctx context.Context, arg SaveGenerationRetryReceiptParams) error

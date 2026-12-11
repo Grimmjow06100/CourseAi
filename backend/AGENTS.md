@@ -25,8 +25,10 @@ Priorites d'implementation :
 La direction des dependances est :
 
 ```text
-cmd/api, cmd/worker -> infrastructure -> contract <- service -> domain
-                                                  \-> shared
+cmd/api -> delivery/http, application/services, infrastructure
+cmd/worker -> application/services, infrastructure
+delivery/http, infrastructure, application/services -> application/contract -> domain
+application/services -> domain
 ```
 
 En pratique :
@@ -34,17 +36,22 @@ En pratique :
 | Package | Responsabilite | Interdictions |
 | --- | --- | --- |
 | `internal/domain` | Entites, value objects, invariants, validations et transitions metier | SQL, HTTP, Gin, pgx, sqlc, OpenAI, environnement |
-| `internal/contract` | Ports, interfaces consommatrices, erreurs applicatives et types de cas d'usage | Implementations concretes, orchestration metier |
-| `internal/service` | Cas d'usage, autorisation, orchestration, transactions et politique de generation | Gin, lignes sqlc, types du SDK OpenAI |
-| `internal/infrastructure/http` | Router, middleware, DTO, mapping HTTP et OpenAPI | Acces SQL direct, appels OpenAI, workflow metier |
+| `internal/application/contract` | Ports, interfaces consommatrices, erreurs applicatives et types de cas d'usage | Implementations concretes, orchestration metier |
+| `internal/application/services` | Cas d'usage, autorisation, orchestration, transactions et politique de generation | Gin, lignes sqlc, types des SDK d’inférence |
+| `internal/delivery/http` | Router, middleware, DTO, mapping HTTP et OpenAPI | Accès SQL direct, appels aux modèles, workflow métier |
 | `internal/infrastructure/postgres` | Repositories, mappers, UnitOfWork et sqlc | Decisions de workflow, autorisation HTTP |
-| `internal/infrastructure/openai` | Client, prompts, schemas stricts, DTO fournisseur et mapping des erreurs | Persistence, handlers et logique HTTP |
+| `internal/infrastructure/cognito` | Vérification des jetons et résolution du principal applicatif | Routes HTTP et décisions d’autorisation métier |
+| `internal/infrastructure/courseai` | Préparation des prompts et schémas, mapping des réponses et port technique `LLMProvider` | SDK fournisseur, persistance, HTTP |
+| `internal/infrastructure/openai` | Appels Responses API, extraction JSON, métriques d’usage et erreurs OpenAI | Persistance, handlers et logique métier de génération |
+| `internal/infrastructure/bedrock` | Appels Converse, adaptation des schémas, métriques d’usage et erreurs Bedrock | Persistance, handlers et logique métier de génération |
+| `internal/infrastructure/mockllm` | Réponses JSON déterministes pour le scénario local | Accès réseau et stockage d’état |
 | `internal/infrastructure/jobs` | Worker pool, claims, leases, heartbeat, retry et maintenance generique | Decisions de generation de cours |
+| `internal/infrastructure/observability` | SDK OpenTelemetry, export OTLP, corrélation et filtrage des logs | Règles métier, choix des politiques de reprise |
 | `internal/infrastructure/prompts` | Chargement des fichiers `.prompt.md` | Interpretation metier des prompts |
 | `internal/shared` | Helpers generiques reutilises par plusieurs packages | Regles metier ou helpers propres a un seul adaptateur |
 | `internal/db/sqlc` | Code genere par sqlc | Toute modification manuelle |
 | `cmd/api` | Composition de l'API, configuration HTTP et cycle de vie API | Construction OpenAI, execution worker, regles metier |
-| `cmd/worker` | Composition du worker, configuration IA et cycle de vie worker | Clerk, routes publiques, regles metier |
+| `cmd/worker` | Composition du worker, configuration IA et cycle de vie worker | Fournisseur d’identité, routes publiques, regles metier |
 
 Le domaine ne doit jamais importer une couche plus externe. Une violation de cette regle doit etre corrigee par inversion de dependance,
 pas par un cast, un import indirect ou une interface placee dans un package technique.
@@ -93,7 +100,7 @@ Pour les regles temporelles, preferer une methode `ValidateAt(now)` ou injecter 
 
 ### Contracts
 
-- Placer une interface dans `internal/contract` uniquement lorsqu'un consommateur a besoin de l'abstraction.
+- Placer une interface dans `internal/application/contract` uniquement lorsqu'un consommateur a besoin de l'abstraction.
 - Utiliser les entites et types du domaine dans les ports ; ne pas exposer des rows sqlc, des DTO Gin ou des types OpenAI.
 - Garder les erreurs applicatives stables et independantes de la presentation HTTP.
 - Ajouter une nouvelle capacite a un port existant si elle appartient au meme concept ; ne pas multiplier les interfaces artificielles.
@@ -102,8 +109,8 @@ Pour les regles temporelles, preferer une methode `ValidateAt(now)` ou injecter 
 
 - Le service orchestre un cas d'usage : autorisation, chargement du contexte, appel des ports, transaction et persistence.
 - Le service ne contient ni SQL, ni mapping de rows, ni details du SDK OpenAI.
-- Les verifications d'ownership Clerk sont faites avant de retourner ou modifier une ressource.
-- Les appels OpenAI et reseau restent hors transaction SQL.
+- Les verifications d'ownership du principal sont faites avant de retourner ou modifier une ressource.
+- Les appels aux modèles restent hors transaction SQL.
 - Une transaction couvre les ecritures atomiques necessaires a une transition, jamais une attente externe longue.
 - Conserver l'idempotence : une requete, un job, une tentative et une generation ne doivent pas produire de doublons lors d'une reprise.
 - Separer les chemins commande et lecture quand leurs besoins de performance ou d'autorisation different.
@@ -111,7 +118,7 @@ Pour les regles temporelles, preferer une methode `ValidateAt(now)` ou injecter 
 
 ## HTTP, auth et erreurs
 
-- Toute route `/api` est protegee par le middleware Clerk et utilise le principal authentifie fourni par le contexte.
+- Toute route `/api` passe par le middleware bearer, qui dépend de `contract.Authenticator` et place le principal authentifié dans le contexte.
 - Un handler parse et valide le path, la query et le body, appelle un service, puis mappe le resultat vers un DTO public.
 - Un handler ne doit pas appeler directement un repository ou construire une transaction.
 - Les DTO HTTP ne doivent pas exposer les payloads internes, les secrets, les erreurs SQL, les traces ou les details OpenAI.
@@ -146,21 +153,24 @@ Regles de persistence :
 - Preserver les verrous et l'ordre de locking documentes : request avant claim, fencing par tentative et revalidation avant commit.
 - Les migrations doivent etre reversibles lorsque cela est raisonnablement possible et ne doivent pas detruire silencieusement des donnees.
 
-## OpenAI et prompts
+## Fournisseurs LLM et prompts
 
-- Le client OpenAI reste dans `internal/infrastructure/openai`.
-- Chaque sortie IA utilise un schema Structured Outputs strict et une extraction JSON defensive.
-- Les DTO OpenAI sont distincts des entites du domaine et des DTO HTTP.
+- Le worker choisit le fournisseur au démarrage et le passe au constructeur
+  du générateur de cours. Les cas d’usage appellent `contract.CourseAIGenerator`.
+- `internal/infrastructure/courseai` définit le port consommateur
+  `LLMProvider`, les schémas de réponse et les DTO de génération. Chaque
+  adaptateur possède son SDK, le format transmis et le classement des erreurs.
 - Le domaine valide toujours l'objet mappe avant persistence ; le prompt ne remplace jamais une validation metier.
-- Les prompts serveur vivent dans `prompts/` ou dans l'emplacement configure par l'adaptateur et sont charges par `PromptStore`.
+- Les prompts serveur vivent dans `prompts/` ou dans `PROMPTS_DIR` et sont chargés par `PromptStore`.
 - Les prompts doivent imposer un JSON brut, le schema attendu, les valeurs enum autorisees, les bornes quantitatives et l'interdiction de texte hors JSON.
 - Limiter le contexte transmis au modele aux informations necessaires au cas d'usage.
-- Ne jamais logguer une cle API, un token Clerk ou un contenu utilisateur sensible en clair.
-- Classifier les erreurs fournisseur pour appliquer la retry policy sans reessayer une sortie invalide ou une erreur permanente.
+- Ne jamais logguer une cle API, un jeton d’accès ou un contenu utilisateur sensible en clair.
+- Classifier les erreurs fournisseur pour distinguer les défauts permanents,
+  les erreurs transitoires et les sorties invalides avec reprise bornée.
 
 ## Jobs, workers et concurrence
 
-- `internal/infrastructure/jobs` gere les mecanismes generiques ; `internal/service` decide ce que signifie chaque `GenerationJobKind`.
+- `internal/infrastructure/jobs` gere les mecanismes generiques ; `internal/application/services` decide ce que signifie chaque `GenerationJobKind`.
 - Une execution de job doit etre durable, idempotente, resumable et protegee par claim, lease et fencing token.
 - Un worker ne doit persister un resultat que s'il detient encore le claim correspondant a la tentative courante.
 - Le heartbeat renouvelle la lease pendant les appels longs ; une perte de claim arrete la persistence de l'ancien worker.
@@ -178,7 +188,8 @@ Les tests doivent verifier le comportement observable et les invariants, pas rec
 - Tests de domaine dans `internal/domain`, sans mock d'infrastructure.
 - Tests de service avec ports en memoire ou fakes explicites pour les cas d'usage, l'autorisation, l'idempotence et les transitions.
 - Tests HTTP pour validation, status codes, sanitisation et couverture OpenAPI.
-- Tests OpenAI pour schemas stricts, JSON invalide, champs inconnus, erreurs provider et mapping domaine.
+- Tests du générateur pour les schémas, les mappings et les sorties invalides.
+  Les tests OpenAI et Bedrock vérifient leurs contrats HTTP et leurs erreurs.
 - Tests PostgreSQL dans `tests/integration/postgres`, avec les migrations reelles et une base isolee.
 - Tests workers avec concurrence, heartbeat, expiration de lease, retry, fencing, shutdown et absence de race.
 - Ajouter un test de regression pour chaque bug corrige et couvrir les branches d'erreur importantes.
@@ -237,7 +248,7 @@ Avant livraison :
 - Pas d'import infrastructure dans `domain`, `contract` ou `service`.
 - Pas de modification manuelle de `internal/db/sqlc`.
 - Pas de logique metier dans `cmd`, les handlers ou les repositories.
-- Pas d'appel OpenAI dans une transaction SQL.
+- Garder les appels aux modèles hors des transactions SQL.
 - Pas de job non idempotent, non fence ou non reclaimable.
 - Pas de `panic` pour une erreur d'execution normale.
 - Pas de secrets dans le depot, les prompts, les logs ou les reponses HTTP.

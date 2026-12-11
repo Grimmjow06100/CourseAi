@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/google/uuid"
 )
@@ -27,6 +27,12 @@ type executorFunc func(context.Context, domain.GenerationJob) error
 func (f executorFunc) Execute(ctx context.Context, job domain.GenerationJob) error {
 	return f(ctx, job)
 }
+
+func (executorFunc) HandleTerminalFailure(context.Context, domain.GenerationJob, error) error {
+	return nil
+}
+
+func (executorFunc) ReconcileCompletedGenerations(context.Context, int) error { return nil }
 
 type retryCall struct {
 	claim   domain.JobClaim
@@ -65,36 +71,17 @@ func newFakeJobQueue(jobs ...domain.GenerationJob) *fakeJobQueue {
 	}
 }
 
-func (q *fakeJobQueue) Enqueue(_ context.Context, job domain.GenerationJob) (domain.GenerationJob, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.pending = append(q.pending, job)
-	return job, nil
-}
-
-func (q *fakeJobQueue) FindByID(context.Context, uuid.UUID) (domain.GenerationJob, error) {
-	return domain.GenerationJob{}, contract.ErrGenerationJobNotFound
-}
-
-func (q *fakeJobQueue) FindByIdempotencyKey(context.Context, string) (domain.GenerationJob, error) {
-	return domain.GenerationJob{}, contract.ErrGenerationJobNotFound
-}
-
-func (q *fakeJobQueue) ListByRequestID(context.Context, uuid.UUID) ([]domain.GenerationJob, error) {
-	return nil, nil
-}
-
-func (q *fakeJobQueue) ClaimNext(ctx context.Context, workerID string, lockedUntil time.Time) (domain.GenerationJob, error) {
+func (q *fakeJobQueue) ClaimNext(ctx context.Context, workerID string, lockedUntil time.Time) (contract.ClaimedJob, error) {
 	if err := ctx.Err(); err != nil {
-		return domain.GenerationJob{}, err
+		return contract.ClaimedJob{}, err
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.claimErr != nil {
-		return domain.GenerationJob{}, q.claimErr
+		return contract.ClaimedJob{}, q.claimErr
 	}
 	if len(q.pending) == 0 {
-		return domain.GenerationJob{}, contract.ErrGenerationJobUnavailable
+		return contract.ClaimedJob{}, contract.ErrGenerationJobUnavailable
 	}
 
 	job := q.pending[0]
@@ -108,7 +95,7 @@ func (q *fakeJobQueue) ClaimNext(ctx context.Context, workerID string, lockedUnt
 	job.LastErrorCode = nil
 	job.LastErrorMessage = nil
 	job.UpdatedAt = now
-	return job, nil
+	return contract.ClaimedJob{GenerationJob: job}, nil
 }
 
 func (q *fakeJobQueue) RenewLease(_ context.Context, _ domain.JobClaim, lockedUntil time.Time) error {
@@ -144,10 +131,6 @@ func (q *fakeJobQueue) Fail(_ context.Context, claim domain.JobClaim, cause erro
 	return nil
 }
 
-func (q *fakeJobQueue) Cancel(context.Context, uuid.UUID, time.Time) error {
-	return nil
-}
-
 func (q *fakeJobQueue) RequeueExpired(context.Context, time.Time) (int64, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -155,10 +138,22 @@ func (q *fakeJobQueue) RequeueExpired(context.Context, time.Time) (int64, error)
 	return 0, nil
 }
 
-func (q *fakeJobQueue) CountPendingWithAdmissionLock(context.Context) (int64, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return int64(len(q.pending)), nil
+func (*fakeJobQueue) ListUnreconciledFailures(context.Context, int) ([]domain.GenerationJob, error) {
+	return nil, nil
+}
+
+func (*fakeJobQueue) MarkFailureHandled(context.Context, uuid.UUID, time.Time) error { return nil }
+
+func (*fakeJobQueue) PurgeTerminalBefore(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
+func (*fakeJobQueue) PurgeRawOutputsBefore(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
+func (*fakeJobQueue) GetQueueMetrics(context.Context) (contract.GenerationQueueMetrics, error) {
+	return contract.GenerationQueueMetrics{}, nil
 }
 
 func (q *fakeJobQueue) snapshot() (renewals, completed, retries, failures, requeues int) {
@@ -202,6 +197,6 @@ func (e explicitRetryError) RetryAfter() time.Duration {
 	return e.delay
 }
 
-var _ contract.GenerationJobQueue = (*fakeJobQueue)(nil)
+var _ contract.GenerationJobExecutionStore = (*fakeJobQueue)(nil)
 var _ contract.GenerationJobExecutor = executorFunc(nil)
 var _ error = explicitRetryError{}

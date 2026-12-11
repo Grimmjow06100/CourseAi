@@ -7,7 +7,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	dbsqlc "github.com/Grimmjow06100/course-ai/backend/internal/db/sqlc"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/google/uuid"
@@ -114,10 +114,10 @@ func (r *CourseRepository) ListCourses(ctx context.Context, filters contract.Cou
 
 	search := optionalSearch(filters.Search)
 	totalItems, err := r.queries.CountCourses(ctx, dbsqlc.CountCoursesParams{
-		ClerkUserID: filters.ClerkUserID,
-		Status:      sqlcStatusPtr(filters.Status),
-		Language:    sqlcLanguagePtr(filters.Language),
-		Search:      search,
+		OwnerID:  filters.OwnerID,
+		Status:   sqlcStatusPtr(filters.Status),
+		Language: sqlcLanguagePtr(filters.Language),
+		Search:   search,
 	})
 	if err != nil {
 		return contract.Page[domain.Course]{}, err
@@ -203,38 +203,38 @@ func (r *CourseRepository) listCourseRows(
 	case contract.CourseOrderByCreatedAt:
 		if filters.OrderDirection == contract.SortAscending {
 			return r.queries.ListCoursesCreatedAtAsc(ctx, dbsqlc.ListCoursesCreatedAtAscParams{
-				ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+				OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 			})
 		}
 		return r.queries.ListCoursesCreatedAtDesc(ctx, dbsqlc.ListCoursesCreatedAtDescParams{
-			ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+			OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 		})
 	case contract.CourseOrderByUpdatedAt:
 		if filters.OrderDirection == contract.SortAscending {
 			return r.queries.ListCoursesUpdatedAtAsc(ctx, dbsqlc.ListCoursesUpdatedAtAscParams{
-				ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+				OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 			})
 		}
 		return r.queries.ListCoursesUpdatedAtDesc(ctx, dbsqlc.ListCoursesUpdatedAtDescParams{
-			ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+			OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 		})
 	case contract.CourseOrderByTitle:
 		if filters.OrderDirection == contract.SortAscending {
 			return r.queries.ListCoursesTitleAsc(ctx, dbsqlc.ListCoursesTitleAscParams{
-				ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+				OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 			})
 		}
 		return r.queries.ListCoursesTitleDesc(ctx, dbsqlc.ListCoursesTitleDescParams{
-			ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+			OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 		})
 	case contract.CourseOrderByStatus:
 		if filters.OrderDirection == contract.SortAscending {
 			return r.queries.ListCoursesStatusAsc(ctx, dbsqlc.ListCoursesStatusAscParams{
-				ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+				OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 			})
 		}
 		return r.queries.ListCoursesStatusDesc(ctx, dbsqlc.ListCoursesStatusDescParams{
-			ClerkUserID: filters.ClerkUserID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
+			OwnerID: filters.OwnerID, Status: status, Language: language, Search: search, OffsetRows: offset, LimitRows: limit,
 		})
 	default:
 		return nil, fmt.Errorf("invalid course order field: %s", filters.OrderBy)
@@ -249,7 +249,7 @@ func createCourseParams(course domain.Course) (dbsqlc.CreateCourseParams, error)
 	return dbsqlc.CreateCourseParams{
 		ID:                      course.ID,
 		RequestID:               course.RequestID,
-		ClerkUserID:             course.ClerkUserID,
+		OwnerID:                 course.OwnerID,
 		Language:                dbsqlc.CourseLanguage(course.Language),
 		Status:                  dbsqlc.CourseGenerationStatus(course.Status),
 		InitialUserPrompt:       course.InitialUserPrompt,
@@ -277,7 +277,7 @@ func updateCourseParams(course domain.Course) (dbsqlc.UpdateCourseParams, error)
 	}
 	return dbsqlc.UpdateCourseParams{
 		RequestID:               course.RequestID,
-		ClerkUserID:             course.ClerkUserID,
+		OwnerID:                 course.OwnerID,
 		Language:                dbsqlc.CourseLanguage(course.Language),
 		Status:                  dbsqlc.CourseGenerationStatus(course.Status),
 		InitialUserPrompt:       course.InitialUserPrompt,

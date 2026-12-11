@@ -36,8 +36,8 @@ vérifier le comportement par un test ciblé.
 | Sujet | Source de vérité | Complément |
 |---|---|---|
 | Règles de contribution | `AGENTS.md`, puis le `AGENTS.md` du sous-arbre | Aucun audit daté ne les remplace |
-| Comportement métier | `backend/internal/domain`, `backend/internal/service` et leurs tests | Architecture backend |
-| Routes et DTO HTTP | `backend/internal/infrastructure/http/apidocs/openapi.json` | Router et tests de couverture OpenAPI |
+| Comportement métier | `backend/internal/domain`, `backend/internal/application/services` et leurs tests | Architecture backend |
+| Routes et DTO HTTP | `backend/internal/delivery/http/apidocs/openapi.json` | Router et tests de couverture OpenAPI |
 | Schéma PostgreSQL | Migrations Goose, dans l'ordre | Requêtes sqlc et code généré |
 | Configuration | `backend/internal/config` et les schémas Zod frontend | Fichiers `.env.example` pour l'inventaire |
 | Dépendances backend | `backend/go.mod` | `go.sum` verrouille les versions transitives |

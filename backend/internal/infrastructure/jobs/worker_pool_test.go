@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/google/uuid"
 )
@@ -205,7 +205,7 @@ func testWorkerConfig() WorkerConfig {
 	return cfg
 }
 
-func mustWorkerPool(t *testing.T, queue contract.GenerationJobQueue, executor contract.GenerationJobExecutor, clock contract.Clock, cfg WorkerConfig) *WorkerPool {
+func mustWorkerPool(t *testing.T, queue contract.GenerationJobExecutionStore, executor contract.GenerationJobExecutor, clock contract.Clock, cfg WorkerConfig) *WorkerPool {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	pool, err := NewWorkerPool(queue, executor, clock, cfg, logger)
@@ -228,5 +228,9 @@ func (e *failureAwareExecutor) HandleTerminalFailure(_ context.Context, job doma
 		return errors.New("unexpected terminal failure cause")
 	}
 	e.handled <- job
+	return nil
+}
+
+func (*failureAwareExecutor) ReconcileCompletedGenerations(context.Context, int) error {
 	return nil
 }

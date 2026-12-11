@@ -1,0 +1,21 @@
+{
+  "title": "Le terminal Linux en pratique",
+  "synopsis": "Découvrir les commandes qui permettent de se repérer et de trouver des fichiers.",
+  "targetAudience": "Apprenants en informatique",
+  "prerequisites": [],
+  "goals": ["Se repérer dans le système de fichiers depuis le terminal"],
+  "acquiredSkills": ["Navigation et recherche dans le terminal"],
+  "modules": [
+    {
+      "order": 1,
+      "title": "Naviguer dans le système de fichiers",
+      "description": "Se repérer dans le terminal et retrouver un fichier.",
+      "keyLearningPoints": ["Chemin courant", "Fichiers et répertoires"]
+    }
+  ],
+  "finalProject": {
+    "title": "Retrouver un fichier",
+    "description": "Utiliser le terminal pour retrouver un fichier dans un répertoire de travail.",
+    "constraints": []
+  }
+}

@@ -1,5 +1,5 @@
 package openai
 
-import "github.com/Grimmjow06100/course-ai/backend/internal/contract"
+import "github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 
-var _ contract.CourseAIGenerator = (*CourseAIGenerator)(nil)
+var _ courseai.LLMProvider = (*Provider)(nil)

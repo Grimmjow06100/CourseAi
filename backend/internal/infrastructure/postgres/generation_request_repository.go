@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	dbsqlc "github.com/Grimmjow06100/course-ai/backend/internal/db/sqlc"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/google/uuid"
@@ -166,13 +166,13 @@ func (r *GenerationRequestRepository) ListGenerationRequests(ctx context.Context
 		status = &value
 	}
 	totalItems, err := r.queries.CountGenerationRequestsByOwner(ctx, dbsqlc.CountGenerationRequestsByOwnerParams{
-		ClerkUserID: strings.TrimSpace(filters.ClerkUserID), PipelineStatus: status,
+		OwnerID: strings.TrimSpace(filters.OwnerID), PipelineStatus: status,
 	})
 	if err != nil {
 		return contract.Page[contract.GenerationSummary]{}, err
 	}
 	rows, err := r.queries.ListGenerationRequestsByOwner(ctx, dbsqlc.ListGenerationRequestsByOwnerParams{
-		ClerkUserID: strings.TrimSpace(filters.ClerkUserID), PipelineStatus: status,
+		OwnerID: strings.TrimSpace(filters.OwnerID), PipelineStatus: status,
 		OffsetRows: int32((pagination.Page - 1) * pagination.PageSize), LimitRows: int32(pagination.PageSize),
 	})
 	if err != nil {
@@ -210,9 +210,9 @@ func (r *GenerationRequestRepository) ListGenerationRequests(ctx context.Context
 	}, nil
 }
 
-func (r *GenerationRequestRepository) GetGenerationAdmissionUsage(ctx context.Context, clerkUserID string, createdSince time.Time) (contract.GenerationAdmissionUsage, error) {
+func (r *GenerationRequestRepository) GetGenerationAdmissionUsage(ctx context.Context, ownerID string, createdSince time.Time) (contract.GenerationAdmissionUsage, error) {
 	row, err := r.queries.GetGenerationAdmissionUsage(ctx, dbsqlc.GetGenerationAdmissionUsageParams{
-		ClerkUserID: strings.TrimSpace(clerkUserID), CreatedSince: createdSince,
+		OwnerID: strings.TrimSpace(ownerID), CreatedSince: createdSince,
 	})
 	if err != nil {
 		return contract.GenerationAdmissionUsage{}, err
@@ -287,7 +287,7 @@ func generationRequestBaseFromSQLC(row dbsqlc.GenerationRequest) (domain.Generat
 		return domain.GenerationRequest{}, err
 	}
 	request := domain.GenerationRequest{
-		GenerationAttempt: int(row.GenerationAttempt), ID: row.ID, ClerkUserID: row.ClerkUserID,
+		GenerationAttempt: int(row.GenerationAttempt), ID: row.ID, OwnerID: row.OwnerID,
 		InitialUserPrompt: row.InitialUserPrompt, PipelineStatus: status, CurrentStep: row.CurrentStep,
 		FailureMessage: row.FailureMessage, StartedAt: row.StartedAt, CompletedAt: row.CompletedAt,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
@@ -334,7 +334,7 @@ func createGenerationRequestParams(request domain.GenerationRequest) (dbsqlc.Cre
 		return dbsqlc.CreateGenerationRequestParams{}, err
 	}
 	return dbsqlc.CreateGenerationRequestParams{
-		GenerationAttempt: int32(request.GenerationAttempt), ID: request.ID, ClerkUserID: request.ClerkUserID,
+		GenerationAttempt: int32(request.GenerationAttempt), ID: request.ID, OwnerID: request.OwnerID,
 		InitialUserPrompt: request.InitialUserPrompt, PipelineStatus: dbsqlc.GenerationPipelineStatus(request.PipelineStatus),
 		CurrentStep: request.CurrentStep, FailureMessage: request.FailureMessage, StartedAt: request.StartedAt,
 		CompletedAt: request.CompletedAt, ConfirmedBrief: brief, CreatedAt: request.CreatedAt, UpdatedAt: request.UpdatedAt,
@@ -347,7 +347,7 @@ func updateGenerationRequestParams(request domain.GenerationRequest) (dbsqlc.Upd
 		return dbsqlc.UpdateGenerationRequestParams{}, err
 	}
 	return dbsqlc.UpdateGenerationRequestParams{
-		GenerationAttempt: int32(request.GenerationAttempt), ClerkUserID: request.ClerkUserID,
+		GenerationAttempt: int32(request.GenerationAttempt), OwnerID: request.OwnerID,
 		InitialUserPrompt: request.InitialUserPrompt, PipelineStatus: dbsqlc.GenerationPipelineStatus(request.PipelineStatus),
 		CurrentStep: request.CurrentStep, FailureMessage: request.FailureMessage, StartedAt: request.StartedAt,
 		CompletedAt: request.CompletedAt, ConfirmedBrief: brief, UpdatedAt: request.UpdatedAt, ID: request.ID,

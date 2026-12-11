@@ -13,7 +13,7 @@
     "lint": "node eslint/architecture.check.mjs && eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "api:generate": "openapi-typescript ../backend/internal/infrastructure/http/apidocs/openapi.json -o src/shared/api/schema.gen.ts",
+    "api:generate": "openapi-typescript ../backend/internal/delivery/http/apidocs/openapi.json -o src/shared/api/schema.gen.ts",
     "api:check": "npm run api:generate && git diff --exit-code -- src/shared/api/schema.gen.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -22,8 +22,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@clerk/localizations": "^4.16.0",
-    "@clerk/react": "^6.15.1",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@hookform/resolvers": "^5.9.1",
@@ -38,6 +36,7 @@
     "i18next-browser-languagedetector": "^8.2.1",
     "lucide-react": "^1.41.0",
     "mermaid": "^11.17.2",
+    "oidc-client-ts": "^3.5.0",
     "openapi-fetch": "^0.17.0",
     "prism-react-renderer": "^2.4.1",
     "radix-ui": "^1.6.7",
@@ -46,6 +45,7 @@
     "react-hook-form": "^7.87.0",
     "react-i18next": "^17.0.13",
     "react-markdown": "^10.1.0",
+    "react-oidc-context": "^3.3.1",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
     "sonner": "^2.0.8",

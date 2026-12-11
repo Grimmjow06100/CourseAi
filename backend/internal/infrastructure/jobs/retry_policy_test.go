@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
-	openaiinfra "github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/openai"
+	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -77,7 +77,7 @@ func TestRetryPolicyClassifiesInfrastructureAndApplicationErrors(t *testing.T) {
 		{name: "requirements expired", cause: domain.ErrQuestionnaireTimeout, want: false},
 		{name: "requirements limit", cause: domain.ErrQuestionnaireLimitReached, want: false},
 		{name: "lifecycle transition", cause: domain.ErrInvalidStatusTransition, want: false},
-		{name: "invalid model output", cause: openaiinfra.ErrInvalidModelOutput, want: true},
+		{name: "invalid model output", cause: courseai.ErrInvalidModelOutput, want: true},
 		{name: "postgres connection", cause: &pgconn.PgError{Code: "08006"}, want: true},
 		{name: "domain validation", cause: domain.ErrBlankField, want: false},
 		{name: "explicit permanent", cause: explicitRetryError{retryable: false}, want: false},

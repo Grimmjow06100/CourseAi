@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/google/uuid"
 )
 
-func TestSameGenerationJobOperationUsesSemanticJSONEquality(t *testing.T) {
+func TestEnqueueReplayUsesSemanticJSONEquality(t *testing.T) {
 	t.Parallel()
 
 	requestID := uuid.New()
@@ -25,12 +25,12 @@ func TestSameGenerationJobOperationUsesSemanticJSONEquality(t *testing.T) {
 	candidate := existing
 	candidate.Payload = json.RawMessage(`{ "force": true, "lessonId": "one" }`)
 
-	if !sameGenerationJobOperation(existing, candidate) {
+	if !matchesEnqueueReplay(existing, candidate) {
 		t.Fatal("equivalent JSON objects should describe the same operation")
 	}
 
 	candidate.Payload = json.RawMessage(`{"lessonId":"two","force":true}`)
-	if sameGenerationJobOperation(existing, candidate) {
+	if matchesEnqueueReplay(existing, candidate) {
 		t.Fatal("different payloads should cause an idempotency conflict")
 	}
 }
@@ -43,8 +43,8 @@ func TestGenerationJobFailureUsesTypedErrorCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generation job failure: %v", err)
 	}
-	if code != cause.code || message != cause.message {
-		t.Fatalf("failure = (%q, %q), want (%q, %q)", code, message, cause.code, cause.message)
+	if code != cause.code || message != "generation job failed (openai_rate_limit)" {
+		t.Fatalf("unsafe or unexpected diagnostic: (%q, %q)", code, message)
 	}
 }
 

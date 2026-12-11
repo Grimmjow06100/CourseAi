@@ -2,11 +2,37 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+func TestNormalizeGenerationPrompt(t *testing.T) {
+	t.Parallel()
+
+	prompt := strings.Repeat("é", 4000)
+	tests := []struct {
+		name string
+		raw  string
+		want string
+		err  error
+	}{
+		{name: "canonical form", raw: "  Apprendre\tGo\n en équipe  ", want: "Apprendre Go en équipe"},
+		{name: "blank", raw: "  \t\n", err: ErrPromptRequired},
+		{name: "limit counts characters", raw: " " + prompt + " ", want: prompt},
+		{name: "validate before collapsing spaces", raw: "a" + strings.Repeat(" ", 4000) + "b", err: ErrPromptTooLong},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NormalizeGenerationPrompt(tt.raw)
+			if got != tt.want || !errors.Is(err, tt.err) {
+				t.Fatalf("unexpected normalized result of %d bytes: error = %v, want %v", len(got), err, tt.err)
+			}
+		})
+	}
+}
 
 func TestGenerationRequestConfirmsSessionDraftBeforeGeneration(t *testing.T) {
 	t.Parallel()

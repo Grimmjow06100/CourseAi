@@ -24,7 +24,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18.3
         env:
           POSTGRES_DB: course_ai
           POSTGRES_USER: course_ai

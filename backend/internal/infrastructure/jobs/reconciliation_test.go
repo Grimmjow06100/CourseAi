@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/google/uuid"
 )
@@ -35,12 +35,20 @@ func (q *reconciliationQueue) MarkFailureHandled(_ context.Context, id uuid.UUID
 }
 
 type reconciliationExecutor struct {
-	mu        sync.Mutex
-	handled   []uuid.UUID
-	handleErr error
+	mu              sync.Mutex
+	handled         []uuid.UUID
+	handleErr       error
+	completionLimit int
 }
 
 func (*reconciliationExecutor) Execute(context.Context, domain.GenerationJob) error { return nil }
+
+func (e *reconciliationExecutor) ReconcileCompletedGenerations(_ context.Context, limit int) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.completionLimit = limit
+	return nil
+}
 
 func (e *reconciliationExecutor) HandleTerminalFailure(_ context.Context, job domain.GenerationJob, _ error) error {
 	e.mu.Lock()
@@ -82,6 +90,9 @@ func TestWorkerLeavesFailureUnmarkedWhenStateSynchronizationFails(t *testing.T) 
 	if len(queue.handled) != 0 {
 		t.Fatalf("failure must remain available for retry, markers = %v", queue.handled)
 	}
+	if executor.completionLimit != pool.config.ReconciliationBatch {
+		t.Fatalf("completion reconciliation did not run, limit = %d", executor.completionLimit)
+	}
 }
 
 func failedTestJob(t *testing.T, now time.Time) domain.GenerationJob {
@@ -102,5 +113,5 @@ func failedTestJob(t *testing.T, now time.Time) domain.GenerationJob {
 	return job
 }
 
-var _ contract.GenerationJobFailureReconciler = (*reconciliationQueue)(nil)
-var _ contract.GenerationJobFailureHandler = (*reconciliationExecutor)(nil)
+var _ contract.GenerationJobExecutionStore = (*reconciliationQueue)(nil)
+var _ contract.GenerationJobExecutor = (*reconciliationExecutor)(nil)

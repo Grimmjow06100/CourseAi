@@ -30,26 +30,28 @@ Le backend Go contient aujourd'hui :
 
 - un modele de domaine pour `Course`, `Module`, `Lesson` et `GenerationRequest` ;
 - des contracts applicatifs pour les repositories, l'identite, les transactions et la generation IA ;
-- une couche service avec autorisation Clerk, catalogue, commandes de generation et executeur de jobs ;
+- une couche service avec autorisation par propriétaire, catalogue, commandes de generation et executeur de jobs ;
 - une infrastructure PostgreSQL basee sur `pgx` ;
-- un adapter OpenAI qui implemente `contract.CourseAIGenerator` avec Structured Outputs ;
+- un générateur de cours qui implémente `contract.CourseAIGenerator`, avec
+  les fournisseurs OpenAI, Amazon Bedrock et mock ;
 - une implementation `PromptStore` dans l'infrastructure ;
 - des migrations SQL Goose ;
 - une API HTTP Gin avec commandes asynchrones, statut de jobs, CORS et arret gracieux ;
 - une queue PostgreSQL durable avec worker pool, leases, heartbeat, retries et reprise apres redemarrage ;
 - des logs JSON structures pour chaque worker et chaque issue de job, avec correlation, tentative et duree ;
-- une authentification Clerk avec ownership des demandes, jobs et formations ;
+- une authentification Cognito avec ownership des demandes, jobs et formations ;
 - une base PostgreSQL locale via Docker Compose.
 
-La generation IA est cablee dans le service separe `cmd/worker/app.go` via `internal/infrastructure/openai` et les prompts Markdown de `backend/prompts`.
+Le worker assemble le générateur de cours, le fournisseur LLM sélectionné
+et les prompts Markdown de `backend/prompts`.
 
 ## Stack
 
 - Backend : Go, Gin, pgx, Goose
 - Base de donnees : PostgreSQL 16
-- Auth : Clerk et session token bearer
-- IA : OpenAI SDK Responses API avec Structured Outputs
-- Frontend : React, Vite, TanStack Router/Query, Clerk, Tailwind et shadcn/ui dans `frontend/`
+- Auth : Cognito et jeton d'accès bearer
+- IA : OpenAI Responses API, Bedrock Converse et scénario local mock
+- Frontend : React, Vite, TanStack Router/Query, OIDC, Tailwind et shadcn/ui dans `frontend/`
 - Infra locale : Docker Compose pour PostgreSQL
 
 ## Structure du repo
@@ -64,10 +66,12 @@ La generation IA est cablee dans le service separe `cmd/worker/app.go` via `inte
 │   │   ├── domain/       # entites et regles metier pures
 │   │   ├── service/      # use cases applicatifs
 │   │   ├── infrastructure/
-│   │   │   ├── auth/     # configuration de la verification des sessions Clerk
+│   │   │   ├── auth/     # adaptateur Cognito et clés de signature
 │   │   │   ├── clock/    # horloge systeme
 │   │   │   ├── http/     # Gin router, handlers, DTOs, middlewares
-│   │   │   ├── openai/   # adapter CourseAIGenerator
+│   │   │   ├── courseai/ # générateur de cours et port LLMProvider
+│   │   │   ├── mockllm/  # scénario de génération local
+│   │   │   ├── openai/   # adaptateur Responses API
 │   │   │   ├── postgres/ # repositories pgx et unit of work
 │   │   │   └── prompts/  # implementation PromptStore
 │   │   ├── config/       # chargement des variables d'environnement
@@ -89,7 +93,8 @@ La generation IA est cablee dans le service separe `cmd/worker/app.go` via `inte
 - Go 1.27.4 ou ultérieur
 - Docker Desktop
 - Goose CLI pour les migrations
-- Une cle OpenAI valide
+- Une clé OpenAI valide pour le mode OpenAI
+- Un profil AWS authentifié et un modèle compatible Converse et Structured Outputs pour le mode Bedrock. [Configuration du worker](backend/README.md#générer-avec-amazon-bedrock)
 - Node.js 24.x pour l’atelier frontend
 
 Installer Goose si besoin :
@@ -106,6 +111,12 @@ Depuis la racine du projet :
 Copy-Item .env.example .env
 docker compose up -d
 ```
+
+PostgreSQL 18 utilise le volume `postgres18_data`, monté sur
+`/var/lib/postgresql`. Pour reprendre les données d’un ancien volume
+`postgres_data` créé avec PostgreSQL 16 ou 17, démarrez une copie avec sa
+version d’origine et exportez la base avec `pg_dump`. Restaurez le dump dans
+PostgreSQL 18 et conservez l’ancien volume jusqu’à validation de la reprise.
 
 Puis cote backend Go :
 
@@ -185,11 +196,12 @@ DB_HEALTH_CHECK_PERIOD=1m
 GOOSE_DRIVER=postgres
 GOOSE_DBSTRING=postgresql://course_ai:course_ai_password@localhost:5433/course_ai?sslmode=disable
 GOOSE_MIGRATION_DIR=./migrations
+LLM_PROVIDER=openai
 PROMPTS_DIR=./prompts
-CLERK_SECRET_KEY=sk_test_xxx
-CLERK_AUTHORIZED_PARTIES=http://localhost:5173
+COGNITO_ISSUER=https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_EXAMPLE
+COGNITO_CLIENT_ID=replace-with-public-app-client-id
 OPENAI_API_KEY=sk-your-api-key
-CORS_ALLOWED_ORIGINS=http://localhost:5173
+CORS_ALLOWED_ORIGINS=http://localhost:5173,https://localhost:5173
 GENERATION_WORKER_ENABLED=true
 GENERATION_WORKER_CONCURRENCY=1
 OPENAI_MAX_RETRIES=0
@@ -199,13 +211,18 @@ GENERATION_MAX_DAILY_PER_USER=10
 
 ```
 
-`OPENAI_API_KEY` est requise uniquement pour le service worker, qui execute les jobs de generation IA.
+Le worker demande `OPENAI_API_KEY` et `OPENAI_MODEL` en mode `openai`.
+Pour tester le parcours de génération avec des réponses déterministes,
+utiliser `LLM_PROVIDER=mock`. [Démarrage du worker mock](backend/README.md#générer-localement-avec-le-fournisseur-mock)
 
 ## Routes HTTP
 
 La référence détaillée et directement testable se trouve dans Swagger UI. La liste suivante sert d'aperçu rapide.
 
-Toutes les routes metier `/api` exigent un session token Clerk dans `Authorization: Bearer <token>`. `/health`, `/health/live`, `/health/ready` et les preflights CORS restent publics.
+Toutes les routes metier `/api` exigent un jeton d'accès Cognito dans `Authorization: Bearer <token>`. `/health`, `/health/live`, `/health/ready` et les preflights CORS restent publics.
+
+`GET /api/session` vérifie le jeton et retourne `204` si la session est
+acceptée. Voir [la connexion locale de la SPA](frontend/README.md#connexion-cognito).
 
 Catalogue de cours :
 
@@ -245,14 +262,14 @@ GET  /api/generation-jobs/:jobID
 `POST /api/generations/:requestID/structure/retry` relance uniquement l'etape structure sur une request `failed` dont l'echec vient de `architecture_generation` ou `lesson_plan_generation`; la route ne prend pas de body et les donnees partielles sont supprimees avant relance.
 `POST /api/generations/lessons/:lessonID/content` et `POST /api/generations/modules/:moduleID/contents` retournent aussi `202`; suivre leur etat avec `GET /api/generation-jobs/:jobID`.
 
-Le header `Idempotency-Key` est recommande sur `POST /api/generations` et est scope par Clerk User ID. Toutes les migrations Goose, jusqu'a la migration la plus récente du dossier `backend/migrations` (`00017_generation_request_timestamps.sql` au moment de cette mise à jour), doivent être appliquées avant le démarrage.
+Le header `Idempotency-Key` est recommande sur `POST /api/generations` et est limité à un seul propriétaire authentifié. Toutes les migrations Goose, jusqu'a la migration la plus récente du dossier `backend/migrations` (`00018_neutral_ownership.sql` au moment de cette mise à jour), doivent être appliquées avant le démarrage.
 
 ## Exemples rapides
 
-Pour appeler une route métier, fournir un jeton de session Clerk :
+Pour appeler une route métier, fournir un jeton d'accès Cognito :
 
 ```http
-Authorization: Bearer <session-token-clerk>
+Authorization: Bearer <access-token>
 ```
 
 Demarrer l'analyse asynchrone d'une demande de formation :

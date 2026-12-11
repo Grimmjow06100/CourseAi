@@ -3,10 +3,15 @@ package postgres
 import (
 	"context"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
+	"github.com/Grimmjow06100/course-ai/backend/internal/shared/diagnostic"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Repositories exposes PostgreSQL implementations behind the application contract.
@@ -44,7 +49,7 @@ func (r *Repositories) GenerationRequests() contract.GenerationRequestRepository
 	return r.generationRequests
 }
 
-func (r *Repositories) GenerationJobs() contract.TransactionalGenerationJobQueue {
+func (r *Repositories) GenerationJobs() contract.GenerationJobStore {
 	return r.generationJobs
 }
 
@@ -77,7 +82,13 @@ func NewUnitOfWork(pool *pgxpool.Pool) *UnitOfWork {
 	return &UnitOfWork{pool: pool}
 }
 
-func (u *UnitOfWork) WithinTx(ctx context.Context, fn func(ctx context.Context, repositories contract.TransactionalRepositories) error) error {
+func (u *UnitOfWork) WithinTx(ctx context.Context, fn func(ctx context.Context, repositories contract.TransactionalRepositories) error) (err error) {
+	ctx, span := otel.Tracer("courseai.postgres").Start(ctx, "postgresql transaction",
+		trace.WithAttributes(attribute.String("db.system.name", "postgresql")))
+	defer func() {
+		observability.MarkError(span, diagnostic.Code(err))
+		span.End()
+	}()
 	tx, err := u.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return errtrace.Wrap(err, "begin PostgreSQL transaction")

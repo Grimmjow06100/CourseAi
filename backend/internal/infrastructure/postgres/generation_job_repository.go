@@ -7,9 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	dbsqlc "github.com/Grimmjow06100/course-ai/backend/internal/db/sqlc"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
+	"github.com/Grimmjow06100/course-ai/backend/internal/shared/diagnostic"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/jsonutil"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/pointer"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
@@ -39,14 +41,40 @@ func NewGenerationJobRepository(db DBTX) *GenerationJobRepository {
 	return &GenerationJobRepository{queries: dbsqlc.New(db)}
 }
 
+func (r *GenerationJobRepository) Supersede(ctx context.Context, id uuid.UUID, version int) error {
+	n, err := r.queries.SupersedeGenerationOperation(ctx, dbsqlc.SupersedeGenerationOperationParams{ID: id, OperationVersion: int32(version)})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return contract.ErrGenerationJobIdempotencyConflict
+	}
+	return nil
+}
+
+func (r *GenerationJobRepository) RetireAnalysis(ctx context.Context, id uuid.UUID, version int, now time.Time) error {
+	n, err := r.queries.RetireRequirementsAnalysis(ctx, dbsqlc.RetireRequirementsAnalysisParams{ID: id, OperationVersion: int32(version), CompletedAt: now})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return contract.ErrGenerationJobIdempotencyConflict
+	}
+	return nil
+}
+
 func (r *GenerationJobRepository) Enqueue(ctx context.Context, job domain.GenerationJob) (domain.GenerationJob, error) {
 	if err := validateQueuedGenerationJob(job); err != nil {
 		return domain.GenerationJob{}, err
 	}
 
-	row, err := r.queries.EnqueueGenerationJob(ctx, enqueueGenerationJobParams(job))
+	params := enqueueGenerationJobParams(job)
+	if parent := observability.TraceParent(ctx); parent != "" {
+		params.TraceParent = &parent
+	}
+	row, err := r.queries.EnqueueGenerationJob(ctx, params)
 	if err == nil {
-		return generationJobFromSQLC(row)
+		return generationJobFromSQLC(dbsqlc.GenerationJob(row))
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return domain.GenerationJob{}, err
@@ -63,7 +91,7 @@ func (r *GenerationJobRepository) Enqueue(ctx context.Context, job domain.Genera
 	if findErr != nil {
 		return domain.GenerationJob{}, findErr
 	}
-	if !sameGenerationJobOperation(existing, job) {
+	if !matchesEnqueueReplay(existing, job) {
 		return domain.GenerationJob{}, contract.ErrGenerationJobIdempotencyConflict
 	}
 	return existing, nil
@@ -103,13 +131,13 @@ func (r *GenerationJobRepository) ListByRequestID(ctx context.Context, requestID
 	return generationJobsFromSQLC(rows)
 }
 
-func (r *GenerationJobRepository) ClaimNext(ctx context.Context, workerID string, lockedUntil time.Time) (domain.GenerationJob, error) {
+func (r *GenerationJobRepository) ClaimNext(ctx context.Context, workerID string, lockedUntil time.Time) (contract.ClaimedJob, error) {
 	workerID = strings.TrimSpace(workerID)
 	if workerID == "" {
-		return domain.GenerationJob{}, fmt.Errorf("%w: worker id", domain.ErrBlankField)
+		return contract.ClaimedJob{}, fmt.Errorf("%w: worker id", domain.ErrBlankField)
 	}
 	if lockedUntil.IsZero() {
-		return domain.GenerationJob{}, fmt.Errorf("%w: locked until", domain.ErrBlankField)
+		return contract.ClaimedJob{}, fmt.Errorf("%w: locked until", domain.ErrBlankField)
 	}
 
 	row, err := r.queries.ClaimNextGenerationJob(ctx, dbsqlc.ClaimNextGenerationJobParams{
@@ -117,9 +145,10 @@ func (r *GenerationJobRepository) ClaimNext(ctx context.Context, workerID string
 		LockedUntil: pointer.To(lockedUntil),
 	})
 	if err != nil {
-		return domain.GenerationJob{}, mapNoRows(err, contract.ErrGenerationJobUnavailable)
+		return contract.ClaimedJob{}, mapNoRows(err, contract.ErrGenerationJobUnavailable)
 	}
-	return generationJobFromSQLC(row)
+	job, err := generationJobFromSQLC(row)
+	return contract.ClaimedJob{GenerationJob: job, TraceParent: pointer.Value(row.TraceParent)}, err
 }
 
 func (r *GenerationJobRepository) RenewLease(ctx context.Context, claim domain.JobClaim, lockedUntil time.Time) error {
@@ -167,8 +196,8 @@ func (r *GenerationJobRepository) Retry(ctx context.Context, claim domain.JobCla
 	}
 	rows, err := r.queries.RetryGenerationJob(ctx, dbsqlc.RetryGenerationJobParams{
 		RetryAt:      retryAt,
-		ErrorCode:    &errorCode,
-		ErrorMessage: &errorMessage,
+		ErrorCode:    errorCode,
+		ErrorMessage: errorMessage,
 		ID:           claim.JobID,
 		WorkerID:     textutil.TrimmedPointer(claim.WorkerID),
 		AttemptCount: int32(claim.AttemptCount),
@@ -190,7 +219,7 @@ func (r *GenerationJobRepository) Fail(ctx context.Context, claim domain.JobClai
 	rows, err := r.queries.FailGenerationJob(ctx, dbsqlc.FailGenerationJobParams{
 		FailedAt:     pointer.To(failedAt),
 		ErrorCode:    &errorCode,
-		ErrorMessage: &errorMessage,
+		ErrorMessage: errorMessage,
 		ID:           claim.JobID,
 		WorkerID:     textutil.TrimmedPointer(claim.WorkerID),
 		AttemptCount: int32(claim.AttemptCount),
@@ -222,7 +251,7 @@ func (r *GenerationJobRepository) RequeueExpired(ctx context.Context, now time.T
 	if now.IsZero() {
 		return 0, fmt.Errorf("%w: requeued at", domain.ErrBlankField)
 	}
-	return r.queries.RequeueExpiredGenerationJobs(ctx, now)
+	return r.queries.RequeueExpiredGenerationJobs(ctx)
 }
 
 func (r *GenerationJobRepository) CountPendingWithAdmissionLock(ctx context.Context) (int64, error) {
@@ -267,6 +296,9 @@ func (r *GenerationJobRepository) PurgeTerminalBefore(ctx context.Context, cutof
 	if _, err := r.queries.PurgeGenerationRetryReceiptsBefore(ctx, dbsqlc.PurgeGenerationRetryReceiptsBeforeParams{Cutoff: cutoff, LimitRows: int32(limit)}); err != nil {
 		return 0, err
 	}
+	if _, err := r.queries.PurgeGenerationJobPublicationsBefore(ctx, dbsqlc.PurgeGenerationJobPublicationsBeforeParams{Cutoff: &cutoff, LimitRows: int32(limit)}); err != nil {
+		return 0, err
+	}
 	return r.queries.PurgeTerminalGenerationJobsBefore(ctx, dbsqlc.PurgeTerminalGenerationJobsBeforeParams{Cutoff: cutoff, LimitRows: int32(limit)})
 }
 
@@ -286,6 +318,7 @@ func (r *GenerationJobRepository) GetQueueMetrics(ctx context.Context) (contract
 		Queued: row.Queued, RetryScheduled: row.RetryScheduled, Running: row.Running,
 		Completed: row.Completed, Failed: row.Failed, Cancelled: row.Cancelled,
 		ExpiredLeases: row.ExpiredLeases, UnreconciledFailures: row.UnreconciledFailures,
+		Due: row.Due, OldestDueSeconds: row.OldestDueSeconds,
 	}, nil
 }
 
@@ -329,11 +362,8 @@ func enqueueGenerationJobParams(job domain.GenerationJob) dbsqlc.EnqueueGenerati
 	}
 }
 
-func sameGenerationJobOperation(existing, candidate domain.GenerationJob) bool {
-	return existing.RequestID == candidate.RequestID && existing.GenerationAttempt == candidate.GenerationAttempt &&
-		existing.Kind == candidate.Kind &&
-		pointer.Equal(existing.TargetID, candidate.TargetID) &&
-		jsonutil.EqualObjects(existing.Payload, candidate.Payload)
+func matchesEnqueueReplay(existing, candidate domain.GenerationJob) bool {
+	return existing.SameOperation(candidate) && jsonutil.EqualObjects(existing.Payload, candidate.Payload)
 }
 
 func requireGenerationJobClaim(rows int64, err error) error {
@@ -346,26 +376,15 @@ func requireGenerationJobClaim(rows int64, err error) error {
 	return nil
 }
 
-type generationJobErrorCoder interface {
-	ErrorCode() string
-}
-
 func generationJobFailure(cause error) (string, string, error) {
 	if cause == nil {
 		return "", "", fmt.Errorf("%w: generation job failure", domain.ErrBlankField)
 	}
-	code := defaultGenerationJobErrorCode
-	var coded generationJobErrorCoder
-	if errors.As(cause, &coded) {
-		if candidate := strings.TrimSpace(coded.ErrorCode()); candidate != "" {
-			code = candidate
-		}
+	code := diagnostic.Code(cause)
+	if code == "operation_failed" {
+		code = defaultGenerationJobErrorCode
 	}
-	message := strings.TrimSpace(cause.Error())
-	if message == "" {
-		message = "generation job failed without an error message"
-	}
-	return code, message, nil
+	return code, "generation job failed (" + code + ")", nil
 }
 
 func nullableUUID(value *uuid.UUID) pgtype.UUID {

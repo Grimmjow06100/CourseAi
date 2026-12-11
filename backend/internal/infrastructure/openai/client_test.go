@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 	"github.com/google/uuid"
 	openaisdk "github.com/openai/openai-go/v3"
@@ -28,6 +29,10 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 		"lessons prompt":      `{"moduleOrder":1,"moduleTitle":"Basics","lessons":[{"order":1,"title":"Filesystem","type":"theory","estimatedDuration":20,"learningGoal":"Navigate","requiresDiagram":false,"technicalKeywords":["ls"]}]}`,
 		"content prompt":      `{"contentMarkdown":"# Filesystem","exercises":[],"quizzes":[]}`,
 	}
+	schemas := map[string]string{
+		"analysis prompt": courseai.AnalysisSchemaName, "architecture prompt": courseai.ArchitectureSchemaName,
+		"lessons prompt": courseai.LessonPlanSchemaName, "content prompt": courseai.LessonContentSchemaName,
+	}
 	var mutex sync.Mutex
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,12 +42,17 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 			return
 		}
 		var body struct {
-			Instructions string `json:"instructions"`
-			Store        bool   `json:"store"`
-			Text         struct {
+			Instructions    string `json:"instructions"`
+			Input           string `json:"input"`
+			Model           string `json:"model"`
+			Store           *bool  `json:"store"`
+			MaxOutputTokens int64  `json:"max_output_tokens"`
+			PromptCacheKey  string `json:"prompt_cache_key"`
+			Text            struct {
 				Format struct {
 					Type   string `json:"type"`
 					Strict bool   `json:"strict"`
+					Name   string `json:"name"`
 				} `json:"format"`
 			} `json:"text"`
 		}
@@ -57,8 +67,12 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if body.Store || body.Text.Format.Type != "json_schema" || !body.Text.Format.Strict {
-			t.Errorf("structured output request is not strict: %+v", body)
+		if body.Store == nil || *body.Store || body.Text.Format.Type != "json_schema" || !body.Text.Format.Strict || body.Text.Format.Name != schemas[body.Instructions] {
+			t.Errorf("unexpected structured output options: %+v", body.Text.Format)
+		}
+		if body.Model != "test-model" || body.MaxOutputTokens != 500 || !json.Valid([]byte(body.Input)) ||
+			!strings.HasPrefix(body.PromptCacheKey, "course-ai:test-model:") || !strings.HasSuffix(body.PromptCacheKey, ":v1") {
+			t.Error("model, token budget, JSON input or cache key changed")
 		}
 		mutex.Lock()
 		requests++
@@ -81,7 +95,8 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 		"analysis": "analysis prompt", "architecture": "architecture prompt",
 		"lessons": "lessons prompt", "lesson-content": "content prompt",
 	}}
-	generator := NewCourseAIGenerator(&client, prompts, Config{Model: "test-model", MaxOutputTokens: 500})
+	provider := NewProvider(&client, Config{Model: "test-model", MaxOutputTokens: 500})
+	generator := courseai.NewGenerator(provider, prompts)
 	ctx := context.Background()
 
 	session, err := domain.NewRequirementsSession(uuid.New(), uuid.New(), domain.DefaultQuestionnairePolicy(), time.Now())
@@ -119,17 +134,12 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 	}
 }
 
-func TestCallStructuredJSONValidatesPromptStore(t *testing.T) {
+func TestProviderRequiresClient(t *testing.T) {
 	t.Parallel()
 
-	client := openaisdk.NewClient(option.WithAPIKey("test-key"))
-	generator := NewCourseAIGenerator(&client, nil, Config{})
-	if _, err := generator.callStructuredJSON(context.Background(), "analysis", map[string]string{}, "schema", analysisSchema()); !errors.Is(err, ErrMissingPromptStore) || errtrace.Stack(err) == "" {
-		t.Fatalf("missing store error = %v", err)
-	}
-	generator.prompts = testPromptStore{values: map[string]string{}}
-	if _, err := generator.callStructuredJSON(context.Background(), "analysis", map[string]string{}, "schema", analysisSchema()); err == nil || !strings.Contains(err.Error(), ErrPromptNotFound.Error()) {
-		t.Fatalf("missing prompt error = %v", err)
+	provider := NewProvider(nil, Config{})
+	if _, err := provider.GenerateStructured(t.Context(), courseai.StructuredRequest{}); !errors.Is(err, ErrMissingClient) || errtrace.Stack(err) == "" {
+		t.Fatalf("missing client error = %v", err)
 	}
 }
 
@@ -138,12 +148,4 @@ type testPromptStore struct{ values map[string]string }
 func (s testPromptStore) Get(name string) (string, bool) {
 	value, ok := s.values[name]
 	return value, ok
-}
-
-func (s testPromptStore) Names() []string {
-	names := make([]string, 0, len(s.values))
-	for name := range s.values {
-		names = append(names, name)
-	}
-	return names
 }

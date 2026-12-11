@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/shared/diagnostic"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 func (p *WorkerPool) runReaper(ctx context.Context) {
@@ -30,33 +32,28 @@ func (p *WorkerPool) requeueExpired(ctx context.Context) {
 	count, err := p.queue.RequeueExpired(ctx, p.clock.Now())
 	if err != nil {
 		if ctx.Err() == nil {
+			p.telemetry.event(ctx, "reap", diagnostic.Code(err))
 			p.logger.ErrorContext(ctx, "requeue expired generation jobs", "error", err)
 		}
 		return
 	}
+	p.telemetry.event(ctx, "reap", "success")
 	if count > 0 {
-		p.logger.Warn("expired generation job leases processed", "event", "generation_job_leases_reaped", "count", count)
+		p.logger.Warn("expired generation leases or obsolete jobs processed", "event", "generation_job_leases_reaped", "count", count)
 	}
 }
 
 func (p *WorkerPool) reconcileTerminalFailures(ctx context.Context) {
 	defer func() {
-		if reconciler, ok := p.executor.(contract.GenerationSuccessReconciler); ok {
-			if err := reconciler.ReconcileCompletedGenerations(ctx, p.config.ReconciliationBatch); err != nil {
-				p.logger.ErrorContext(ctx, "reconcile completed generation content", "event", "generation_completion_reconciliation_failed", "error", err)
-			}
+		if err := p.executor.ReconcileCompletedGenerations(ctx, p.config.ReconciliationBatch); err != nil {
+			p.telemetry.event(ctx, "reconcile_completion", diagnostic.Code(err))
+			p.logger.ErrorContext(ctx, "reconcile completed generation content", "event", "generation_completion_reconciliation_failed", "error", err)
+		} else {
+			p.telemetry.event(ctx, "reconcile_completion", "success")
 		}
 	}()
-	reconciler, ok := p.queue.(contract.GenerationJobFailureReconciler)
-	if !ok {
-		return
-	}
-	failureHandler, ok := p.executor.(contract.GenerationJobFailureHandler)
-	if !ok {
-		return
-	}
 
-	failedJobs, err := reconciler.ListUnreconciledFailures(ctx, p.config.ReconciliationBatch)
+	failedJobs, err := p.queue.ListUnreconciledFailures(ctx, p.config.ReconciliationBatch)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.logger.ErrorContext(ctx, "list unreconciled generation failures",
@@ -71,19 +68,19 @@ func (p *WorkerPool) reconcileTerminalFailures(ctx context.Context) {
 			message = strings.TrimSpace(*job.LastErrorMessage)
 		}
 		cause := errors.New(message)
-		if err := failureHandler.HandleTerminalFailure(ctx, job, cause); err != nil {
+		if err := p.executor.HandleTerminalFailure(ctx, job, cause); err != nil {
 			p.logger.ErrorContext(ctx, "reconcile terminal generation failure",
 				appendLogArgs(
-					[]any{"event", "generation_job_failure_reconciliation_failed", "job_id", job.ID.String(), "request_id", job.RequestID.String(), "job_kind", string(job.Kind)},
+					[]any{"event", "generation_job_failure_reconciliation_failed", "job_id", job.ID.String(), "generation_request_id", job.RequestID.String(), "job_kind", string(job.Kind)},
 					errorLogArgs(err),
 				)...,
 			)
 			continue
 		}
-		if err := reconciler.MarkFailureHandled(ctx, job.ID, p.clock.Now()); err != nil {
+		if err := p.queue.MarkFailureHandled(ctx, job.ID, p.clock.Now()); err != nil {
 			p.logger.ErrorContext(ctx, "mark reconciled generation failure",
 				appendLogArgs(
-					[]any{"event", "generation_job_failure_reconciliation_mark_failed", "job_id", job.ID.String(), "request_id", job.RequestID.String(), "job_kind", string(job.Kind)},
+					[]any{"event", "generation_job_failure_reconciliation_mark_failed", "job_id", job.ID.String(), "generation_request_id", job.RequestID.String(), "job_kind", string(job.Kind)},
 					errorLogArgs(err),
 				)...,
 			)
@@ -92,7 +89,7 @@ func (p *WorkerPool) reconcileTerminalFailures(ctx context.Context) {
 		p.logger.InfoContext(ctx, "terminal generation failure reconciled",
 			"event", "generation_job_failure_reconciled",
 			"job_id", job.ID.String(),
-			"request_id", job.RequestID.String(),
+			"generation_request_id", job.RequestID.String(),
 			"job_kind", string(job.Kind),
 		)
 	}
@@ -113,17 +110,13 @@ func (p *WorkerPool) runRetention(ctx context.Context) {
 }
 
 func (p *WorkerPool) purgeExpiredOperationalData(ctx context.Context) {
-	retention, ok := p.queue.(contract.GenerationJobRetention)
-	if !ok {
-		return
-	}
 	cutoff := p.clock.Now().Add(-p.config.RetentionPeriod)
-	jobs, err := retention.PurgeTerminalBefore(ctx, cutoff, p.config.RetentionBatch)
+	jobs, err := p.queue.PurgeTerminalBefore(ctx, cutoff, p.config.RetentionBatch)
 	if err != nil {
 		p.logger.ErrorContext(ctx, "purge terminal generation jobs", appendLogArgs([]any{"event", "generation_retention_jobs_failed"}, errorLogArgs(err))...)
 		return
 	}
-	rawOutputs, err := retention.PurgeRawOutputsBefore(ctx, cutoff, p.config.RetentionBatch)
+	rawOutputs, err := p.queue.PurgeRawOutputsBefore(ctx, cutoff, p.config.RetentionBatch)
 	if err != nil {
 		p.logger.ErrorContext(ctx, "purge raw generation outputs", appendLogArgs([]any{"event", "generation_retention_raw_outputs_failed"}, errorLogArgs(err))...)
 		return
@@ -153,14 +146,23 @@ func (p *WorkerPool) runMetrics(ctx context.Context) {
 }
 
 func (p *WorkerPool) logQueueMetrics(ctx context.Context) {
-	provider, ok := p.queue.(contract.GenerationQueueMetricsProvider)
-	if !ok {
-		return
-	}
-	metrics, err := provider.GetQueueMetrics(ctx)
+	metrics, err := p.queue.GetQueueMetrics(ctx)
 	if err != nil {
 		p.logger.ErrorContext(ctx, "load generation queue metrics", appendLogArgs([]any{"event", "generation_queue_metrics_failed"}, errorLogArgs(err))...)
 		return
+	}
+	p.telemetry.recordQueue(ctx, metrics)
+	p.telemetry.event(ctx, "queue_snapshot", "success")
+	if p.sqs != nil {
+		outbox, err := p.sqs.outbox.GetOutboxMetrics(ctx)
+		if err != nil {
+			p.telemetry.event(ctx, "outbox_snapshot", diagnostic.Code(err))
+			p.logger.ErrorContext(ctx, "load generation outbox metrics", "event", "generation_outbox_metrics_failed", "error", err)
+		} else {
+			p.telemetry.recordDepth(ctx, "outbox", "pending", outbox.Pending)
+			p.telemetry.oldestDue.Record(ctx, outbox.OldestDueSeconds, metric.WithAttributes(attribute.String("queue", "outbox")))
+			p.telemetry.event(ctx, "outbox_snapshot", "success")
+		}
 	}
 	p.logger.InfoContext(ctx, "generation queue metrics",
 		"event", "generation_queue_metrics",

@@ -2,7 +2,9 @@ package domain
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -14,7 +16,7 @@ import (
 type GenerationRequest struct {
 	GenerationAttempt int
 	ID                uuid.UUID
-	ClerkUserID       string
+	OwnerID           string
 	InitialUserPrompt string
 
 	PipelineStatus GenerationPipelineStatus
@@ -31,21 +33,33 @@ type GenerationRequest struct {
 	UpdatedAt time.Time
 }
 
-func NewGenerationRequest(prompt string, clerkUserID string) (GenerationRequest, error) {
-	return NewGenerationRequestWithPolicyAt(prompt, clerkUserID, DefaultQuestionnairePolicy(), time.Now())
+// NormalizeGenerationPrompt validates a new generation command and canonicalizes its stored prompt.
+func NormalizeGenerationPrompt(prompt string) (string, error) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return "", ErrPromptRequired
+	}
+	if utf8.RuneCountInString(prompt) > 4000 {
+		return "", ErrPromptTooLong
+	}
+	return normalizeText(prompt), nil
 }
 
-func NewGenerationRequestAt(prompt string, clerkUserID string, now time.Time) (GenerationRequest, error) {
-	return NewGenerationRequestWithPolicyAt(prompt, clerkUserID, DefaultQuestionnairePolicy(), now)
+func NewGenerationRequest(prompt string, ownerID string) (GenerationRequest, error) {
+	return NewGenerationRequestWithPolicyAt(prompt, ownerID, DefaultQuestionnairePolicy(), time.Now())
 }
 
-func NewGenerationRequestWithPolicy(prompt string, clerkUserID string, policy QuestionnairePolicy) (GenerationRequest, error) {
-	return NewGenerationRequestWithPolicyAt(prompt, clerkUserID, policy, time.Now())
+func NewGenerationRequestAt(prompt string, ownerID string, now time.Time) (GenerationRequest, error) {
+	return NewGenerationRequestWithPolicyAt(prompt, ownerID, DefaultQuestionnairePolicy(), now)
+}
+
+func NewGenerationRequestWithPolicy(prompt string, ownerID string, policy QuestionnairePolicy) (GenerationRequest, error) {
+	return NewGenerationRequestWithPolicyAt(prompt, ownerID, policy, time.Now())
 }
 
 func NewGenerationRequestWithPolicyAt(
 	prompt string,
-	clerkUserID string,
+	ownerID string,
 	policy QuestionnairePolicy,
 	now time.Time,
 ) (GenerationRequest, error) {
@@ -65,7 +79,7 @@ func NewGenerationRequestWithPolicyAt(
 	request := GenerationRequest{
 		GenerationAttempt:   1,
 		ID:                  requestID,
-		ClerkUserID:         normalizeText(clerkUserID),
+		OwnerID:             strings.TrimSpace(ownerID),
 		InitialUserPrompt:   normalizeText(prompt),
 		PipelineStatus:      PipelineStatusQueued,
 		RequirementsSession: &session,
@@ -123,8 +137,8 @@ func (r GenerationRequest) validateIdentity() error {
 	if r.ID == uuid.Nil {
 		return fmt.Errorf("%w: generation request id", ErrBlankField)
 	}
-	if err := validateClerkUserID(r.ClerkUserID); err != nil {
-		return fmt.Errorf("%w: generation request clerk user id", err)
+	if err := validateOwnerID(r.OwnerID); err != nil {
+		return fmt.Errorf("%w: generation request owner id", err)
 	}
 	if err := requireNotBlank("initial user prompt", r.InitialUserPrompt); err != nil {
 		return err

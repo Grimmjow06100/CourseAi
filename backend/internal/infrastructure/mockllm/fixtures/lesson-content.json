@@ -1,0 +1,39 @@
+{
+  "contentMarkdown": "# Se repérer dans le terminal\n\nLa commande `pwd` affiche le répertoire courant. La commande `ls` affiche ses entrées. Pour chercher un fichier nommé `notes.txt` sous le répertoire courant, exécute `find . -name notes.txt`.",
+  "exercises": [
+    {
+      "type": "command_line",
+      "difficulty": "beginner",
+      "title": "Retrouver notes.txt",
+      "objective": "Rechercher un fichier par son nom.",
+      "instructionsMarkdown": "Travaille dans un répertoire contenant un fichier `notes.txt`.",
+      "contentMarkdown": "Affiche le répertoire courant puis cherche `notes.txt`.",
+      "correctionMarkdown": "Exécute `pwd` puis `find . -name notes.txt`.",
+      "payload": {
+        "tasks": ["Afficher le répertoire courant", "Identifier le chemin du fichier"],
+        "resources": ["Pages de manuel de pwd et find"],
+        "starterCode": null,
+        "expectedOutput": "Un chemin se terminant par notes.txt",
+        "hints": ["Le point désigne le répertoire courant."]
+      }
+    }
+  ],
+  "quizzes": [
+    {
+      "type": "short_answer",
+      "difficulty": "beginner",
+      "title": "Vérifier la navigation",
+      "objective": "Reconnaître la commande qui affiche le répertoire courant.",
+      "questions": [
+        {
+          "order": 1,
+          "type": "short_answer",
+          "question": "Quelle commande affiche le chemin du répertoire courant ?",
+          "options": [],
+          "answer": { "answer": "pwd", "answers": [] },
+          "correction": "pwd affiche le chemin absolu du répertoire courant."
+        }
+      ]
+    }
+  ]
+}

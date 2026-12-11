@@ -1,8 +1,8 @@
 # Course AI Frontend
 
-Le frontend redémarre avec un atelier local pour développer et valider les
-composants de chat, de quiz et d’affichage d’une formation. La composition des
-pages, le routage et l’authentification viendront après leur validation.
+Le frontend expose un atelier local pour développer les composants de chat,
+de quiz et d’affichage d’une formation. Le profil connecté protège l’atelier
+par une session Cognito vérifiée par l’API Go.
 
 ## Démarrer
 
@@ -13,8 +13,52 @@ npm ci
 npm run dev
 ```
 
-Ouvrir `http://localhost:5173`. L’atelier démarre sans fichier `.env`, sans
-backend et sans compte Clerk.
+Ouvrir `http://localhost:5173` pour développer les composants avec les
+variables Cognito vides. L’atelier utilise alors des données locales.
+
+## Apparence
+
+Le menu en haut à droite propose **Système**, **Clair** et **Sombre** dans
+l’atelier et sur les écrans de connexion de l’application. Le réglage
+**Système**, sélectionné par défaut, suit les changements de ton système.
+Le navigateur mémorise le choix.
+
+## Playground du chat de génération
+
+L’accueil de l’atelier permet de décrire une formation, de compléter le
+questionnaire dans le dialogue, puis de valider le brief. Le chat suit la
+génération et affiche un aperçu des modules une fois le résultat disponible.
+
+- **Données mock.** Le scénario local couvre deux tours de questions et
+  les réponses conditionnelles. Avec Cognito déjà configuré en
+  développement, le lien « Ouvrir le playground en mode mock » sur
+  l’écran de connexion ouvre le même atelier à `/?source=mock`.
+  Pour la configuration HTTPS locale, l’adresse directe est
+  `https://localhost:5173/?source=mock`.
+- **API.** Après connexion Cognito et vérification de la session, l’atelier
+  démarre en mode API. Démarrer l’API Go et le worker pour que les demandes
+  avancent. Le worker peut utiliser le transport PostgreSQL ou SQS.
+
+« Nouvelle conversation » et le changement de source ouvrent un nouveau
+fil local. L’API conserve les demandes de génération déjà acceptées.
+
+## Connexion Cognito
+
+Configurer un client d’application public avec le flux Authorization Code,
+le scope `openid` et les URL exactes de retour et de déconnexion. Copier
+`.env.example` vers `.env.local` et renseigner l’issuer, l’identifiant public
+du client et l’URL du domaine de connexion. L’API utilise le même issuer et
+le même identifiant client. En développement, Vite transmet `/api` à
+`http://127.0.0.1:8080` par défaut. `COURSE_AI_DEV_API_URL` change la cible du
+proxy et `VITE_API_BASE_URL` sélectionne une origine d’API distincte.
+
+Pour un callback `https://localhost:5173/callback`, configurer également
+`https://localhost:5173/logout`. Vite lit le certificat de `localhost` et
+sa clé PEM dans `.local/cognito/localhost.pem` et
+`.local/cognito/localhost-key.pem` à la racine du dépôt. Le navigateur doit
+accepter ce certificat local. Démarrer l’API et ouvrir
+`https://localhost:5173` pour se connecter. Le callback et la déconnexion
+doivent servir la SPA au même niveau que la page d’accueil.
 
 ## Développer un composant
 
@@ -26,13 +70,14 @@ backend et sans compte Clerk.
    desktop. Tester les états utiles au composant, par exemple l’envoi et l’échec
    pour le chat, la correction pour le quiz et le contenu partiel pour la formation.
 
-[Architecture et ordre d’intégration](docs/architecture.md)
+[Architecture et ordre d’intégration](docs/architecture.md) · [Audit des composants shadcn/ui](docs/ui-audit.md)
 
 ## Stack et vérification
 
 React 19, TypeScript strict, Vite, Tailwind CSS 4, shadcn/ui et Geist forment le
-socle. TanStack Query, TanStack Router, Clerk, React Hook Form et Zod restent
-disponibles pour les étapes qui en ont besoin.
+socle. La session s’appuie sur `react-oidc-context` et `oidc-client-ts`.
+TanStack Query, TanStack Router, React Hook Form et Zod servent à composer
+les fonctionnalités.
 
 ```powershell
 npm run typecheck

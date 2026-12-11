@@ -138,7 +138,7 @@ func TestCourseCompletionRequiresEveryModule(t *testing.T) {
 	now := time.Unix(0, 0)
 	course, err := NewCourseAt(NewCourseParams{
 		RequestID:         uuid.New(),
-		ClerkUserID:       "user_completion_test",
+		OwnerID:           "user_completion_test",
 		Language:          CourseLanguageEN,
 		InitialUserPrompt: "Learn Go",
 		Title:             "Go",

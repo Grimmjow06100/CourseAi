@@ -27,7 +27,8 @@ func (p *WorkerPool) workerLogger(workerID string) *slog.Logger {
 func (p *WorkerPool) claimedJobLogger(job domain.GenerationJob, claim domain.JobClaim) *slog.Logger {
 	return p.workerLogger(claim.WorkerID).With(
 		"job_id", job.ID.String(),
-		"request_id", job.RequestID.String(),
+		"generation_request_id", job.RequestID.String(),
+		"generation_attempt", job.GenerationAttempt,
 		"parent_job_id", optionalUUIDLogValue(job.ParentJobID),
 		"job_kind", string(job.Kind),
 		"target_id", optionalUUIDLogValue(job.TargetID),

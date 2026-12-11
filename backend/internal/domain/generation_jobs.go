@@ -243,6 +243,19 @@ func (j GenerationJob) CanRetry() bool {
 	return j.AttemptCount < j.MaxAttempts
 }
 
+// IsCurrentForAttempt reports whether the operation is current in the given generation attempt.
+func (j GenerationJob) IsCurrentForAttempt(attempt int) bool {
+	return j.IsCurrent && j.GenerationAttempt == attempt
+}
+
+// SameOperation compares the identity of an operation independently of its version and payload.
+func (j GenerationJob) SameOperation(other GenerationJob) bool {
+	return j.RequestID == other.RequestID &&
+		j.GenerationAttempt == other.GenerationAttempt &&
+		j.Kind == other.Kind &&
+		pointer.Equal(j.TargetID, other.TargetID)
+}
+
 func (j GenerationJob) Validate() error {
 	if err := j.validateIdentityAndPayload(); err != nil {
 		return err

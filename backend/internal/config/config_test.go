@@ -15,12 +15,14 @@ func TestLoadAPIPopulatesNestedConfiguration(t *testing.T) {
 	t.Setenv("PORT", "9090")
 	t.Setenv("HTTP_READ_TIMEOUT", "12s")
 	t.Setenv("CORS_ALLOWED_ORIGINS", " https://app.example.com,https://admin.example.com ")
-	t.Setenv("CLERK_AUTHORIZED_PARTIES", "https://app.example.com")
 	t.Setenv("GENERATION_MAX_PENDING_JOBS", "750")
 
 	// Worker-only settings must not be parsed by the API process.
+	t.Setenv("LLM_PROVIDER", "invalid-and-unused")
 	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
+	t.Setenv("BEDROCK_MAX_OUTPUT_TOKENS", "invalid-and-unused")
 	t.Setenv("GENERATION_WORKER_CONCURRENCY", "invalid-and-unused")
+	t.Setenv("GENERATION_QUEUE_TRANSPORT", "invalid-and-unused")
 
 	cfg, err := LoadAPI()
 	if err != nil {
@@ -29,8 +31,8 @@ func TestLoadAPIPopulatesNestedConfiguration(t *testing.T) {
 	if cfg.HTTP.Address != ":9090" || cfg.HTTP.ReadTimeout != 12*time.Second {
 		t.Fatalf("unexpected HTTP config: %+v", cfg.HTTP)
 	}
-	if len(cfg.HTTP.AllowedOrigins) != 2 || cfg.Clerk.SecretKey != "sk_test_fixture" {
-		t.Fatalf("unexpected API security config: HTTP=%+v Clerk=%+v", cfg.HTTP, cfg.Clerk)
+	if len(cfg.HTTP.AllowedOrigins) != 2 || cfg.Cognito.ClientID != "test-client" {
+		t.Fatalf("unexpected API security config: HTTP=%+v Cognito=%+v", cfg.HTTP, cfg.Cognito)
 	}
 	if cfg.Generation.Queue.MaxPendingJobs != 750 || cfg.Database.MaxConnections != 10 {
 		t.Fatalf("unexpected nested config: %+v", cfg)
@@ -51,6 +53,7 @@ func TestLoadWorkerPopulatesNestedConfiguration(t *testing.T) {
 
 	// API-only settings must not be parsed by the worker process.
 	t.Setenv("HTTP_READ_TIMEOUT", "invalid-and-unused")
+	t.Setenv("BEDROCK_MAX_OUTPUT_TOKENS", "invalid-and-unused")
 
 	cfg, err := LoadWorker()
 	if err != nil {
@@ -59,8 +62,85 @@ func TestLoadWorkerPopulatesNestedConfiguration(t *testing.T) {
 	if cfg.Worker.HealthAddress != ":9010" || cfg.Worker.Concurrency != 2 || cfg.Worker.PollInterval != 20*time.Millisecond {
 		t.Fatalf("unexpected worker config: %+v", cfg.Worker)
 	}
-	if cfg.OpenAI.Model != "test-model" || cfg.Generation.Queue.MaxPendingJobs != 500 {
-		t.Fatalf("unexpected worker dependencies: OpenAI=%+v Generation=%+v", cfg.OpenAI, cfg.Generation)
+	if cfg.LLM.Provider != LLMProviderOpenAI || cfg.OpenAI.Model != "test-model" || cfg.Generation.Queue.MaxPendingJobs != 500 {
+		t.Fatalf("unexpected worker provider or queue configuration: provider=%q model=%q", cfg.LLM.Provider, cfg.OpenAI.Model)
+	}
+}
+
+func TestLoadWorkerMockIgnoresRemoteProviderConfiguration(t *testing.T) {
+	setWorkerEnvironment(t)
+	t.Setenv("LLM_PROVIDER", " Mock ")
+	t.Setenv("PROMPTS_DIR", " ./fixture-prompts ")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_MODEL", "")
+	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
+	t.Setenv("OPENAI_MAX_RETRIES", "invalid-and-unused")
+	t.Setenv("BEDROCK_MAX_OUTPUT_TOKENS", "invalid-and-unused")
+
+	cfg, err := LoadWorker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LLM != (LLMConfig{Provider: LLMProviderMock, PromptsDirectory: "./fixture-prompts"}) {
+		t.Fatalf("LLM configuration = %+v", cfg.LLM)
+	}
+	if cfg.OpenAI != (OpenAIConfig{}) || cfg.Bedrock != (BedrockConfig{}) {
+		t.Fatal("mock mode loaded remote provider configuration")
+	}
+}
+
+func TestLoadWorkerBedrockUsesOnlySelectedProviderConfiguration(t *testing.T) {
+	setWorkerEnvironment(t)
+	t.Setenv("LLM_PROVIDER", " Bedrock ")
+	t.Setenv("BEDROCK_MODEL_ID", " us.example.inference-profile ")
+	t.Setenv("BEDROCK_REGION", " us-east-1 ")
+	unsetEnvironment(t, "BEDROCK_MAX_OUTPUT_TOKENS")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
+
+	cfg, err := LoadWorker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := BedrockConfig{Region: "us-east-1", ModelID: "us.example.inference-profile", MaxOutputTokens: 12000}
+	if cfg.LLM.Provider != LLMProviderBedrock || cfg.Bedrock != want || cfg.OpenAI != (OpenAIConfig{}) {
+		t.Fatalf("unexpected worker configuration: provider=%q Bedrock=%+v", cfg.LLM.Provider, cfg.Bedrock)
+	}
+}
+
+func TestTelemetryConfigurationForBothServices(t *testing.T) {
+	setAPIEnvironment(t)
+	setWorkerEnvironment(t)
+	t.Setenv("TELEMETRY_ENABLED", "true")
+	t.Setenv("OTEL_LOGS_EXPORTER", "none")
+	t.Setenv("OTEL_TRACES_SAMPLER_ARG", "0.25")
+	for _, load := range []func() (Config, error){LoadAPI, LoadWorker} {
+		cfg, err := load()
+		if err != nil || cfg.Telemetry != (TelemetryConfig{Enabled: true, LogsExporter: "none", TraceSampleRatio: 0.25}) {
+			t.Fatalf("unexpected telemetry configuration: %+v, %v", cfg.Telemetry, err)
+		}
+	}
+	t.Setenv("OTEL_TRACES_SAMPLER_ARG", "2")
+	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "OTEL_TRACES_SAMPLER_ARG") {
+		t.Fatalf("expected invalid trace sampling ratio: %v", err)
+	}
+}
+
+func TestLoadWorkerRejectsInvalidBedrockConfiguration(t *testing.T) {
+	for _, test := range []struct{ key, value, diagnostic string }{
+		{"BEDROCK_MODEL_ID", " ", "BEDROCK_MODEL_ID"},
+		{"BEDROCK_MAX_OUTPUT_TOKENS", "0", "BEDROCK_MAX_OUTPUT_TOKENS"},
+		{"BEDROCK_MAX_OUTPUT_TOKENS", "many", "parse Bedrock configuration"},
+	} {
+		t.Run(test.key+test.value, func(t *testing.T) {
+			setWorkerEnvironment(t)
+			t.Setenv("LLM_PROVIDER", LLMProviderBedrock)
+			t.Setenv("BEDROCK_MODEL_ID", "test-model")
+			t.Setenv(test.key, test.value)
+			if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), test.diagnostic) {
+				t.Fatalf("LoadWorker() error = %v, want %q", err, test.diagnostic)
+			}
+		})
 	}
 }
 
@@ -97,11 +177,36 @@ func TestLoadAPIRejectsUnsafeProductionOrigin(t *testing.T) {
 	}
 }
 
+func TestLoadAPIValidatesCognitoIssuer(t *testing.T) {
+	for _, test := range []struct {
+		name, issuer, environment string
+		valid                     bool
+	}{
+		{"public issuer", "https://issuer.example/pool", "production", true},
+		{"development loopback", "http://127.0.0.1:9229/pool", "development", true},
+		{"production loopback", "http://localhost:9229/pool", "production", false},
+		{"remote cleartext", "http://issuer.example/pool", "development", false},
+		{"query", "https://issuer.example/pool?key=other", "development", false},
+		{"blank", "", "development", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setAPIEnvironment(t)
+			t.Setenv("APP_ENV", test.environment)
+			t.Setenv("CORS_ALLOWED_ORIGINS", "https://app.example.com")
+			t.Setenv("COGNITO_ISSUER", test.issuer)
+			if _, err := LoadAPI(); (err == nil) != test.valid {
+				t.Fatalf("LoadAPI() error = %v, valid = %t", err, test.valid)
+			}
+		})
+	}
+}
+
 func TestLoadWorkerRejectsInvalidExecutionConfiguration(t *testing.T) {
 	tests := []struct{ key, value string }{
 		{"GENERATION_MAX_PENDING_JOBS", "0"},
 		{"GENERATION_WORKER_ENABLED", "false"},
 		{"GENERATION_WORKER_CONCURRENCY", "0"},
+		{"LLM_PROVIDER", "unsupported"},
 		{"OPENAI_API_KEY", ""},
 		{"OPENAI_MODEL", " "},
 		{"PROMPTS_DIR", " "},
@@ -198,8 +303,8 @@ func TestLoadDotEnvAcceptsMissingFileAndRejectsMalformedLines(t *testing.T) {
 func setAPIEnvironment(t *testing.T) {
 	t.Helper()
 	t.Setenv("DATABASE_URL", "postgresql://course_ai:secret@localhost:5433/course_ai?sslmode=disable")
-	t.Setenv("CLERK_SECRET_KEY", "sk_test_fixture")
-	t.Setenv("CLERK_AUTHORIZED_PARTIES", "http://localhost:5173")
+	t.Setenv("COGNITO_ISSUER", "https://issuer.example/pool")
+	t.Setenv("COGNITO_CLIENT_ID", "test-client")
 	for _, key := range []string{"PORT", "HTTP_ADDR", "APP_ENV", "CORS_ALLOWED_ORIGINS"} {
 		t.Setenv(key, "")
 	}
@@ -207,6 +312,8 @@ func setAPIEnvironment(t *testing.T) {
 
 func setWorkerEnvironment(t *testing.T) {
 	t.Helper()
+	unsetEnvironment(t, "LLM_PROVIDER")
+	t.Setenv("GENERATION_QUEUE_TRANSPORT", TransportPostgres)
 	t.Setenv("DATABASE_URL", "postgresql://course_ai:secret@localhost:5433/course_ai?sslmode=disable")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	t.Setenv("OPENAI_MODEL", "test-model")

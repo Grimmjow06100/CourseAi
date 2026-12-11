@@ -16,7 +16,7 @@ import (
 const countCourses = `-- name: CountCourses :one
 SELECT count(*)::bigint
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -28,15 +28,15 @@ WHERE clerk_user_id = $1
 `
 
 type CountCoursesParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
+	OwnerID  string                  `db:"owner_id" json:"owner_id"`
+	Status   *CourseGenerationStatus `db:"status" json:"status"`
+	Language *CourseLanguage         `db:"language" json:"language"`
+	Search   *string                 `db:"search" json:"search"`
 }
 
 func (q *Queries) CountCourses(ctx context.Context, arg CountCoursesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countCourses,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -67,7 +67,7 @@ INSERT INTO courses (
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 )
 VALUES (
   $1,
@@ -112,7 +112,7 @@ RETURNING
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 `
 
 type CreateCourseParams struct {
@@ -135,7 +135,7 @@ type CreateCourseParams struct {
 	RawArchitectureOutput   json.RawMessage        `db:"raw_architecture_output" json:"raw_architecture_output"`
 	CreatedAt               time.Time              `db:"created_at" json:"created_at"`
 	UpdatedAt               time.Time              `db:"updated_at" json:"updated_at"`
-	ClerkUserID             string                 `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID                 string                 `db:"owner_id" json:"owner_id"`
 }
 
 func (q *Queries) CreateCourse(ctx context.Context, arg CreateCourseParams) (Course, error) {
@@ -159,7 +159,7 @@ func (q *Queries) CreateCourse(ctx context.Context, arg CreateCourseParams) (Cou
 		arg.RawArchitectureOutput,
 		arg.CreatedAt,
 		arg.UpdatedAt,
-		arg.ClerkUserID,
+		arg.OwnerID,
 	)
 	var i Course
 	err := row.Scan(
@@ -183,7 +183,7 @@ func (q *Queries) CreateCourse(ctx context.Context, arg CreateCourseParams) (Cou
 		&i.RawArchitectureOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 	)
 	return i, err
 }
@@ -253,7 +253,7 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
 WHERE id = $1
 `
@@ -282,7 +282,7 @@ func (q *Queries) GetCourseByID(ctx context.Context, id uuid.UUID) (Course, erro
 		&i.RawArchitectureOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 	)
 	return i, err
 }
@@ -309,7 +309,7 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
 WHERE request_id = $1
 `
@@ -338,7 +338,7 @@ func (q *Queries) GetCourseByRequestID(ctx context.Context, requestID uuid.UUID)
 		&i.RawArchitectureOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 	)
 	return i, err
 }
@@ -408,9 +408,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -424,17 +424,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesCreatedAtAscParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesCreatedAtAsc(ctx context.Context, arg ListCoursesCreatedAtAscParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesCreatedAtAsc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -469,7 +469,7 @@ func (q *Queries) ListCoursesCreatedAtAsc(ctx context.Context, arg ListCoursesCr
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -503,9 +503,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -519,17 +519,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesCreatedAtDescParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesCreatedAtDesc(ctx context.Context, arg ListCoursesCreatedAtDescParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesCreatedAtDesc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -564,7 +564,7 @@ func (q *Queries) ListCoursesCreatedAtDesc(ctx context.Context, arg ListCoursesC
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -598,9 +598,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -614,17 +614,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesStatusAscParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesStatusAsc(ctx context.Context, arg ListCoursesStatusAscParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesStatusAsc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -659,7 +659,7 @@ func (q *Queries) ListCoursesStatusAsc(ctx context.Context, arg ListCoursesStatu
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -693,9 +693,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -709,17 +709,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesStatusDescParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesStatusDesc(ctx context.Context, arg ListCoursesStatusDescParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesStatusDesc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -754,7 +754,7 @@ func (q *Queries) ListCoursesStatusDesc(ctx context.Context, arg ListCoursesStat
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -788,9 +788,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -804,17 +804,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesTitleAscParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesTitleAsc(ctx context.Context, arg ListCoursesTitleAscParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesTitleAsc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -849,7 +849,7 @@ func (q *Queries) ListCoursesTitleAsc(ctx context.Context, arg ListCoursesTitleA
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -883,9 +883,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -899,17 +899,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesTitleDescParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesTitleDesc(ctx context.Context, arg ListCoursesTitleDescParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesTitleDesc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -944,7 +944,7 @@ func (q *Queries) ListCoursesTitleDesc(ctx context.Context, arg ListCoursesTitle
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -978,9 +978,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -994,17 +994,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesUpdatedAtAscParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesUpdatedAtAsc(ctx context.Context, arg ListCoursesUpdatedAtAscParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesUpdatedAtAsc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -1039,7 +1039,7 @@ func (q *Queries) ListCoursesUpdatedAtAsc(ctx context.Context, arg ListCoursesUp
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -1073,9 +1073,9 @@ SELECT
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 FROM courses
-WHERE clerk_user_id = $1
+WHERE owner_id = $1
   AND ($2::course_generation_status IS NULL OR status = $2::course_generation_status)
   AND ($3::course_language IS NULL OR language = $3::course_language)
   AND (
@@ -1089,17 +1089,17 @@ LIMIT $6 OFFSET $5
 `
 
 type ListCoursesUpdatedAtDescParams struct {
-	ClerkUserID string                  `db:"clerk_user_id" json:"clerk_user_id"`
-	Status      *CourseGenerationStatus `db:"status" json:"status"`
-	Language    *CourseLanguage         `db:"language" json:"language"`
-	Search      *string                 `db:"search" json:"search"`
-	OffsetRows  int32                   `db:"offset_rows" json:"offset_rows"`
-	LimitRows   int32                   `db:"limit_rows" json:"limit_rows"`
+	OwnerID    string                  `db:"owner_id" json:"owner_id"`
+	Status     *CourseGenerationStatus `db:"status" json:"status"`
+	Language   *CourseLanguage         `db:"language" json:"language"`
+	Search     *string                 `db:"search" json:"search"`
+	OffsetRows int32                   `db:"offset_rows" json:"offset_rows"`
+	LimitRows  int32                   `db:"limit_rows" json:"limit_rows"`
 }
 
 func (q *Queries) ListCoursesUpdatedAtDesc(ctx context.Context, arg ListCoursesUpdatedAtDescParams) ([]Course, error) {
 	rows, err := q.db.Query(ctx, listCoursesUpdatedAtDesc,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Status,
 		arg.Language,
 		arg.Search,
@@ -1134,7 +1134,7 @@ func (q *Queries) ListCoursesUpdatedAtDesc(ctx context.Context, arg ListCoursesU
 			&i.RawArchitectureOutput,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ClerkUserID,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -1150,7 +1150,7 @@ const updateCourse = `-- name: UpdateCourse :one
 UPDATE courses
 SET
   request_id = $1,
-  clerk_user_id = $2,
+  owner_id = $2,
   language = $3::course_language,
   status = $4::course_generation_status,
   initial_user_prompt = $5,
@@ -1189,12 +1189,12 @@ RETURNING
   raw_architecture_output,
   created_at,
   updated_at,
-  clerk_user_id
+  owner_id
 `
 
 type UpdateCourseParams struct {
 	RequestID               uuid.UUID              `db:"request_id" json:"request_id"`
-	ClerkUserID             string                 `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID                 string                 `db:"owner_id" json:"owner_id"`
 	Language                CourseLanguage         `db:"language" json:"language"`
 	Status                  CourseGenerationStatus `db:"status" json:"status"`
 	InitialUserPrompt       string                 `db:"initial_user_prompt" json:"initial_user_prompt"`
@@ -1217,7 +1217,7 @@ type UpdateCourseParams struct {
 func (q *Queries) UpdateCourse(ctx context.Context, arg UpdateCourseParams) (Course, error) {
 	row := q.db.QueryRow(ctx, updateCourse,
 		arg.RequestID,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.Language,
 		arg.Status,
 		arg.InitialUserPrompt,
@@ -1258,7 +1258,7 @@ func (q *Queries) UpdateCourse(ctx context.Context, arg UpdateCourseParams) (Cou
 		&i.RawArchitectureOutput,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 	)
 	return i, err
 }

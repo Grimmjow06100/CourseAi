@@ -1,0 +1,24 @@
+{
+  "moduleOrder": 1,
+  "moduleTitle": "Naviguer dans le système de fichiers",
+  "lessons": [
+    {
+      "order": 1,
+      "title": "Se repérer dans le terminal",
+      "type": "theory",
+      "estimatedDuration": 10,
+      "learningGoal": "Expliquer la différence entre un chemin relatif et un chemin absolu.",
+      "requiresDiagram": false,
+      "technicalKeywords": ["pwd", "ls"]
+    },
+    {
+      "order": 2,
+      "title": "Retrouver un fichier",
+      "type": "mixed",
+      "estimatedDuration": 20,
+      "learningGoal": "Retrouver un fichier à partir de son nom.",
+      "requiresDiagram": false,
+      "technicalKeywords": ["ls", "find"]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 Backend Go officiel de Course AI.
 
-Deux services partagent le module Go : `cmd/api` expose HTTP et verifie Clerk ; `cmd/worker` execute la pipeline IA et la maintenance des jobs. Ils communiquent via la file durable PostgreSQL.
+Le module Go fournit deux services. `cmd/api` expose HTTP et vérifie les jetons Cognito. `cmd/worker` exécute la génération et maintient les jobs. PostgreSQL conserve les jobs et leur outbox. Le worker peut dépiler depuis PostgreSQL ou utiliser SQS pour les livraisons.
 
 ## Stack backend
 
@@ -10,8 +10,8 @@ Deux services partagent le module Go : `cmd/api` expose HTTP et verifie Clerk ; 
 - Gin pour HTTP
 - pgx/pgxpool pour PostgreSQL
 - Goose pour les migrations SQL
-- Clerk pour l'authentification bearer
-- OpenAI Responses API avec Structured Outputs
+- Cognito pour l'authentification bearer
+- OpenAI Responses API et Amazon Bedrock Converse avec Structured Outputs
 - Architecture par couches : `domain`, `contract`, `service`, `infrastructure`
 
 ## Installation
@@ -36,6 +36,8 @@ go run ./cmd/api
 
 Dans un second terminal, depuis `backend`, lancer `go run ./cmd/worker`. Son serveur de sante utilise le port 8081 par defaut.
 
+Pour le mode SQS local, utiliser le [lanceur AWS Emulator](docs/api-worker-deployment.md#exécuter-le-worker-avec-aws-emulator) après les migrations.
+
 `make tools` installe les versions attendues de sqlc et Goose ainsi que `govulncheck`. Goose est compile avec le driver PostgreSQL et sans les drivers inutilises. Le fichier `.env` fournit deja `GOOSE_DRIVER`, `GOOSE_DBSTRING` et `GOOSE_MIGRATION_DIR` : utiliser alors `goose up` ou les targets `make migrate-*`. Ne pas ajouter une seconde fois `postgres DATABASE_URL` sur la meme commande, sinon Goose interprete `postgres` comme le nom de la commande.
 
 Serveur local :
@@ -53,23 +55,24 @@ Swagger UI :     http://localhost:8080/docs
 OpenAPI JSON :   http://localhost:8080/docs/openapi.json
 ```
 
-L'interface Swagger permet d'inspecter les schémas, les exemples, les codes d'erreur et d'exécuter les requêtes contre l'hôte courant. Utiliser le bouton `Authorize` avec un session token Clerk. Les routes de documentation ne sont pas enregistrees lorsque `APP_ENV=production`.
+L'interface Swagger permet d'inspecter les schémas, les exemples, les codes d'erreur et d'exécuter les requêtes contre l'hôte courant. Utiliser le bouton `Authorize` avec un jeton d'accès Cognito. Les routes de documentation ne sont pas enregistrees lorsque `APP_ENV=production`.
 
-Le test `TestOpenAPIDocumentCoversEveryPublicRoute` compare les opérations documentées aux routes Gin. Il échoue lorsqu'une route métier est ajoutée ou supprimée sans mettre à jour `internal/infrastructure/http/apidocs/openapi.json`.
+Le test `TestOpenAPIDocumentCoversEveryPublicRoute` compare les opérations documentées aux routes Gin. Il échoue lorsqu'une route métier est ajoutée ou supprimée sans mettre à jour `internal/delivery/http/apidocs/openapi.json`.
 
 ## Variables d'environnement
 
 Voir `.env.example` pour la liste complete.
 
-`internal/config/config.go` est l'unique point de chargement des variables applicatives. Il utilise `github.com/caarlos0/env/v11` avec des structures imbriquees et des tags `env`, `envDefault` et `envSeparator`. `LoadAPI`, `LoadWorker` et `LoadDatabase` ne parsent que les sections necessaires a leur executable : l'API ne depend donc pas de la cle OpenAI et le worker ne depend pas de Clerk ou de CORS. Le fichier `.env` local reste optionnel et ne remplace jamais une variable deja fournie par le processus ou Railway.
+`internal/config/config.go` est l'unique point de chargement des variables applicatives. Il utilise `github.com/caarlos0/env/v11` avec des structures imbriquees et des tags `env`, `envDefault` et `envSeparator`. `LoadAPI`, `LoadWorker` et `LoadDatabase` ne parsent que les sections necessaires a leur executable : l'API ne depend donc pas de la cle OpenAI et le worker charge uniquement ses propres paramètres. Le fichier `.env` local reste optionnel et ne remplace jamais une variable deja fournie par le processus ou Railway.
 
 Variables principales :
 
 ```env
 HTTP_ADDR=:8080
 DATABASE_URL=postgresql://course_ai:course_ai_password@localhost:5433/course_ai?sslmode=disable
-CLERK_SECRET_KEY=sk_test_xxx
-CLERK_AUTHORIZED_PARTIES=http://localhost:5173
+COGNITO_ISSUER=https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_EXAMPLE
+COGNITO_CLIENT_ID=replace-with-public-app-client-id
+LLM_PROVIDER=openai
 OPENAI_API_KEY=sk-your-api-key
 OPENAI_MODEL=gpt-5.6
 OPENAI_MAX_OUTPUT_TOKENS=12000
@@ -85,7 +88,50 @@ GENERATION_MAX_PENDING_JOBS=500
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 ```
 
-`OPENAI_API_KEY` est requise uniquement dans le service worker. Le SDK OpenAI ne retente pas par defaut (`OPENAI_MAX_RETRIES=0`) : les retries durables des jobs restent la source de verite. Les bodies sont limites a 64 Kio, les prompts a 4 000 caracteres, puis les limites actives/journalieres et la profondeur globale de queue sont verifiees sous verrou transactionnel PostgreSQL.
+Le worker utilise `LLM_PROVIDER=openai` par défaut. Ce mode demande
+`OPENAI_API_KEY` et `OPENAI_MODEL`. Les appels du SDK utilisent
+`OPENAI_MAX_RETRIES=0` par défaut. Les jobs gèrent la reprise durable.
+Les requêtes HTTP sont limitées à 64 Kio et les demandes à 4 000 caractères.
+Les limites actives et journalières et la profondeur globale de file sont
+vérifiées sous verrou transactionnel PostgreSQL.
+
+### Générer avec Amazon Bedrock
+
+Depuis `backend`, avec PostgreSQL migré et un profil AWS authentifié,
+sélectionner un modèle ou un profil d’inférence accessible dans la région
+du worker et compatible avec **Converse** et **Structured Outputs**.
+
+```powershell
+$env:LLM_PROVIDER = 'bedrock'
+$env:BEDROCK_REGION = '<région AWS>'
+$env:BEDROCK_MODEL_ID = '<ID ou ARN du modèle ou du profil d’inférence>'
+go run ./cmd/worker
+```
+
+`BEDROCK_REGION` remplace la région du SDK, qui peut aussi provenir du
+profil AWS. En local, `AWS_PROFILE` sélectionne le profil. Sur ECS, le SDK
+utilise le rôle de tâche. `BEDROCK_MAX_OUTPUT_TOKENS` vaut `12000` par défaut
+et doit respecter le plafond du modèle. La première compilation d’un schéma
+peut prendre environ 90 secondes. Garder un délai de job suffisant pour la
+compilation et l’inférence. [Configuration IAM et SQS local](docs/api-worker-deployment.md)
+· [Sorties structurées Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/structured-output.html)
+
+### Générer localement avec le fournisseur mock
+
+Depuis le dossier backend, avec une base de développement migrée, démarrer
+le worker avec le fournisseur local.
+
+```powershell
+$env:LLM_PROVIDER = 'mock'
+go run ./cmd/worker
+```
+
+Le scénario « Le terminal Linux en pratique » pose une question de niveau.
+Après validation du brief, il génère un module avec deux leçons, un
+exercice et un quiz. Le parcours utilise les prompts du projet, le
+générateur commun et les jobs durables. Le mode **API** du playground
+permet de suivre cette génération après connexion Cognito. Le sélecteur
+`LLM_PROVIDER` fonctionne avec les deux transports de file du worker.
 
 ## Migrations
 
@@ -107,15 +153,25 @@ Statut :
 make migrate-status
 ```
 
-La migration `00005_migrate_users_to_clerk.sql` a prepare la transition depuis l'ancienne authentification locale. La migration `00006_add_clerk_ownership_and_webhooks.sql` a introduit l'ownership initial. La migration `00007_remove_clerk_user_sync.sql` retire ensuite la projection `users` et les evenements webhook. La migration `00008_generation_operational_safety.sql` ajoute le suivi de reconciliation des echecs workers et les index d'admission/retention. La migration `00009_generation_history.sql` indexe l'historique chronologique par proprietaire Clerk.
+La migration `00005_migrate_users_to_clerk.sql` a prepare la transition depuis l'ancienne authentification locale. La migration `00006_add_clerk_ownership_and_webhooks.sql` a introduit l'ownership initial. La migration `00007_remove_clerk_user_sync.sql` retire ensuite la projection `users` et les evenements webhook. La migration `00008_generation_operational_safety.sql` ajoute le suivi de reconciliation des echecs workers et les index d'admission/retention. La migration `00009_generation_history.sql` indexe l'historique chronologique par propriétaire.
 
 La migration `00010_generation_consistency.sql` ajoute la tentative metier des demandes/jobs et la projection de completude du contenu. Elle accompagne une finalisation atomique, la protection des ecritures par tentative et claim, et une reconciliation des contenus complets. Arreter les anciens writers et suivre le [guide de mise en service et de reparation](docs/generation-status-fixes-2026-09-18.md) ; ne pas melanger les anciennes et nouvelles versions de workers. La commande `go run ./cmd/reconcile-generations` est en lecture seule par defaut ; `-apply` demande explicitement une reparation transactionnelle sans appel IA.
 
 ## Routes
 
+### Propriétaires des données
+
+La migration `00018_neutral_ownership.sql` renomme les colonnes de
+propriété et conserve les valeurs existantes. Appliquer la migration avant
+de démarrer ensemble l’API et le worker de cette version. L’adaptateur
+Cognito dérive un identifiant opaque du couple issuer/sujet vérifié. Les
+anciennes données gardent leur propriétaire historique. Leur transfert
+vers un utilisateur Cognito nécessite une correspondance vérifiée et une
+réattribution explicite.
+
 ### Horloge et authentification
 
-La verification des jetons Clerk accepte une tolerance horaire bornee a 15 secondes pour `iat`, `nbf` et `exp`. La signature, l'origine autorisee et le sujet utilisateur restent obligatoires. Un jeton expire ou emis dans le futur au-dela de cette tolerance est refuse.
+Configurer `COGNITO_ISSUER` et `COGNITO_CLIENT_ID` avec le même client que la SPA. L'API vérifie la signature RS256, le type access, l'émetteur, le client et les dates du jeton, avec une tolérance de 15 secondes. `GET /api/session` confirme l'acceptation du jeton.
 
 Garder l'horloge de l'hote synchronisee (NTP). Un serveur en retard peut rejeter un jeton neuf comme pas encore valide. Sous Windows, `w32tm /query /status` permet de verifier le service de synchronisation ; corriger l'heure via les parametres Windows si le service est arrete. Une modification du middleware necessite le redemarrage de l'API Go.
 
@@ -127,7 +183,7 @@ GET /health/live
 GET /health/ready
 ```
 
-`/health/live` ne teste que le processus. `/health` et `/health/ready` retournent `503` si PostgreSQL est indisponible ou si le worker attendu est desactive. Toutes les routes `/api` exigent `Authorization: Bearer <session-token-clerk>`. Une ressource appartenant a un autre utilisateur est retournee comme introuvable.
+`/health/live` ne teste que le processus. `/health` et `/health/ready` retournent `503` si PostgreSQL est indisponible ou si le worker attendu est desactive. Toutes les routes `/api` exigent `Authorization: Bearer <access-token>`. Une ressource appartenant a un autre utilisateur est retournee comme introuvable.
 
 Catalogue :
 
@@ -173,7 +229,7 @@ Pour retablir les plafonds, definir `REQUIREMENTS_LIMITS_ENABLED=true` et ajuste
 `POST /api/generations/:requestID/structure/retry` nettoie atomiquement les donnees partielles et enfile une nouvelle tentative de structure.
 `POST /api/generations/lessons/:lessonID/content` enfile la generation et la persistance du contenu d'une lesson.
 `POST /api/generations/modules/:moduleID/contents` enfile le contenu manquant des lessons du module.
-`GET /api/generations/:requestID/jobs` retourne les etats publics des jobs apres controle du proprietaire Clerk de la request. Le frontend peut ainsi reprendre le suivi apres rechargement et suivre les jobs enfants d'un module, sans exposer leurs payloads prives.
+`GET /api/generations/:requestID/jobs` retourne les etats publics des jobs apres controle du propriétaire de la request. Le frontend peut ainsi reprendre le suivi apres rechargement et suivre les jobs enfants d'un module, sans exposer leurs payloads prives.
 `DELETE /api/generations/:requestID` supprime la request, ses jobs et tout son graphe de cours par cascade. Supprimer un cours applique la meme politique. Un worker deja dans un appel OpenAI peut terminer cet appel, mais ses ecritures sont ensuite refusees car son claim a disparu.
 
 La collecte est bornee par le domaine, et pas uniquement par le prompt : trois formulaires, quatre questions par formulaire, dix questions au total, quatre tours d'analyse IA et trente minutes par defaut. Le worker verifie ces limites avant tout appel OpenAI. Une limite atteinte place la session en `exhausted`, termine la request en echec fonctionnel explicite et evite un appel fournisseur inutile.
@@ -237,21 +293,25 @@ Une request de generation n'expose volontairement aucun pourcentage : le nombre 
 La carte detaillee des dependances, des flux HTTP/jobs et les regles indiquant ou placer chaque type de code se trouvent dans [`docs/architecture.md`](docs/architecture.md).
 
 ```txt
-cmd/api                         HTTP, Clerk et services de commandes/lecture
+cmd/api                         HTTP, Cognito et services de commandes/lecture
 cmd/worker                      execution IA, jobs et serveur de sante prive
 docs/architecture.md            guide d'architecture et parcours d'onboarding
 internal/config                 chargement .env et variables d'environnement
 internal/db                     ouverture du pool PostgreSQL et code sqlc genere
-internal/domain                 entites et regles metier pures
-internal/contract               interfaces entre couches
-internal/service                use cases applicatifs
-internal/shared                 helpers generiques sans dependance metier ou infrastructure
-internal/infrastructure/auth    configuration de la verification des sessions Clerk
-internal/infrastructure/clock   horloge systeme
-internal/infrastructure/http    router, handlers, DTOs, middlewares et documentation OpenAPI Gin
-internal/infrastructure/openai  adapter OpenAI CourseAIGenerator
-internal/infrastructure/postgres repositories pgx et unit of work
-internal/infrastructure/prompts implementation PromptStore
+internal/domain                  entités et règles métier pures
+internal/application/contract    ports et types applicatifs
+internal/application/services    cas d’usage, autorisation et transactions
+internal/delivery/http           routeur, handlers, DTO, middleware et OpenAPI
+internal/infrastructure/bedrock  adaptateur Amazon Bedrock Converse
+internal/infrastructure/cognito  adaptateur Cognito, JWT et clés de signature
+internal/infrastructure/clock    horloge système
+internal/infrastructure/courseai prompts, schémas, mappings et port LLMProvider
+internal/infrastructure/jobs     exécution, baux et maintenance des jobs
+internal/infrastructure/mockllm  réponses JSON du scénario local
+internal/infrastructure/openai   adaptateur OpenAI
+internal/infrastructure/postgres dépôts pgx et unité de travail
+internal/infrastructure/prompts  chargement des prompts
+internal/shared                  helpers génériques partagés
 tests/integration/postgres      tests reels contre PostgreSQL, actives par build tag
 tests/testkit                   setup partage reserve aux tests externes
 prompts                         fichiers .prompt.md utilises par la generation
@@ -294,9 +354,12 @@ Les reponses HTTP exposent `draftBrief` et `confirmedBrief` avec un DTO `TargetB
 
 ## Logs des workers
 
+Le [guide OpenTelemetry](docs/observability.md) décrit le collecteur local,
+les trois signaux, les identifiants de corrélation et les réglages ECS.
+
 Le worker pool emet des logs JSON structures sur `stdout`. Chaque execution de job contient les champs de correlation suivants :
 
-- `worker_id`, `job_id`, `request_id` et `parent_job_id` ;
+- `worker_id`, `job_id`, `generation_request_id` et `parent_job_id` ;
 - `job_kind` et `target_id` ;
 - `attempt`, `max_attempts` et `priority` ;
 - `started_at`, `finished_at` et `duration_ms` ;
@@ -327,7 +390,7 @@ Exemple d'une execution terminee :
   "component": "generation_worker",
   "worker_id": "course-ai-worker:host:1234:0:uuid",
   "job_id": "uuid",
-  "request_id": "uuid",
+  "generation_request_id": "uuid",
   "parent_job_id": "uuid",
   "job_kind": "lesson_content",
   "target_id": "uuid",
@@ -339,19 +402,21 @@ Exemple d'une execution terminee :
 }
 ```
 
-Les prompts, payloads et contenus generes ne sont pas journalises. Toutes les erreurs HTTP et workers incluent une stack trace interne. Chaque reponse OpenAI journalise le modele, le prompt logique, le nombre de tokens d'entree, de cache, de raisonnement et de sortie, correles au job et a la request. L'evenement periodique `generation_queue_metrics` expose les volumes par statut, leases expires et echecs non reconcilies.
+Les prompts, payloads et contenus générés restent hors des logs applicatifs. Les réponses OpenAI et Bedrock journalisent le modèle, le prompt logique et les compteurs de tokens fournis par leur SDK, corrélés au job et à la demande. Bedrock ajoute l’identifiant de requête AWS et la raison d’arrêt. L’événement périodique `generation_queue_metrics` expose les volumes par statut, les leases expirées et les échecs à réconcilier.
 
 Le reconciler cherche periodiquement les jobs `failed` dont `failure_handled_at` est nul. Il rejoue de facon idempotente la transition terminale de la request/course, puis marque l'echec comme traite. La retention supprime par lots les jobs terminaux racines et met a `NULL` les sorties brutes IA apres 30 jours par defaut.
 
-L'implementation concrete de l'IA est dans `internal/infrastructure/openai` et elle est injectee dans `cmd/worker/app.go`. Les prompts sont charges depuis `PROMPTS_DIR` par `internal/infrastructure/prompts`.
+Le générateur de cours vit dans `internal/infrastructure/courseai`. Le
+worker lui injecte le fournisseur sélectionné et les prompts chargés
+depuis `PROMPTS_DIR` par `internal/infrastructure/prompts`.
 
 ## Deploiement Railway
 
 Deux services utilisent la racine `backend` et la meme base : `railway.api.json` lance `/app/course-ai-api`, `railway.worker.json` lance `/app/course-ai-worker`. Le Dockerfile construit les deux executables et Goose. Les migrations sont executees uniquement par le pre-deploy de l’API.
 
-Suivre le [guide de deploiement API/worker](docs/api-worker-deployment.md) pour les variables par service, les fichiers de configuration Railway, la bascule et le rollback. Demarrer avec un replica worker et une concurrence de `1`, puis dimensionner selon les quotas OpenAI et PostgreSQL.
+Le guide de déploiement couvre les variables par service, la configuration, la bascule et le rollback. Démarrer avec un réplica worker et une concurrence de `1`, puis dimensionner selon les quotas du fournisseur LLM et de PostgreSQL. [Guide de déploiement API et worker](docs/api-worker-deployment.md)
 
-L’API reste disponible sans worker actif ; les jobs attendent dans PostgreSQL. Les deux services ont leurs propres `/health/live` et `/health/ready`. L’API ne charge plus OpenAI ni les prompts. Le worker ne charge plus Clerk ni les routes metier.
+L’API reste disponible sans worker actif ; les jobs attendent dans PostgreSQL. Les deux services ont leurs propres `/health/live` et `/health/ready`. L’API ne charge plus OpenAI ni les prompts. Le worker charge les paramètres de génération et de santé privée.
 
 Configurer dans Railway ou dans le collecteur de logs des alertes sur :
 
@@ -362,7 +427,7 @@ Configurer dans Railway ou dans le collecteur de logs des alertes sur :
 - les evenements `generation_job_failed`, `generation_job_claim_failed` et `generation_retention_*_failed` ;
 - une hausse du taux de `generation_job_retry_scheduled`, de `duration_ms` ou des tokens OpenAI par `job_kind`.
 
-Avant une promotion publique, executer en staging une generation complete avec un vrai utilisateur Clerk et le modele OpenAI configure. Verifier la pause pour clarification, la reprise, la formation finale, l'ownership, les jobs, les tokens, la duree, le cout, puis redemarrer le service pendant un job pour confirmer sa reprise.
+Avant une promotion publique, exécuter en staging une génération complète avec un utilisateur Cognito et le modèle choisi. Vérifier la pause pour clarification, la reprise, la formation finale, l’ownership, les jobs, les tokens, la durée et le coût. Redémarrer ensuite le service pendant un job pour confirmer sa reprise.
 
 ## CI, backup et rollback
 

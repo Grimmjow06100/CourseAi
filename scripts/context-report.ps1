@@ -50,7 +50,7 @@ try {
     $migrations = @(Get-ChildItem -LiteralPath 'backend/migrations' -Filter '*.sql' | Sort-Object Name)
     $latestMigration = if ($migrations.Count -gt 0) { $migrations[-1].Name } else { 'none' }
 
-    $openApi = Get-Content -Raw -LiteralPath 'backend/internal/infrastructure/http/apidocs/openapi.json' | ConvertFrom-Json
+    $openApi = Get-Content -Raw -LiteralPath 'backend/internal/delivery/http/apidocs/openapi.json' | ConvertFrom-Json
     $pathCount = @($openApi.paths.PSObject.Properties).Count
     $httpMethods = @('get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace')
     $operationCount = 0

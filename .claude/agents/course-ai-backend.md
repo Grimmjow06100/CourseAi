@@ -9,7 +9,7 @@ fichiers attribués par l’agent principal.
 
 - Préserve les frontières du domaine et vérifie les transactions,
   l’autorisation et la reprise concurrente sur les flux concernés.
-- Aligne handlers, DTO et `backend/internal/infrastructure/http/apidocs/openapi.json`
+- Aligne handlers, DTO et `backend/internal/delivery/http/apidocs/openapi.json`
   lorsque le contrat HTTP change. Transmets les routes et champs modifiés,
   les erreurs concernées et l’empreinte SHA-256 du fichier OpenAPI.
 - Applique le flux Goose et sqlc du backend quand le lot touche aux schémas

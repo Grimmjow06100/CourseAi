@@ -19,6 +19,9 @@ sql:
       - "migrations/00014_lesson_completion.sql"
       - "migrations/00015_progressive_requirements.sql"
       - "migrations/00017_generation_request_timestamps.sql"
+      - "migrations/00018_neutral_ownership.sql"
+      - "migrations/00019_generation_job_outbox.sql"
+      - "migrations/00020_generation_job_trace_context.sql"
     queries: "internal/db/queries"
     gen:
       go:

@@ -15,7 +15,7 @@ import (
 )
 
 const getCurrentGenerationOperation = `-- name: GetCurrentGenerationOperation :one
-SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id FROM generation_jobs WHERE request_id = $1 AND generation_attempt = $2
+SELECT id, request_id, parent_job_id, kind, status, target_id, idempotency_key, payload, priority, attempt_count, max_attempts, available_at, locked_by, locked_until, started_at, completed_at, last_error_code, last_error_message, created_at, updated_at, failure_handled_at, generation_attempt, is_current, operation_version, supersedes_job_id, dispatch_seq, trace_parent FROM generation_jobs WHERE request_id = $1 AND generation_attempt = $2
 AND kind = $3 AND target_id IS NOT DISTINCT FROM $4::uuid AND is_current
 `
 
@@ -60,6 +60,8 @@ func (q *Queries) GetCurrentGenerationOperation(ctx context.Context, arg GetCurr
 		&i.IsCurrent,
 		&i.OperationVersion,
 		&i.SupersedesJobID,
+		&i.DispatchSeq,
+		&i.TraceParent,
 	)
 	return i, err
 }

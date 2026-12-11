@@ -6,16 +6,20 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/correlation"
+	"github.com/Grimmjow06100/course-ai/backend/internal/shared/diagnostic"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var (
@@ -27,17 +31,19 @@ var (
 )
 
 type WorkerPool struct {
-	queue       contract.GenerationJobQueue
+	telemetry   workerTelemetry
+	queue       contract.GenerationJobExecutionStore
 	executor    contract.GenerationJobExecutor
 	clock       contract.Clock
 	config      WorkerConfig
 	logger      *slog.Logger
 	heartbeat   *Heartbeat
 	retryPolicy *RetryPolicy
+	sqs         *sqsWorkerTransport
 }
 
 func NewWorkerPool(
-	queue contract.GenerationJobQueue,
+	queue contract.GenerationJobExecutionStore,
 	executor contract.GenerationJobExecutor,
 	clock contract.Clock,
 	config WorkerConfig,
@@ -67,6 +73,7 @@ func NewWorkerPool(
 		return nil, err
 	}
 	return &WorkerPool{
+		telemetry:   newWorkerTelemetry(),
 		queue:       queue,
 		executor:    executor,
 		clock:       clock,
@@ -77,7 +84,7 @@ func NewWorkerPool(
 	}, nil
 }
 
-// Run starts a fixed number of workers and a lease reaper until ctx is cancelled.
+// Run starts the configured workers and their maintenance loops until ctx is cancelled.
 func (p *WorkerPool) Run(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("generation worker context is nil")
@@ -104,19 +111,22 @@ func (p *WorkerPool) Run(ctx context.Context) error {
 		p.runReaper(runCtx)
 	}()
 	if p.config.RetentionEnabled {
-		if _, ok := p.queue.(contract.GenerationJobRetention); ok {
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
-				p.runRetention(runCtx)
-			}()
-		}
-	}
-	if _, ok := p.queue.(contract.GenerationQueueMetricsProvider); ok {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			p.runMetrics(runCtx)
+			p.runRetention(runCtx)
+		}()
+	}
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		p.runMetrics(runCtx)
+	}()
+	if p.sqs != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			p.runOutboxRelay(runCtx)
 		}()
 	}
 
@@ -169,12 +179,22 @@ func (p *WorkerPool) runWorker(ctx context.Context, workerID string) {
 		)
 	}()
 
+	if p.sqs != nil {
+		p.runSQSWorker(ctx, workerID, workerLogger)
+		return
+	}
+
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 
 		job, err := p.queue.ClaimNext(ctx, workerID, p.clock.Now().Add(p.config.LeaseDuration))
+		if err == nil || errors.Is(err, contract.ErrGenerationJobUnavailable) {
+			p.telemetry.event(ctx, "postgres_poll", "success")
+		} else if ctx.Err() == nil {
+			p.telemetry.event(ctx, "postgres_poll", diagnostic.Code(err))
+		}
 		switch {
 		case err == nil:
 			p.executeClaimedJob(ctx, job)
@@ -196,7 +216,9 @@ func (p *WorkerPool) runWorker(ctx context.Context, workerID string) {
 	}
 }
 
-func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.GenerationJob) {
+// executeClaimedJob reports whether PostgreSQL durably disposed of this delivery.
+func (p *WorkerPool) executeClaimedJob(processCtx context.Context, execution contract.ClaimedJob) bool {
+	job := execution.GenerationJob
 	claim, err := job.Claim()
 	if err != nil {
 		p.logger.ErrorContext(processCtx, "invalid claimed generation job",
@@ -206,7 +228,7 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 					"component", workerLogComponent,
 					"worker_id", optionalStringLogValue(job.LockedBy),
 					"job_id", job.ID.String(),
-					"request_id", job.RequestID.String(),
+					"generation_request_id", job.RequestID.String(),
 					"parent_job_id", optionalUUIDLogValue(job.ParentJobID),
 					"job_kind", string(job.Kind),
 					"target_id", optionalUUIDLogValue(job.TargetID),
@@ -215,11 +237,30 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 				errorLogArgs(err),
 			)...,
 		)
-		return
+		return false
 	}
 	jobLogger := p.claimedJobLogger(job, claim)
 	executionStartedAt := time.Now()
-	jobLogger.InfoContext(processCtx, "generation job started",
+	kind := attribute.String("courseai.job.kind", string(job.Kind))
+	attemptCtx, span := p.telemetry.tracer.Start(processCtx, "generation.job "+string(job.Kind),
+		observability.OriginLinks(execution.TraceParent),
+		trace.WithAttributes(kind, attribute.String("courseai.job.id", job.ID.String()),
+			attribute.String("courseai.generation_request_id", job.RequestID.String()),
+			attribute.Int("courseai.job.attempt", claim.AttemptCount),
+			attribute.Int("courseai.generation.attempt", job.GenerationAttempt)))
+	outcome, errorCode := "interrupted", ""
+	p.telemetry.active.Add(attemptCtx, 1, metric.WithAttributes(kind))
+	p.telemetry.wait.Record(attemptCtx, max(executionStartedAt.Sub(job.AvailableAt).Seconds(), 0), metric.WithAttributes(kind))
+	defer func() {
+		dimensions := metric.WithAttributes(kind, attribute.String("outcome", outcome))
+		p.telemetry.active.Add(attemptCtx, -1, metric.WithAttributes(kind))
+		p.telemetry.duration.Record(attemptCtx, observability.SecondsSince(executionStartedAt), dimensions)
+		p.telemetry.attempts.Add(attemptCtx, 1, dimensions)
+		span.SetAttributes(attribute.String("courseai.job.outcome", outcome))
+		observability.MarkError(span, errorCode)
+		span.End()
+	}()
+	jobLogger.InfoContext(attemptCtx, "generation job started",
 		"event", "generation_job_started",
 		"outcome", "running",
 		"job_status", string(domain.GenerationJobStatusRunning),
@@ -231,7 +272,7 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 		"job_timeout_ms", p.config.JobTimeout.Milliseconds(),
 	)
 
-	jobCtx, cancelJob := context.WithTimeout(processCtx, p.config.JobTimeout)
+	jobCtx, cancelJob := context.WithTimeout(attemptCtx, p.config.JobTimeout)
 	jobCtx = correlation.WithJob(jobCtx, correlation.Job{
 		JobID: job.ID.String(), RequestID: job.RequestID.String(), Kind: string(job.Kind), Attempt: claim.AttemptCount,
 	})
@@ -251,27 +292,30 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 
 	if processCtx.Err() != nil {
 		finishedAt := time.Now()
-		jobLogger.Info("generation job interrupted by worker shutdown",
+		jobLogger.InfoContext(attemptCtx, "generation job interrupted by worker shutdown",
 			appendLogArgs(
 				[]any{"event", "generation_job_interrupted", "reason", "worker_shutdown"},
 				jobFinishedLogArgs(executionStartedAt, finishedAt, "interrupted", domain.GenerationJobStatusRunning),
 			)...,
 		)
-		return
+		return false
 	}
 	if errors.Is(heartbeatErr, contract.ErrGenerationJobClaimLost) {
+		outcome, errorCode = "claim_lost", "claim_lost"
+		p.telemetry.event(attemptCtx, "heartbeat", outcome)
 		finishedAt := time.Now()
-		jobLogger.Warn("generation job claim lost",
+		jobLogger.WarnContext(attemptCtx, "generation job claim lost",
 			appendLogArgs(
 				[]any{"event", "generation_job_claim_lost"},
 				jobFinishedLogArgs(executionStartedAt, finishedAt, "claim_lost", domain.GenerationJobStatusRunning),
 				errorLogArgs(heartbeatErr),
 			)...,
 		)
-		return
+		return false
 	}
 	if heartbeatErr != nil {
-		jobLogger.Warn("generation job heartbeat failed",
+		p.telemetry.event(attemptCtx, "heartbeat", diagnostic.Code(heartbeatErr))
+		jobLogger.WarnContext(attemptCtx, "generation job heartbeat failed",
 			appendLogArgs(
 				[]any{"event", "generation_job_heartbeat_failed", "elapsed_ms", time.Since(executionStartedAt).Milliseconds()},
 				errorLogArgs(heartbeatErr),
@@ -292,12 +336,13 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 		}
 	}
 
-	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(processCtx), p.config.CleanupTimeout)
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(attemptCtx), p.config.CleanupTimeout)
 	defer cleanupCancel()
 
 	if executionErr == nil {
 		completedAt := p.clock.Now()
 		if err := p.queue.Complete(cleanupCtx, claim, completedAt); err != nil {
+			outcome, errorCode = "completion_persistence_failed", diagnostic.Code(err)
 			finishedAt := time.Now()
 			jobLogger.ErrorContext(cleanupCtx, "persist generation job completion failed",
 				appendLogArgs(
@@ -306,8 +351,10 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 					errorLogArgs(err),
 				)...,
 			)
-			return
+			return false
 		}
+		outcome = "success"
+		p.telemetry.event(cleanupCtx, "job_completion", outcome)
 		finishedAt := time.Now()
 		jobLogger.InfoContext(cleanupCtx, "generation job completed",
 			appendLogArgs(
@@ -315,12 +362,14 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 				jobFinishedLogArgs(executionStartedAt, finishedAt, "success", domain.GenerationJobStatusCompleted),
 			)...,
 		)
-		return
+		return true
 	}
 
 	decision := p.retryPolicy.Decide(job, executionErr)
+	errorCode = diagnostic.Code(executionErr)
 	if decision.Retry {
 		if err := p.queue.Retry(cleanupCtx, claim, decision.AvailableAt, executionErr); err != nil {
+			outcome, errorCode = "retry_persistence_failed", diagnostic.Code(err)
 			finishedAt := time.Now()
 			jobLogger.ErrorContext(cleanupCtx, "persist generation job retry failed",
 				appendLogArgs(
@@ -335,10 +384,11 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 					errorLogArgs(err),
 				)...,
 			)
-			return
+			return false
 		}
+		outcome = "retry_scheduled"
 		finishedAt := time.Now()
-		jobLogger.Warn("generation job retry scheduled",
+		jobLogger.WarnContext(cleanupCtx, "generation job retry scheduled",
 			appendLogArgs(
 				[]any{
 					"event", "generation_job_retry_scheduled",
@@ -350,10 +400,11 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 				errorLogArgs(executionErr),
 			)...,
 		)
-		return
+		return true
 	}
 
 	if err := p.queue.Fail(cleanupCtx, claim, executionErr, p.clock.Now()); err != nil {
+		outcome, errorCode = "failure_persistence_failed", diagnostic.Code(err)
 		finishedAt := time.Now()
 		jobLogger.ErrorContext(cleanupCtx, "persist terminal generation job failure failed",
 			appendLogArgs(
@@ -366,32 +417,30 @@ func (p *WorkerPool) executeClaimedJob(processCtx context.Context, job domain.Ge
 				errorLogArgs(err),
 			)...,
 		)
-		return
+		return false
 	}
-	if failureHandler, ok := p.executor.(contract.GenerationJobFailureHandler); ok {
-		if err := failureHandler.HandleTerminalFailure(cleanupCtx, job, executionErr); err != nil {
-			jobLogger.ErrorContext(cleanupCtx, "synchronize terminal generation job failure",
-				appendLogArgs(
-					[]any{"event", "generation_job_failure_sync_failed", "execution_error", executionErr},
-					errorLogArgs(err),
-				)...,
-			)
-		} else if reconciler, ok := p.queue.(contract.GenerationJobFailureReconciler); ok {
-			if err := reconciler.MarkFailureHandled(cleanupCtx, job.ID, p.clock.Now()); err != nil {
-				jobLogger.ErrorContext(cleanupCtx, "mark terminal generation job failure handled",
-					appendLogArgs([]any{"event", "generation_job_failure_mark_failed"}, errorLogArgs(err))...,
-				)
-			}
-		}
+	outcome = "failed"
+	if err := p.executor.HandleTerminalFailure(cleanupCtx, job, executionErr); err != nil {
+		jobLogger.ErrorContext(cleanupCtx, "synchronize terminal generation job failure",
+			appendLogArgs(
+				[]any{"event", "generation_job_failure_sync_failed", "execution_error", executionErr},
+				errorLogArgs(err),
+			)...,
+		)
+	} else if err := p.queue.MarkFailureHandled(cleanupCtx, job.ID, p.clock.Now()); err != nil {
+		jobLogger.ErrorContext(cleanupCtx, "mark terminal generation job failure handled",
+			appendLogArgs([]any{"event", "generation_job_failure_mark_failed"}, errorLogArgs(err))...,
+		)
 	}
 	finishedAt := time.Now()
-	jobLogger.Error("generation job failed",
+	jobLogger.ErrorContext(cleanupCtx, "generation job failed",
 		appendLogArgs(
 			[]any{"event", "generation_job_failed", "failure_reason", decision.Reason},
 			jobFinishedLogArgs(executionStartedAt, finishedAt, "failed", domain.GenerationJobStatusFailed),
 			errorLogArgs(executionErr),
 		)...,
 	)
+	return true
 }
 
 func (p *WorkerPool) executeSafely(ctx context.Context, job domain.GenerationJob) (executionErr error) {
@@ -399,7 +448,7 @@ func (p *WorkerPool) executeSafely(ctx context.Context, job domain.GenerationJob
 		if recovered := recover(); recovered != nil {
 			executionErr = permanentJobError{
 				code: "executor_panic",
-				err:  fmt.Errorf("%w: %v\n%s", ErrJobExecutionPanic, recovered, debug.Stack()),
+				err:  ErrJobExecutionPanic,
 			}
 		}
 	}()

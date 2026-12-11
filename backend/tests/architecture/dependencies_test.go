@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +16,16 @@ import (
 func TestProductionDependencyDirection(t *testing.T) {
 	const internalPrefix = "github.com/Grimmjow06100/course-ai/backend/internal/"
 	root := filepath.Join("..", "..", "internal")
+	allowed := map[string][]string{
+		"domain":                  {"domain", "shared"},
+		"application/contract":    {"application/contract", "domain", "shared"},
+		"application/services":    {"application/services", "application/contract", "domain", "shared"},
+		"delivery":                {"delivery", "application/contract", "domain", "shared"},
+		"infrastructure":          {"infrastructure", "infrastructure/courseai", "application/contract", "domain", "shared", "config", "db"},
+		"infrastructure/courseai": {"infrastructure/courseai", "application/contract", "domain", "shared"},
+		"shared":                  {"shared"},
+	}
+	standardAndUUID := []string{"domain", "application/contract", "application/services", "infrastructure/courseai", "shared"}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -26,13 +37,7 @@ func TestProductionDependencyDirection(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		layer := strings.Split(filepath.ToSlash(relative), "/")[0]
-		allowed := map[string][]string{
-			"domain":   {"domain", "shared"},
-			"contract": {"contract", "domain", "shared"},
-			"service":  {"service", "contract", "domain", "shared"},
-			"shared":   {"shared"},
-		}
+		layer := dependencyLayer(filepath.ToSlash(relative))
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
@@ -42,26 +47,29 @@ func TestProductionDependencyDirection(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if !strings.HasPrefix(importPath, internalPrefix) {
+			if layer == "delivery" && strings.HasPrefix(importPath, "github.com/lestrrat-go/jwx/") {
+				t.Errorf("%s imports %s; verification belongs to infrastructure/cognito", relative, importPath)
+			}
+			internalPath, internal := strings.CutPrefix(importPath, internalPrefix)
+			if !internal {
+				// The course generator may emit OTel API signals. The SDK and exporters
+				// still belong at the composition boundary.
+				if layer == "infrastructure/courseai" && slices.Contains([]string{
+					"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/attribute", "go.opentelemetry.io/otel/codes",
+					"go.opentelemetry.io/otel/metric", "go.opentelemetry.io/otel/trace",
+				}, importPath) {
+					continue
+				}
 				// Inner layers may use standard Go packages and UUID values,
 				// but must not acquire a framework or a vendor adapter.
-				if _, inner := allowed[layer]; inner && strings.Contains(strings.Split(importPath, "/")[0], ".") && importPath != "github.com/google/uuid" {
+				if slices.Contains(standardAndUUID, layer) && strings.Contains(strings.Split(importPath, "/")[0], ".") && importPath != "github.com/google/uuid" {
 					t.Errorf("%s imports external adapter %s", relative, importPath)
 				}
 				continue
 			}
-			target := strings.Split(strings.TrimPrefix(importPath, internalPrefix), "/")[0]
-			if dependencies, inner := allowed[layer]; inner {
-				found := false
-				for _, dependency := range dependencies {
-					found = found || dependency == target
-				}
-				if !found {
-					t.Errorf("%s imports forbidden layer %s", relative, target)
-				}
-			}
-			if layer == "infrastructure" && target == "service" {
-				t.Errorf("%s imports service directly; depend on its contract", relative)
+			target := dependencyLayer(internalPath)
+			if dependencies, checked := allowed[layer]; checked && !slices.Contains(dependencies, target) {
+				t.Errorf("%s imports forbidden layer %s", relative, target)
 			}
 		}
 		return nil
@@ -71,11 +79,27 @@ func TestProductionDependencyDirection(t *testing.T) {
 	}
 }
 
+func dependencyLayer(path string) string {
+	layer, rest, _ := strings.Cut(path, "/")
+	component, _, _ := strings.Cut(rest, "/")
+	if layer == "application" {
+		return "application/" + component
+	}
+	if layer == "infrastructure" && component == "courseai" {
+		return "infrastructure/courseai"
+	}
+	return layer
+}
+
 // Deployment boundaries must remain explicit even though both binaries share the module.
 func TestExecutableAdapterBoundaries(t *testing.T) {
 	for executable, forbidden := range map[string][]string{
-		"api":    {"/infrastructure/jobs", "/infrastructure/openai", "/infrastructure/prompts", "github.com/openai/"},
-		"worker": {"/infrastructure/http", "github.com/clerk/", "github.com/gin-gonic/"},
+		"api": {
+			"/infrastructure/bedrock", "/infrastructure/courseai", "/infrastructure/inference", "/infrastructure/jobs", "/infrastructure/mockllm",
+			"/infrastructure/openai", "/infrastructure/prompts", "/infrastructure/sqs",
+			"github.com/aws/aws-sdk-go-v2/service/bedrockruntime", "github.com/aws/aws-sdk-go-v2/service/sqs", "github.com/openai/",
+		},
+		"worker": {"/delivery/", "/infrastructure/cognito", "github.com/gin-gonic/", "github.com/lestrrat-go/jwx/"},
 	} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "cmd", executable, "*.go"))
 		if err != nil || len(files) == 0 {

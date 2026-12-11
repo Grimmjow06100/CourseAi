@@ -8,8 +8,9 @@ feature or shared module.
 - Build chat, quiz and course display in their owning `features/` modules.
   Mount the component under review in `app/component-workbench.tsx` with
   local test data and validate it before composing product pages.
-- Add session providers, routing and live integration once the core
-  components are validated. The workbench starts with Node and Vite alone.
+- Use the standalone workbench to validate core components before adding
+  product routes and live integration. The configured Cognito session
+  verifies credentials with the Go API before showing the secured workbench.
 
 ## Responsibilities
 

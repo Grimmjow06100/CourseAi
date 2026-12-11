@@ -3,10 +3,7 @@ package openai
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
-
-	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
 )
 
 func extractJSONPayload(output string) (json.RawMessage, error) {
@@ -27,7 +24,7 @@ func extractJSONPayload(output string) (json.RawMessage, error) {
 		return json.RawMessage(balanced), nil
 	}
 
-	return nil, fmt.Errorf("output is not valid json: %s", outputPreview(output))
+	return nil, errors.New("output is not valid json")
 }
 
 func extractFencedJSON(output string) (string, bool) {
@@ -104,13 +101,4 @@ func extractBalancedJSON(output string) (string, bool) {
 	}
 
 	return "", false
-}
-
-func outputPreview(value string) string {
-	value = textutil.CollapseWhitespace(value)
-	const maxPreviewLength = 240
-	if len(value) <= maxPreviewLength {
-		return value
-	}
-	return value[:maxPreviewLength] + "..."
 }

@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/services"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/postgres"
-	"github.com/Grimmjow06100/course-ai/backend/internal/service"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func trackingFixture(t *testing.T) (context.Context, *pgxpool.Pool, *service.CourseGeneratorService, []domain.GenerationJob) {
+func trackingFixture(t *testing.T) (context.Context, *pgxpool.Pool, *services.CourseGeneratorService, []domain.GenerationJob) {
 	t.Helper()
 	ctx, pool, initial := seedCompleteGeneration(t)
 	ctx = contract.ContextWithPrincipal(ctx, contract.Principal{UserID: "user_consistency"})
@@ -49,7 +49,7 @@ func trackingFixture(t *testing.T) (context.Context, *pgxpool.Pool, *service.Cou
 		}
 		jobs = append(jobs, job)
 	}
-	s := service.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, service.CourseGeneratorConfig{})
+	s := services.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, services.CourseGeneratorConfig{})
 	return ctx, pool, s, jobs
 }
 
@@ -73,7 +73,7 @@ func failTrackingJob(t *testing.T, ctx context.Context, pool *pgxpool.Pool, job 
 
 func TestTrackingLocalFailureWaitsForSiblingsThenSettlesPartial(t *testing.T) {
 	ctx, pool, s, jobs := trackingFixture(t)
-	executor := service.NewGenerationJobExecutor(s)
+	executor := services.NewGenerationJobExecutor(s)
 	first := failTrackingJob(t, ctx, pool, jobs[0])
 	if err := executor.HandleTerminalFailure(ctx, first, errors.New("failed")); err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestConcurrentBulkRetryIsAtomicIdempotentAndFencesOldFailures(t *testing.T)
 	if _, err := s.ReconcileCompletedGeneration(ctx, params.RequestID); err != nil {
 		t.Fatal(err)
 	}
-	limited := service.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, service.CourseGeneratorConfig{MaxPendingJobs: 1})
+	limited := services.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, services.CourseGeneratorConfig{MaxPendingJobs: 1})
 	if _, err := limited.RetryGenerationOperations(ctx, params); !errors.Is(err, contract.ErrGenerationQueueSaturated) {
 		t.Fatalf("expected atomic capacity rejection: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestConcurrentBulkRetryIsAtomicIdempotentAndFencesOldFailures(t *testing.T)
 		t.Fatal("bulk retry omitted an operation")
 	}
 	for _, old := range jobs {
-		if err := service.NewGenerationJobExecutor(s).HandleTerminalFailure(ctx, old, errors.New("late old callback")); err != nil {
+		if err := services.NewGenerationJobExecutor(s).HandleTerminalFailure(ctx, old, errors.New("late old callback")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -243,7 +243,7 @@ func TestTrackingLargeCourseStaysMetadataOnly(t *testing.T) {
 func TestOperationRetryAdmissionAlsoAppliesToActiveGeneration(t *testing.T) {
 	ctx, pool, _, jobs := trackingFixture(t)
 	failed := failTrackingJob(t, ctx, pool, jobs[0])
-	limited := service.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, service.CourseGeneratorConfig{MaxDailyPerUser: 1})
+	limited := services.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, services.CourseGeneratorConfig{MaxDailyPerUser: 1})
 	_, err := limited.RetryGenerationOperations(ctx, contract.RetryOperationsParams{RequestID: failed.RequestID, IdempotencyKey: uuid.NewString(), Operations: []contract.RetryOperation{{JobID: failed.ID, OperationVersion: 1}}})
 	if !errors.Is(err, contract.ErrGenerationDailyLimitExceeded) {
 		t.Fatalf("daily admission: %v", err)

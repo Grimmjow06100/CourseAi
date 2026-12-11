@@ -490,7 +490,7 @@ type Course struct {
 	RawArchitectureOutput   json.RawMessage        `db:"raw_architecture_output" json:"raw_architecture_output"`
 	CreatedAt               time.Time              `db:"created_at" json:"created_at"`
 	UpdatedAt               time.Time              `db:"updated_at" json:"updated_at"`
-	ClerkUserID             string                 `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID                 string                 `db:"owner_id" json:"owner_id"`
 }
 
 type CourseContentState struct {
@@ -549,6 +549,20 @@ type GenerationJob struct {
 	IsCurrent         bool                `db:"is_current" json:"is_current"`
 	OperationVersion  int32               `db:"operation_version" json:"operation_version"`
 	SupersedesJobID   pgtype.UUID         `db:"supersedes_job_id" json:"supersedes_job_id"`
+	DispatchSeq       int64               `db:"dispatch_seq" json:"dispatch_seq"`
+	TraceParent       *string             `db:"trace_parent" json:"trace_parent"`
+}
+
+type GenerationJobOutbox struct {
+	JobID        uuid.UUID   `db:"job_id" json:"job_id"`
+	DispatchSeq  int64       `db:"dispatch_seq" json:"dispatch_seq"`
+	State        string      `db:"state" json:"state"`
+	CreatedAt    time.Time   `db:"created_at" json:"created_at"`
+	PublishAfter time.Time   `db:"publish_after" json:"publish_after"`
+	Attempts     int32       `db:"attempts" json:"attempts"`
+	LeaseToken   pgtype.UUID `db:"lease_token" json:"lease_token"`
+	LeaseUntil   *time.Time  `db:"lease_until" json:"lease_until"`
+	PublishedAt  *time.Time  `db:"published_at" json:"published_at"`
 }
 
 type GenerationRequest struct {
@@ -561,7 +575,7 @@ type GenerationRequest struct {
 	CompletedAt       *time.Time               `db:"completed_at" json:"completed_at"`
 	CreatedAt         time.Time                `db:"created_at" json:"created_at"`
 	UpdatedAt         time.Time                `db:"updated_at" json:"updated_at"`
-	ClerkUserID       string                   `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID           string                   `db:"owner_id" json:"owner_id"`
 	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
 	TrackingRevision  int64                    `db:"tracking_revision" json:"tracking_revision"`
 	HistoryComplete   bool                     `db:"history_complete" json:"history_complete"`

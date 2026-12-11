@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/services"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/postgres"
-	"github.com/Grimmjow06100/course-ai/backend/internal/service"
 	"github.com/Grimmjow06100/course-ai/backend/tests/testkit"
 	"github.com/google/uuid"
 )
@@ -41,7 +41,7 @@ func (separatedAnalysisAI) AnalyzeRequirements(context.Context, contract.Require
 func TestSeparateAPIAndWorkerPoolsShareDurableJobs(t *testing.T) {
 	ctx, apiPool := testkit.OpenPostgres(t, 30*time.Second)
 	workerCtx, workerPool := testkit.OpenPostgres(t, 30*time.Second)
-	api := service.NewGenerationRequestService(postgres.NewUnitOfWork(apiPool), consistencyClock{}, service.CourseGeneratorConfig{})
+	api := services.NewGenerationRequestService(postgres.NewUnitOfWork(apiPool), consistencyClock{}, services.CourseGeneratorConfig{})
 	owner := contract.Principal{UserID: "user_separation_" + uuid.NewString()}
 	requestCtx, cancelRequest := context.WithCancel(contract.ContextWithPrincipal(ctx, owner))
 	defer cancelRequest()
@@ -70,8 +70,8 @@ func TestSeparateAPIAndWorkerPoolsShareDurableJobs(t *testing.T) {
 	if job.ID != started.JobID {
 		t.Fatalf("claimed another job: %s", job.ID)
 	}
-	generator := service.NewCourseGeneratorService(separatedAnalysisAI{}, postgres.NewUnitOfWork(workerPool), consistencyClock{}, service.CourseGeneratorConfig{})
-	if err := service.NewGenerationJobExecutor(generator).Execute(workerCtx, job); err != nil {
+	generator := services.NewCourseGeneratorService(separatedAnalysisAI{}, postgres.NewUnitOfWork(workerPool), consistencyClock{}, services.CourseGeneratorConfig{})
+	if err := services.NewGenerationJobExecutor(generator).Execute(workerCtx, job.GenerationJob); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := job.Claim()
@@ -83,7 +83,7 @@ func TestSeparateAPIAndWorkerPoolsShareDurableJobs(t *testing.T) {
 	}
 	// A restarted API observes the worker's writes without sharing process memory.
 	restartCtx, restartedPool := testkit.OpenPostgres(t, 30*time.Second)
-	restarted := service.NewGenerationRequestService(postgres.NewUnitOfWork(restartedPool), consistencyClock{}, service.CourseGeneratorConfig{})
+	restarted := services.NewGenerationRequestService(postgres.NewUnitOfWork(restartedPool), consistencyClock{}, services.CourseGeneratorConfig{})
 	status, err := restarted.GetGenerationStatus(contract.ContextWithPrincipal(restartCtx, owner), started.RequestID)
 	if err != nil || status.PipelineStatus != domain.PipelineStatusAwaitingClarification {
 		t.Fatalf("persisted status: %+v, %v", status, err)

@@ -39,7 +39,7 @@ types, il recalcule l'empreinte depuis la racine et vérifie qu'elle correspond
 à celle reçue.
 
 ```powershell
-Get-FileHash backend/internal/infrastructure/http/apidocs/openapi.json -Algorithm SHA256
+Get-FileHash backend/internal/delivery/http/apidocs/openapi.json -Algorithm SHA256
 ```
 
 Depuis `frontend/`, une fois l'empreinte confirmée, il régénère les types et

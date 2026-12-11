@@ -1,6 +1,15 @@
 // Package pointer provides small, type-safe helpers for optional scalar values.
 package pointer
 
+// Value returns the pointed value, or the zero value for nil.
+func Value[T any](value *T) T {
+	if value == nil {
+		var zero T
+		return zero
+	}
+	return *value
+}
+
 // To returns a pointer to a copy of value.
 func To[T any](value T) *T {
 	return &value

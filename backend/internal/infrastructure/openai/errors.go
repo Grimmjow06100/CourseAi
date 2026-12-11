@@ -10,23 +10,6 @@ import (
 	openaisdk "github.com/openai/openai-go/v3"
 )
 
-type retryableSentinel struct {
-	message string
-	code    string
-}
-
-func (e retryableSentinel) Error() string {
-	return e.message
-}
-
-func (e retryableSentinel) ErrorCode() string {
-	return e.code
-}
-
-func (e retryableSentinel) Retryable() bool {
-	return true
-}
-
 type providerRequestError struct {
 	cause      error
 	code       string
@@ -35,7 +18,7 @@ type providerRequestError struct {
 }
 
 func (e providerRequestError) Error() string {
-	return e.cause.Error()
+	return "OpenAI request failed (" + e.code + ")"
 }
 
 func (e providerRequestError) Unwrap() error {
@@ -65,7 +48,10 @@ func classifyProviderRequestError(cause error) error {
 		status = apiError.Response.StatusCode
 	}
 	code := strings.TrimSpace(apiError.Code)
-	if code == "" {
+	switch code {
+	case "rate_limit_exceeded", "insufficient_quota", "invalid_api_key", "model_not_found",
+		"context_length_exceeded", "invalid_request_error", "server_error":
+	default:
 		code = "openai_http_" + strconv.Itoa(status)
 	}
 	return providerRequestError{

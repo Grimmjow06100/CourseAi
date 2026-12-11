@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -20,20 +22,25 @@ var ErrInvalidWorkerConfig = errors.New("invalid generation worker config")
 
 // Config contains every environment-backed setting used by the backend.
 // Loaders parse only the sections needed by their executable so the API does
-// not depend on worker/OpenAI configuration and the worker does not depend on
-// Clerk or public HTTP configuration.
+// not depend on worker/LLM configuration and the worker does not depend on
+// identity-provider or public HTTP configuration.
 type Config struct {
 	App        AppConfig
+	Telemetry  TelemetryConfig
 	HTTP       HTTPConfig
+	LLM        LLMConfig
 	OpenAI     OpenAIConfig
+	Bedrock    BedrockConfig
 	Database   DatabaseConfig
-	Clerk      ClerkConfig
+	Cognito    CognitoConfig
 	Generation GenerationConfig
 	Worker     WorkerConfig
+	SQS        SQSConfig
 }
 
 type AppConfig struct {
 	Environment string `env:"APP_ENV" envDefault:"development"`
+	Version     string `env:"APP_VERSION"`
 }
 
 type HTTPConfig struct {
@@ -48,14 +55,6 @@ type HTTPConfig struct {
 	AllowedOrigins    []string      `env:"CORS_ALLOWED_ORIGINS" envDefault:"http://localhost:5173" envSeparator:","`
 }
 
-type OpenAIConfig struct {
-	APIKey           string `env:"OPENAI_API_KEY"`
-	Model            string `env:"OPENAI_MODEL"`
-	MaxOutputTokens  int    `env:"OPENAI_MAX_OUTPUT_TOKENS" envDefault:"12000"`
-	MaxRetries       int    `env:"OPENAI_MAX_RETRIES" envDefault:"0"`
-	PromptsDirectory string `env:"PROMPTS_DIR" envDefault:"./prompts"`
-}
-
 type DatabaseConfig struct {
 	URL               string        `env:"DATABASE_URL,required,notEmpty"`
 	MaxConnections    int32         `env:"DB_MAX_CONNS" envDefault:"10"`
@@ -65,9 +64,9 @@ type DatabaseConfig struct {
 	HealthCheckPeriod time.Duration `env:"DB_HEALTH_CHECK_PERIOD" envDefault:"1m"`
 }
 
-type ClerkConfig struct {
-	SecretKey         string   `env:"CLERK_SECRET_KEY"`
-	AuthorizedParties []string `env:"CLERK_AUTHORIZED_PARTIES" envSeparator:","`
+type CognitoConfig struct {
+	Issuer   string `env:"COGNITO_ISSUER"`
+	ClientID string `env:"COGNITO_CLIENT_ID"`
 }
 
 type GenerationConfig struct {
@@ -115,7 +114,7 @@ type WorkerConfig struct {
 
 func LoadAPI() (Config, error) {
 	var cfg Config
-	if err := loadSections(&cfg.App, &cfg.HTTP, &cfg.Database, &cfg.Clerk, &cfg.Generation.Admission, &cfg.Generation.Queue, &cfg.Generation.Requirements); err != nil {
+	if err := loadSections(&cfg.App, &cfg.Telemetry, &cfg.HTTP, &cfg.Database, &cfg.Cognito, &cfg.Generation.Admission, &cfg.Generation.Queue, &cfg.Generation.Requirements); err != nil {
 		return Config{}, err
 	}
 	cfg.normalizeAPI()
@@ -127,10 +126,22 @@ func LoadAPI() (Config, error) {
 
 func LoadWorker() (Config, error) {
 	var cfg Config
-	if err := loadSections(&cfg.Database, &cfg.OpenAI, &cfg.Generation.Queue, &cfg.Worker); err != nil {
+	if err := loadSections(&cfg.App, &cfg.Telemetry, &cfg.Database, &cfg.LLM, &cfg.Generation.Queue, &cfg.Worker, &cfg.SQS); err != nil {
 		return Config{}, err
 	}
 	cfg.normalizeWorker()
+	switch cfg.LLM.Provider {
+	case LLMProviderOpenAI:
+		if err := env.Parse(&cfg.OpenAI); err != nil {
+			return Config{}, fmt.Errorf("parse OpenAI configuration: %w", err)
+		}
+		cfg.OpenAI.normalize()
+	case LLMProviderBedrock:
+		if err := env.Parse(&cfg.Bedrock); err != nil {
+			return Config{}, fmt.Errorf("parse Bedrock configuration: %w", err)
+		}
+		cfg.Bedrock.normalize()
+	}
 	if err := cfg.validateWorker(); err != nil {
 		return Config{}, err
 	}
@@ -174,16 +185,15 @@ func (c *Config) normalizeAPI() {
 	c.App.Environment = strings.TrimSpace(c.App.Environment)
 	c.HTTP.normalize()
 	c.Database.normalize()
-	c.Clerk.SecretKey = strings.TrimSpace(c.Clerk.SecretKey)
-	c.Clerk.AuthorizedParties = normalizedStrings(c.Clerk.AuthorizedParties)
+	c.Cognito.Issuer = strings.TrimRight(strings.TrimSpace(c.Cognito.Issuer), "/")
+	c.Cognito.ClientID = strings.TrimSpace(c.Cognito.ClientID)
 }
 
 func (c *Config) normalizeWorker() {
 	c.Database.normalize()
-	c.OpenAI.APIKey = strings.TrimSpace(c.OpenAI.APIKey)
-	c.OpenAI.Model = strings.TrimSpace(c.OpenAI.Model)
-	c.OpenAI.PromptsDirectory = strings.TrimSpace(c.OpenAI.PromptsDirectory)
+	c.LLM.normalize()
 	c.Worker.normalize()
+	c.SQS.normalize()
 }
 
 func (c *HTTPConfig) normalize() {
@@ -215,6 +225,9 @@ func (c *WorkerConfig) normalize() {
 }
 
 func (c Config) validateAPI() error {
+	if err := c.Telemetry.Validate(); err != nil {
+		return err
+	}
 	if err := c.HTTP.Validate(); err != nil {
 		return err
 	}
@@ -224,21 +237,13 @@ func (c Config) validateAPI() error {
 	if err := c.Generation.ValidateAPI(); err != nil {
 		return err
 	}
-	if c.Clerk.SecretKey == "" {
-		return errors.New("CLERK_SECRET_KEY must not be blank")
-	}
-	if len(c.Clerk.AuthorizedParties) == 0 {
-		return errors.New("CLERK_AUTHORIZED_PARTIES must contain at least one origin")
+	if err := c.Cognito.validate(strings.EqualFold(c.App.Environment, "development")); err != nil {
+		return err
 	}
 	if strings.EqualFold(c.App.Environment, "production") {
-		for name, origins := range map[string][]string{
-			"CORS_ALLOWED_ORIGINS":     c.HTTP.AllowedOrigins,
-			"CLERK_AUTHORIZED_PARTIES": c.Clerk.AuthorizedParties,
-		} {
-			for _, origin := range origins {
-				if origin == "*" || !strings.HasPrefix(strings.ToLower(origin), "https://") {
-					return fmt.Errorf("%s contains a non-HTTPS production origin: %s", name, origin)
-				}
+		for _, origin := range c.HTTP.AllowedOrigins {
+			if !strings.HasPrefix(strings.ToLower(origin), "https://") {
+				return fmt.Errorf("CORS_ALLOWED_ORIGINS contains a non-HTTPS production origin: %s", origin)
 			}
 		}
 		if c.HTTP.MaxBodyBytes > 1024*1024 {
@@ -248,18 +253,50 @@ func (c Config) validateAPI() error {
 	return nil
 }
 
+func (c CognitoConfig) validate(development bool) error {
+	if c.ClientID == "" {
+		return errors.New("COGNITO_CLIENT_ID must not be blank")
+	}
+	issuer, err := url.Parse(c.Issuer)
+	if err != nil || issuer.Hostname() == "" || issuer.User != nil || issuer.ForceQuery || issuer.RawQuery != "" || strings.Contains(c.Issuer, "#") {
+		return errors.New("COGNITO_ISSUER must be an absolute URL without credentials, query, or fragment")
+	}
+	host := issuer.Hostname()
+	loopback := strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
+	if issuer.Scheme != "https" && !(development && issuer.Scheme == "http" && loopback) {
+		return errors.New("COGNITO_ISSUER requires HTTPS except on development loopback")
+	}
+	return nil
+}
+
 func (c Config) validateWorker() error {
+	if err := c.Telemetry.Validate(); err != nil {
+		return err
+	}
 	if err := c.Database.Validate(); err != nil {
 		return err
 	}
 	if err := c.Generation.Queue.Validate(); err != nil {
 		return err
 	}
-	if err := c.OpenAI.Validate(); err != nil {
+	if err := c.LLM.Validate(); err != nil {
 		return err
+	}
+	switch c.LLM.Provider {
+	case LLMProviderOpenAI:
+		if err := c.OpenAI.Validate(); err != nil {
+			return err
+		}
+	case LLMProviderBedrock:
+		if err := c.Bedrock.Validate(); err != nil {
+			return err
+		}
 	}
 	if !c.Worker.Enabled {
 		return errors.New("standalone worker requires GENERATION_WORKER_ENABLED=true")
+	}
+	if err := c.SQS.Validate(); err != nil {
+		return err
 	}
 	return c.Worker.Validate()
 }
@@ -284,19 +321,6 @@ func (c HTTPConfig) Validate() error {
 	}
 	if len(c.AllowedOrigins) == 0 {
 		return errors.New("CORS_ALLOWED_ORIGINS must contain at least one origin")
-	}
-	return nil
-}
-
-func (c OpenAIConfig) Validate() error {
-	if c.APIKey == "" || c.Model == "" || c.PromptsDirectory == "" {
-		return errors.New("OPENAI_API_KEY, OPENAI_MODEL and PROMPTS_DIR must not be blank")
-	}
-	if c.MaxOutputTokens < 256 || c.MaxOutputTokens > 100000 {
-		return errors.New("OPENAI_MAX_OUTPUT_TOKENS must be between 256 and 100000")
-	}
-	if c.MaxRetries < 0 || c.MaxRetries > 1 {
-		return errors.New("OPENAI_MAX_RETRIES must be 0 or 1")
 	}
 	return nil
 }

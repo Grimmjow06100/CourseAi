@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/google/uuid"
 )
@@ -46,7 +46,7 @@ func TestWorkerJobLifecycleLogsContainCorrelationAndOutcome(t *testing.T) {
 				t.Fatalf("new worker pool: %v", err)
 			}
 
-			pool.executeClaimedJob(context.Background(), job)
+			pool.executeClaimedJob(context.Background(), contract.ClaimedJob{GenerationJob: job})
 			records := decodeJSONLogRecords(t, output.Bytes())
 			started := findJSONLogEvent(t, records, "generation_job_started")
 			finished := findJSONLogEvent(t, records, testCase.endEvent)
@@ -160,7 +160,7 @@ func assertJobLogCorrelation(t *testing.T, record map[string]any, job domain.Gen
 	assertJSONLogValue(t, record, "component", workerLogComponent)
 	assertJSONLogValue(t, record, "worker_id", *job.LockedBy)
 	assertJSONLogValue(t, record, "job_id", job.ID.String())
-	assertJSONLogValue(t, record, "request_id", job.RequestID.String())
+	assertJSONLogValue(t, record, "generation_request_id", job.RequestID.String())
 	assertJSONLogValue(t, record, "parent_job_id", job.ParentJobID.String())
 	assertJSONLogValue(t, record, "job_kind", string(job.Kind))
 	assertJSONLogValue(t, record, "attempt", float64(job.AttemptCount))
@@ -173,5 +173,3 @@ func assertJSONLogValue(t *testing.T, record map[string]any, key string, expecte
 		t.Fatalf("log field %q = %#v, want %#v in %#v", key, actual, expected, record)
 	}
 }
-
-var _ contract.GenerationJobQueue = (*fakeJobQueue)(nil)

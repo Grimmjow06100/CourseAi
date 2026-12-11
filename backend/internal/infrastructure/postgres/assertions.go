@@ -1,13 +1,11 @@
 package postgres
 
-import "github.com/Grimmjow06100/course-ai/backend/internal/contract"
+import "github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 
 var _ contract.OwnershipRepository = (*OwnershipRepository)(nil)
 var _ contract.GenerationRequestRepository = (*GenerationRequestRepository)(nil)
-var _ contract.TransactionalGenerationJobQueue = (*GenerationJobRepository)(nil)
-var _ contract.GenerationJobFailureReconciler = (*GenerationJobRepository)(nil)
-var _ contract.GenerationJobRetention = (*GenerationJobRepository)(nil)
-var _ contract.GenerationQueueMetricsProvider = (*GenerationJobRepository)(nil)
+var _ contract.GenerationJobStore = (*GenerationJobRepository)(nil)
+var _ contract.GenerationJobExecutionStore = (*GenerationJobRepository)(nil)
 var _ contract.CourseRepository = (*CourseRepository)(nil)
 var _ contract.ModuleRepository = (*ModuleRepository)(nil)
 var _ contract.LessonRepository = (*LessonRepository)(nil)

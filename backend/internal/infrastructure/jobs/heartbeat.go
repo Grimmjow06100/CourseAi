@@ -5,18 +5,22 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 )
 
+type leaseRenewer interface {
+	RenewLease(ctx context.Context, claim domain.JobClaim, lockedUntil time.Time) error
+}
+
 type Heartbeat struct {
-	queue         contract.GenerationJobQueue
+	queue         leaseRenewer
 	clock         contract.Clock
 	interval      time.Duration
 	leaseDuration time.Duration
 }
 
-func NewHeartbeat(queue contract.GenerationJobQueue, clock contract.Clock, interval, leaseDuration time.Duration) (*Heartbeat, error) {
+func NewHeartbeat(queue leaseRenewer, clock contract.Clock, interval, leaseDuration time.Duration) (*Heartbeat, error) {
 	if queue == nil {
 		return nil, ErrMissingWorkerQueue
 	}

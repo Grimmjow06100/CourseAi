@@ -45,10 +45,9 @@ func normalizeStringSlice(values []string) []string {
 	return textutil.NormalizeNonBlank(values)
 }
 
-func validateClerkUserID(value string) error {
-	value = strings.TrimSpace(value)
-	if len(value) < 6 || len(value) > 64 || !strings.HasPrefix(value, "user_") {
-		return ErrInvalidClerkUserID
+func validateOwnerID(value string) error {
+	if value == "" || len(value) > 64 || strings.TrimSpace(value) != value {
+		return ErrInvalidOwnerID
 	}
 	return nil
 }

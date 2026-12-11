@@ -1,8 +1,47 @@
 # Architecture du frontend
 
-Le seul écran actuel est un atelier de composants. `src/main.tsx` monte
-`src/app/component-workbench.tsx` à la racine de Vite. L’atelier fournit un
-point de montage pour examiner un composant avec des données locales.
+`src/main.tsx` monte l’atelier de composants de façon autonome en développement
+quand les variables d’identité sont vides. Avec un client Cognito configuré,
+la frontière de session dans `src/features/authentication/` traite le retour
+OIDC avec PKCE et vérifie le jeton d’accès par `GET /api/session` avant
+d’afficher l’atelier. L’application peut ainsi tester la connexion tout en
+continuant à développer les composants avec des données locales.
+
+## Apparence
+
+Au démarrage, `src/shared/lib/theme-preference.ts` applique la préférence du
+navigateur avant le rendu React. Le mode Système écoute
+`prefers-color-scheme` et bascule la classe `dark` sur `<html>` quand
+l’apparence du système change. Les modes Clair et Sombre fixent la palette
+et la préférence est stockée localement.
+
+Le sélecteur d’apparence compose le `NativeSelect` shadcn/ui dans
+l’atelier et sur les écrans de session. Les tokens globaux de
+`src/index.css` donnent une palette commune aux contrôles et aux cartes.
+Les styles du chat définissent ses bulles, son défilement et sa progression.
+
+## Primitives d’interface
+
+`components.json` configure le style New York, les variables Tailwind
+et l’alias vers `src/shared/lib/cn.ts`. Les primitives shadcn/ui issues du
+registre New York v4 vivent dans `src/components/ui/`. Les écrans
+composent les primitives avec leurs propres libellés, interactions et
+données. La [cartographie de l’audit](ui-audit.md) détaille les usages.
+
+## Chat de génération
+
+`src/features/generation/` possède le dialogue, le questionnaire et les
+adaptateurs API et mock. L’atelier choisit la source et isole un cache
+TanStack Query par conversation. Le mode mock fonctionne en développement
+sans session. Le mode API reçoit le jeton de la session vérifiée.
+
+La création transmet une clé d’idempotence. L’API détermine ensuite la
+prochaine action. Le chat présente les questions applicables une par une,
+puis envoie les réponses du tour avec l’identifiant du questionnaire et
+la version des spécifications. La confirmation du brief lance la génération.
+Les requêtes de statut et de résultat utilisent les types OpenAPI. Le suivi
+s’interrompt pendant les étapes qui attendent une action utilisateur et
+reprend après l’envoi ou la confirmation.
 
 ## Responsabilités
 
@@ -33,10 +72,10 @@ les routes pour assembler les fonctionnalités indépendantes.
    serveur, React Hook Form et Zod couvrent les formulaires et leur validation
    selon les besoins. Le backend reste l’autorité sur les statuts, les
    autorisations et la progression persistée.
-3. Composer les écrans, activer TanStack Router et intégrer Clerk au niveau de
-   l’application. Protéger les écrans privés et isoler le cache, les requêtes et
-   les mutations par session. À la reprise du transport authentifié, préserver
-   l’annulation, l’idempotence et la séparation des données privées.
+3. Composer les écrans et activer TanStack Router derrière la frontière de
+   session existante. Isoler le cache, les requêtes et les mutations par
+   session. À la reprise du transport authentifié, préserver l’annulation,
+   l’idempotence et la séparation des données privées.
 
 ## Vérification
 

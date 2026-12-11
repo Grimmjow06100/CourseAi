@@ -17,7 +17,7 @@ import (
 const countGenerationRequestsByOwner = `-- name: CountGenerationRequestsByOwner :one
 SELECT count(*)::bigint
 FROM generation_requests AS request
-WHERE request.clerk_user_id = $1
+WHERE request.owner_id = $1
   AND (
     $2::generation_pipeline_status IS NULL
     OR request.pipeline_status = $2::generation_pipeline_status
@@ -25,12 +25,12 @@ WHERE request.clerk_user_id = $1
 `
 
 type CountGenerationRequestsByOwnerParams struct {
-	ClerkUserID    string                    `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID        string                    `db:"owner_id" json:"owner_id"`
 	PipelineStatus *GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
 }
 
 func (q *Queries) CountGenerationRequestsByOwner(ctx context.Context, arg CountGenerationRequestsByOwnerParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countGenerationRequestsByOwner, arg.ClerkUserID, arg.PipelineStatus)
+	row := q.db.QueryRow(ctx, countGenerationRequestsByOwner, arg.OwnerID, arg.PipelineStatus)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -40,7 +40,7 @@ const createGenerationRequest = `-- name: CreateGenerationRequest :one
 INSERT INTO generation_requests (
   generation_attempt,
   id,
-  clerk_user_id,
+  owner_id,
   initial_user_prompt,
   pipeline_status,
   current_step,
@@ -65,13 +65,13 @@ VALUES (
   $11,
   $12
 )
-RETURNING id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
+RETURNING id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, owner_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 `
 
 type CreateGenerationRequestParams struct {
 	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
 	ID                uuid.UUID                `db:"id" json:"id"`
-	ClerkUserID       string                   `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID           string                   `db:"owner_id" json:"owner_id"`
 	InitialUserPrompt string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
 	PipelineStatus    GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
 	CurrentStep       *string                  `db:"current_step" json:"current_step"`
@@ -87,7 +87,7 @@ func (q *Queries) CreateGenerationRequest(ctx context.Context, arg CreateGenerat
 	row := q.db.QueryRow(ctx, createGenerationRequest,
 		arg.GenerationAttempt,
 		arg.ID,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.InitialUserPrompt,
 		arg.PipelineStatus,
 		arg.CurrentStep,
@@ -109,7 +109,7 @@ func (q *Queries) CreateGenerationRequest(ctx context.Context, arg CreateGenerat
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
@@ -139,17 +139,17 @@ SELECT
   (
     SELECT count(*)::bigint
     FROM generation_requests AS active_request
-    WHERE active_request.clerk_user_id = $1
+    WHERE active_request.owner_id = $1
       AND active_request.pipeline_status IN ('queued', 'running', 'awaiting_clarification')
   ) AS active_requests,
   ((
     SELECT count(*)::bigint
     FROM generation_requests AS daily_request
-    WHERE daily_request.clerk_user_id = $1
+    WHERE daily_request.owner_id = $1
       AND daily_request.created_at >= $2
   ) + (
     SELECT count(*)::bigint FROM generation_retry_commands retry JOIN generation_requests r ON r.id = retry.request_id
-    WHERE r.clerk_user_id = $1 AND retry.created_at >= $2
+    WHERE r.owner_id = $1 AND retry.created_at >= $2
   ))::bigint AS daily_requests,
   (
     SELECT count(*)::bigint
@@ -160,7 +160,7 @@ FROM admission_lock
 `
 
 type GetGenerationAdmissionUsageParams struct {
-	ClerkUserID  string    `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID      string    `db:"owner_id" json:"owner_id"`
 	CreatedSince time.Time `db:"created_since" json:"created_since"`
 }
 
@@ -171,14 +171,14 @@ type GetGenerationAdmissionUsageRow struct {
 }
 
 func (q *Queries) GetGenerationAdmissionUsage(ctx context.Context, arg GetGenerationAdmissionUsageParams) (GetGenerationAdmissionUsageRow, error) {
-	row := q.db.QueryRow(ctx, getGenerationAdmissionUsage, arg.ClerkUserID, arg.CreatedSince)
+	row := q.db.QueryRow(ctx, getGenerationAdmissionUsage, arg.OwnerID, arg.CreatedSince)
 	var i GetGenerationAdmissionUsageRow
 	err := row.Scan(&i.ActiveRequests, &i.DailyRequests, &i.PendingJobs)
 	return i, err
 }
 
 const getGenerationRequestByCourseID = `-- name: GetGenerationRequestByCourseID :one
-SELECT gr.id, gr.initial_user_prompt, gr.pipeline_status, gr.current_step, gr.failure_message, gr.started_at, gr.completed_at, gr.created_at, gr.updated_at, gr.clerk_user_id, gr.generation_attempt, gr.tracking_revision, gr.history_complete, gr.confirmed_brief
+SELECT gr.id, gr.initial_user_prompt, gr.pipeline_status, gr.current_step, gr.failure_message, gr.started_at, gr.completed_at, gr.created_at, gr.updated_at, gr.owner_id, gr.generation_attempt, gr.tracking_revision, gr.history_complete, gr.confirmed_brief
 FROM generation_requests gr
 JOIN courses c ON c.request_id = gr.id
 WHERE c.id = $1
@@ -197,7 +197,7 @@ func (q *Queries) GetGenerationRequestByCourseID(ctx context.Context, courseID u
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
@@ -207,7 +207,7 @@ func (q *Queries) GetGenerationRequestByCourseID(ctx context.Context, courseID u
 }
 
 const getGenerationRequestByID = `-- name: GetGenerationRequestByID :one
-SELECT id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
+SELECT id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, owner_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 FROM generation_requests
 WHERE id = $1
 `
@@ -225,7 +225,7 @@ func (q *Queries) GetGenerationRequestByID(ctx context.Context, id uuid.UUID) (G
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
@@ -235,7 +235,7 @@ func (q *Queries) GetGenerationRequestByID(ctx context.Context, id uuid.UUID) (G
 }
 
 const getGenerationRequestForUpdate = `-- name: GetGenerationRequestForUpdate :one
-SELECT id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
+SELECT id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, owner_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 FROM generation_requests
 WHERE id = $1
 FOR UPDATE
@@ -254,7 +254,7 @@ func (q *Queries) GetGenerationRequestForUpdate(ctx context.Context, id uuid.UUI
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,
@@ -385,7 +385,7 @@ FROM generation_requests AS request
 LEFT JOIN courses AS course ON course.request_id = request.id
 LEFT JOIN course_content_states cs ON cs.course_id = course.id
 LEFT JOIN requirements_sessions AS session ON session.request_id = request.id
-WHERE request.clerk_user_id = $1
+WHERE request.owner_id = $1
   AND (
     $2::generation_pipeline_status IS NULL
     OR request.pipeline_status = $2::generation_pipeline_status
@@ -396,7 +396,7 @@ OFFSET $3
 `
 
 type ListGenerationRequestsByOwnerParams struct {
-	ClerkUserID    string                    `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID        string                    `db:"owner_id" json:"owner_id"`
 	PipelineStatus *GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
 	OffsetRows     int32                     `db:"offset_rows" json:"offset_rows"`
 	LimitRows      int32                     `db:"limit_rows" json:"limit_rows"`
@@ -422,7 +422,7 @@ type ListGenerationRequestsByOwnerRow struct {
 
 func (q *Queries) ListGenerationRequestsByOwner(ctx context.Context, arg ListGenerationRequestsByOwnerParams) ([]ListGenerationRequestsByOwnerRow, error) {
 	rows, err := q.db.Query(ctx, listGenerationRequestsByOwner,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.PipelineStatus,
 		arg.OffsetRows,
 		arg.LimitRows,
@@ -586,7 +586,7 @@ const updateGenerationRequest = `-- name: UpdateGenerationRequest :one
 UPDATE generation_requests
 SET
   generation_attempt = $1,
-  clerk_user_id = $2,
+  owner_id = $2,
   initial_user_prompt = $3,
   pipeline_status = $4::generation_pipeline_status,
   current_step = $5,
@@ -596,12 +596,12 @@ SET
   confirmed_brief = $9::jsonb,
   updated_at = $10
 WHERE id = $11
-RETURNING id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, clerk_user_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
+RETURNING id, initial_user_prompt, pipeline_status, current_step, failure_message, started_at, completed_at, created_at, updated_at, owner_id, generation_attempt, tracking_revision, history_complete, confirmed_brief
 `
 
 type UpdateGenerationRequestParams struct {
 	GenerationAttempt int32                    `db:"generation_attempt" json:"generation_attempt"`
-	ClerkUserID       string                   `db:"clerk_user_id" json:"clerk_user_id"`
+	OwnerID           string                   `db:"owner_id" json:"owner_id"`
 	InitialUserPrompt string                   `db:"initial_user_prompt" json:"initial_user_prompt"`
 	PipelineStatus    GenerationPipelineStatus `db:"pipeline_status" json:"pipeline_status"`
 	CurrentStep       *string                  `db:"current_step" json:"current_step"`
@@ -616,7 +616,7 @@ type UpdateGenerationRequestParams struct {
 func (q *Queries) UpdateGenerationRequest(ctx context.Context, arg UpdateGenerationRequestParams) (GenerationRequest, error) {
 	row := q.db.QueryRow(ctx, updateGenerationRequest,
 		arg.GenerationAttempt,
-		arg.ClerkUserID,
+		arg.OwnerID,
 		arg.InitialUserPrompt,
 		arg.PipelineStatus,
 		arg.CurrentStep,
@@ -638,7 +638,7 @@ func (q *Queries) UpdateGenerationRequest(ctx context.Context, arg UpdateGenerat
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ClerkUserID,
+		&i.OwnerID,
 		&i.GenerationAttempt,
 		&i.TrackingRevision,
 		&i.HistoryComplete,

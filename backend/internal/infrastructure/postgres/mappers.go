@@ -92,7 +92,7 @@ func courseFromSQLC(row dbsqlc.Course) (domain.Course, error) {
 	course := domain.Course{
 		ID:                      row.ID,
 		RequestID:               row.RequestID,
-		ClerkUserID:             row.ClerkUserID,
+		OwnerID:                 row.OwnerID,
 		Language:                language,
 		Status:                  status,
 		InitialUserPrompt:       row.InitialUserPrompt,

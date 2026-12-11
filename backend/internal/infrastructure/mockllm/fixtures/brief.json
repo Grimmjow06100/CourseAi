@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "confirmedAt": null,
+  "title": "Le terminal Linux en pratique",
+  "synopsis": "Découvrir les commandes qui permettent de se repérer et de trouver des fichiers.",
+  "subject": "Terminal Linux",
+  "currentLevel": "{{currentLevel}}",
+  "targetLevel": "intermediate",
+  "goals": ["Se repérer dans le système de fichiers depuis le terminal"],
+  "primaryGoal": "Se repérer dans le système de fichiers depuis le terminal",
+  "secondaryGoals": [],
+  "language": "fr",
+  "targetAudience": "Apprenants en informatique",
+  "targetRole": null,
+  "professionalContext": null,
+  "useCase": null,
+  "priorExperience": [],
+  "prerequisites": [],
+  "scope": {
+    "includedTopics": ["Chemins et navigation", "Recherche de fichiers"],
+    "excludedTopics": [],
+    "requiredTechnologies": [],
+    "forbiddenTechnologies": [],
+    "depth": "practical"
+  },
+  "schedule": {
+    "mode": "flexible",
+    "weeklyAvailabilityMinutes": 60,
+    "sessionDurationMinutes": 30,
+    "deadline": null,
+    "pace": "standard"
+  },
+  "pedagogy": {
+    "format": "balanced",
+    "theoryPracticeRatio": null,
+    "learningModes": ["explanation", "guided_practice", "quiz"],
+    "projectBased": false,
+    "includeQuizzes": true,
+    "includeExercises": true,
+    "includeCodeLabs": false,
+    "feedbackMode": "immediate"
+  },
+  "environment": null,
+  "assessment": {
+    "methods": ["quiz", "exercise"],
+    "successCriteria": ["Identifier le répertoire courant et retrouver un fichier"],
+    "passingCriteria": [],
+    "finalAssessmentRequired": false,
+    "certification": null
+  },
+  "finalProject": null,
+  "constraints": {
+    "allowedTools": [],
+    "forbiddenTools": [],
+    "accessibilityNeeds": [],
+    "securityConstraints": [],
+    "productionContext": false,
+    "privacyConstraints": [],
+    "other": []
+  },
+  "freshness": {
+    "requiresCurrentInformation": false,
+    "referenceDate": null,
+    "officialSourcesOnly": false,
+    "targetRelease": null
+  },
+  "resolution": {
+    "confirmedByUser": false,
+    "needsDiagnostic": false,
+    "assumptions": [],
+    "conflicts": [],
+    "evidence": []
+  }
+}

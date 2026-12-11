@@ -3,62 +3,73 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
+	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
+	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/correlation"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 	openaisdk "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 )
 
-func (g *CourseAIGenerator) callStructuredJSON(ctx context.Context, promptName string, payload any, schemaName string, schema map[string]any) (json.RawMessage, error) {
-	if g == nil || g.client == nil {
+var ErrMissingClient = errors.New("openai client is missing")
+
+type Config struct {
+	Model           string
+	MaxOutputTokens int64
+}
+
+// Provider translates structured requests to the OpenAI Responses API.
+type Provider struct {
+	client *openaisdk.Client
+	config Config
+}
+
+func NewProvider(client *openaisdk.Client, config Config) *Provider {
+	return &Provider{client: client, config: config}
+}
+
+func (p *Provider) GenerateStructured(ctx context.Context, request courseai.StructuredRequest) (json.RawMessage, error) {
+	if p == nil || p.client == nil {
 		return nil, errtrace.Capture(ErrMissingClient)
 	}
-	if g.prompts == nil {
-		return nil, errtrace.Capture(ErrMissingPromptStore)
-	}
-
-	prompt, ok := g.prompts.Get(promptName)
-	if !ok || strings.TrimSpace(prompt) == "" {
-		return nil, errtrace.Capture(fmt.Errorf("%w: %s", ErrPromptNotFound, promptName))
-	}
-
-	inputJSON, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return nil, errtrace.Wrap(err, "marshal prompt payload")
-	}
-
-	format := responses.ResponseFormatTextConfigParamOfJSONSchema(schemaName, schema)
+	format := responses.ResponseFormatTextConfigParamOfJSONSchema(request.SchemaName, request.Schema)
 	if format.OfJSONSchema != nil {
 		format.OfJSONSchema.Strict = openaisdk.Bool(true)
 	}
 
 	params := responses.ResponseNewParams{
-		Model:        g.conf.Model,
-		Instructions: openaisdk.String(prompt),
+		Model:        p.config.Model,
+		Instructions: openaisdk.String(request.Instructions),
 		Input: responses.ResponseNewParamsInputUnion{
-			OfString: openaisdk.String(string(inputJSON)),
+			OfString: openaisdk.String(string(request.Input)),
 		},
 		Store: openaisdk.Bool(false),
 		Text: responses.ResponseTextConfigParam{
 			Format: format,
 		},
-		MaxOutputTokens: openaisdk.Int(g.conf.MaxOutputTokens),
-		PromptCacheKey:  openaisdk.String("course-ai:" + g.conf.Model + ":" + promptName + ":v1"),
+		MaxOutputTokens: openaisdk.Int(p.config.MaxOutputTokens),
+		PromptCacheKey:  openaisdk.String("course-ai:" + p.config.Model + ":" + request.PromptName + ":v1"),
 	}
 
-	response, err := g.client.Responses.New(ctx, params)
+	response, err := p.client.Responses.New(ctx, params)
 	if err != nil {
 		return nil, errtrace.Capture(classifyProviderRequestError(err))
 	}
+	if response.Usage.JSON.InputTokens.Valid() {
+		observability.RecordTokens(ctx, "openai", p.config.Model, "input", response.Usage.InputTokens)
+	}
+	if response.Usage.JSON.OutputTokens.Valid() {
+		observability.RecordTokens(ctx, "openai", p.config.Model, "output", response.Usage.OutputTokens)
+	}
 	logArgs := []any{
 		"event", "openai_response_completed",
-		"prompt", promptName,
-		"schema", schemaName,
-		"model", g.conf.Model,
+		"prompt", request.PromptName,
+		"schema", request.SchemaName,
+		"model", p.config.Model,
 		"response_id", response.ID,
 		"input_tokens", response.Usage.InputTokens,
 		"cached_input_tokens", response.Usage.InputTokensDetails.CachedTokens,
@@ -70,17 +81,16 @@ func (g *CourseAIGenerator) callStructuredJSON(ctx context.Context, promptName s
 	if job, ok := correlation.JobFromContext(ctx); ok {
 		logArgs = append(logArgs,
 			"job_id", job.JobID,
-			"request_id", job.RequestID,
+			"generation_request_id", job.RequestID,
 			"job_kind", job.Kind,
 			"attempt", job.Attempt,
 		)
 	}
 	slog.InfoContext(ctx, "OpenAI response completed", logArgs...)
 
-	output := strings.TrimSpace(response.OutputText())
-	raw, err := extractJSONPayload(output)
+	raw, err := extractJSONPayload(response.OutputText())
 	if err != nil {
-		return nil, errtrace.Capture(fmt.Errorf("%w: %v", ErrInvalidModelOutput, err))
+		return nil, errtrace.Capture(fmt.Errorf("%w: %v", courseai.ErrInvalidModelOutput, err))
 	}
 
 	return raw, nil

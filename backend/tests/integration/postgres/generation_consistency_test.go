@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/services"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/postgres"
-	"github.com/Grimmjow06100/course-ai/backend/internal/service"
 	"github.com/Grimmjow06100/course-ai/backend/tests/testkit"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,7 +30,7 @@ func seedCompleteGeneration(t *testing.T) (context.Context, *pgxpool.Pool, domai
 	// Use the service clock for request timestamps, independent of the database clock.
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	_, err := pool.Exec(ctx, `
-		INSERT INTO generation_requests (id, clerk_user_id, initial_user_prompt, pipeline_status, created_at, started_at, updated_at)
+		INSERT INTO generation_requests (id, owner_id, initial_user_prompt, pipeline_status, created_at, started_at, updated_at)
 		VALUES ($1, 'user_consistency', 'test', 'running', $2, $2, $2)
 	`, rid, now)
 	if err != nil {
@@ -42,7 +42,7 @@ func seedCompleteGeneration(t *testing.T) (context.Context, *pgxpool.Pool, domai
 		}
 	})
 	_, err = pool.Exec(ctx, `
-		INSERT INTO courses (id, request_id, clerk_user_id, language, status, initial_user_prompt, title, synopsis, current_level, target_level, created_at, updated_at)
+		INSERT INTO courses (id, request_id, owner_id, language, status, initial_user_prompt, title, synopsis, current_level, target_level, created_at, updated_at)
 		VALUES ($1, $2, 'user_consistency', 'en', 'content_generating', 'test', 'Test', 'Test course', 'beginner', 'intermediate', $3, $3)
 	`, cid, rid, now)
 	if err != nil {
@@ -114,13 +114,13 @@ func TestFinalizationRollbackAndConcurrentFailure(t *testing.T) {
 	ctx, pool, job := seedCompleteGeneration(t)
 	uow := postgres.NewUnitOfWork(pool)
 	fault := errors.New("injected request update failure")
-	broken := service.NewCourseGeneratorService(consistencyAI{}, completionFaultUOW{uow, func() error { return fault }}, consistencyClock{}, service.CourseGeneratorConfig{})
-	if err := service.NewGenerationJobExecutor(broken).Execute(ctx, job); !errors.Is(err, fault) {
+	broken := services.NewCourseGeneratorService(consistencyAI{}, completionFaultUOW{uow, func() error { return fault }}, consistencyClock{}, services.CourseGeneratorConfig{})
+	if err := services.NewGenerationJobExecutor(broken).Execute(ctx, job); !errors.Is(err, fault) {
 		t.Fatalf("expected injected failure: %v", err)
 	}
 	assertConsistencyPair(t, ctx, pool, job.RequestID, "running", "content_generating")
-	generator := service.NewCourseGeneratorService(consistencyAI{}, uow, consistencyClock{}, service.CourseGeneratorConfig{})
-	executor := service.NewGenerationJobExecutor(generator)
+	generator := services.NewCourseGeneratorService(consistencyAI{}, uow, consistencyClock{}, services.CourseGeneratorConfig{})
+	executor := services.NewGenerationJobExecutor(generator)
 	var wg sync.WaitGroup
 	results := make(chan error, 12)
 	for i := 0; i < 6; i++ {
@@ -145,8 +145,8 @@ func TestLeaseExpiryRollsBackBusinessCompletion(t *testing.T) {
 	}
 	entered := false
 	uow := completionFaultUOW{postgres.NewUnitOfWork(pool), func() error { entered = true; time.Sleep(1100 * time.Millisecond); return nil }}
-	generator := service.NewCourseGeneratorService(consistencyAI{}, uow, consistencyClock{}, service.CourseGeneratorConfig{})
-	if err := service.NewGenerationJobExecutor(generator).Execute(ctx, job); !errors.Is(err, contract.ErrGenerationJobClaimLost) {
+	generator := services.NewCourseGeneratorService(consistencyAI{}, uow, consistencyClock{}, services.CourseGeneratorConfig{})
+	if err := services.NewGenerationJobExecutor(generator).Execute(ctx, job); !errors.Is(err, contract.ErrGenerationJobClaimLost) {
 		t.Fatalf("expected expired claim: %v", err)
 	}
 	if !entered {
@@ -157,7 +157,7 @@ func TestLeaseExpiryRollsBackBusinessCompletion(t *testing.T) {
 
 func TestCompletionReconcilerWaitsForCurrentJobs(t *testing.T) {
 	ctx, pool, job := seedCompleteGeneration(t)
-	generator := service.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, service.CourseGeneratorConfig{})
+	generator := services.NewCourseGeneratorService(consistencyAI{}, postgres.NewUnitOfWork(pool), consistencyClock{}, services.CourseGeneratorConfig{})
 	if err := generator.ReconcileCompletedGenerations(ctx, 100); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestParallelLastLessonsEnqueueOneFinalizerAndReplaySafely(t *testing.T) {
 		t.Fatal(err)
 	}
 	ai := parallelContentAI{entered: make(chan struct{}, 2), release: make(chan struct{})}
-	executor := service.NewGenerationJobExecutor(service.NewCourseGeneratorService(ai, postgres.NewUnitOfWork(pool), consistencyClock{}, service.CourseGeneratorConfig{}))
+	executor := services.NewGenerationJobExecutor(services.NewCourseGeneratorService(ai, postgres.NewUnitOfWork(pool), consistencyClock{}, services.CourseGeneratorConfig{}))
 	repo := postgres.NewGenerationJobRepository(pool)
 	results := make(chan error, 2)
 	for _, lesson := range lessons {

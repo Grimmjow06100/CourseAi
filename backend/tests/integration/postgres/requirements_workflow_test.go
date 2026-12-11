@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
+	"github.com/Grimmjow06100/course-ai/backend/internal/application/services"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/postgres"
-	"github.com/Grimmjow06100/course-ai/backend/internal/service"
 	"github.com/Grimmjow06100/course-ai/backend/tests/testkit"
 	"github.com/google/uuid"
 )
@@ -37,8 +37,8 @@ func TestProgressiveRequirementsAcrossRealClaims(t *testing.T) {
 			ctx, pool := testkit.OpenPostgres(t, 30*time.Second)
 			ctx = contract.ContextWithPrincipal(ctx, contract.Principal{UserID: "user_rounds_" + uuid.NewString()})
 			uow := postgres.NewUnitOfWork(pool)
-			api := service.NewGenerationRequestService(uow, consistencyClock{}, service.CourseGeneratorConfig{})
-			executor := service.NewGenerationJobExecutor(service.NewCourseGeneratorService(progressiveRequirementsAI{}, uow, consistencyClock{}, service.CourseGeneratorConfig{}))
+			api := services.NewGenerationRequestService(uow, consistencyClock{}, services.CourseGeneratorConfig{})
+			executor := services.NewGenerationJobExecutor(services.NewCourseGeneratorService(progressiveRequirementsAI{}, uow, consistencyClock{}, services.CourseGeneratorConfig{}))
 			queue := postgres.NewGenerationJobRepository(pool)
 			started, err := api.StartFullCourseGeneration(ctx, contract.StartGenerationParams{Prompt: "Learn Linux", IdempotencyKey: uuid.NewString()})
 			if err != nil {
@@ -53,7 +53,7 @@ func TestProgressiveRequirementsAcrossRealClaims(t *testing.T) {
 			if err != nil || first.ID != started.JobID {
 				t.Fatalf("first claim: %v", err)
 			}
-			if err := executor.Execute(ctx, first); err != nil {
+			if err := executor.Execute(ctx, first.GenerationJob); err != nil {
 				t.Fatal(err)
 			}
 			claim, err := first.Claim()
@@ -98,7 +98,7 @@ func TestProgressiveRequirementsAcrossRealClaims(t *testing.T) {
 						t.Error(err)
 					}
 				})
-				limited := service.NewGenerationRequestService(uow, consistencyClock{}, service.CourseGeneratorConfig{MaxPendingJobs: 1})
+				limited := services.NewGenerationRequestService(uow, consistencyClock{}, services.CourseGeneratorConfig{MaxPendingJobs: 1})
 				_, err = limited.SubmitRequirementsAnswers(ctx, contract.SubmitRequirementsAnswersParams{RequestID: started.RequestID, RequirementsVersion: waiting.Requirements.Version, RoundID: waiting.Requirements.CurrentQuestionnaire.RoundID,
 					Answers: []domain.QuestionnaireAnswer{{QuestionID: "current-level", SelectedValues: []string{"beginner"}}}})
 				if !errors.Is(err, contract.ErrGenerationQueueSaturated) {
@@ -135,7 +135,7 @@ func TestProgressiveRequirementsAcrossRealClaims(t *testing.T) {
 			if err != nil || second.ID != next.JobID || second.OperationVersion != first.OperationVersion+1 {
 				t.Fatalf("next round claim: %+v %v", second, err)
 			}
-			if err := executor.Execute(ctx, second); err != nil {
+			if err := executor.Execute(ctx, second.GenerationJob); err != nil {
 				t.Fatal(err)
 			}
 			secondClaim, err := second.Claim()
@@ -207,7 +207,7 @@ func TestExpiredRequirementsActionCommitsTerminalState(t *testing.T) {
 	uow := postgres.NewUnitOfWork(pool)
 	policy := domain.DefaultQuestionnairePolicy()
 	policy.UnlimitedCollection = false
-	api := service.NewGenerationRequestService(uow, consistencyClock{}, service.CourseGeneratorConfig{QuestionnairePolicy: policy})
+	api := services.NewGenerationRequestService(uow, consistencyClock{}, services.CourseGeneratorConfig{QuestionnairePolicy: policy})
 	started, err := api.StartFullCourseGeneration(ctx, contract.StartGenerationParams{Prompt: "Linux"})
 	if err != nil {
 		t.Fatal(err)
@@ -223,8 +223,8 @@ func TestExpiredRequirementsActionCommitsTerminalState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor := service.NewGenerationJobExecutor(service.NewCourseGeneratorService(progressiveRequirementsAI{}, uow, consistencyClock{}, service.CourseGeneratorConfig{}))
-	if err := executor.Execute(ctx, first); err != nil {
+	executor := services.NewGenerationJobExecutor(services.NewCourseGeneratorService(progressiveRequirementsAI{}, uow, consistencyClock{}, services.CourseGeneratorConfig{}))
+	if err := executor.Execute(ctx, first.GenerationJob); err != nil {
 		t.Fatal(err)
 	}
 	request, err := postgres.NewGenerationRequestRepository(pool).FindGenerationRequestByID(ctx, started.RequestID)
@@ -232,7 +232,7 @@ func TestExpiredRequirementsActionCommitsTerminalState(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := request.RequirementsSession
-	expired := service.NewGenerationRequestService(uow, requirementsClock{session.Usage.StartedAt.Add(session.Policy.MaxCollectionTime)}, service.CourseGeneratorConfig{})
+	expired := services.NewGenerationRequestService(uow, requirementsClock{session.Usage.StartedAt.Add(session.Policy.MaxCollectionTime)}, services.CourseGeneratorConfig{})
 	_, err = expired.SubmitRequirementsAnswers(ctx, contract.SubmitRequirementsAnswersParams{RequestID: request.ID, RequirementsVersion: session.Version, RoundID: session.CurrentRound.ID,
 		Answers: []domain.QuestionnaireAnswer{{QuestionID: "current-level", SelectedValues: []string{"beginner"}}}})
 	if !errors.Is(err, domain.ErrQuestionnaireTimeout) {
