@@ -1446,3 +1446,22 @@ supplémentaire.
   Le worker ne vérifie pas que les dates fournies par le modèle sont au
   format RFC 3339 avant le décodage. L'agrégat Go historique
   (`GenerationRequest`, dépôt PostgreSQL) reste hors du parcours actif.
+
+## 2026-12-19T19:05:00+01:00 — Retirer Amazon Bedrock du worker
+
+- **Auteur et motif.** Claude, agent principal, à la demande du mainteneur :
+  supprimer Bedrock du worker Go en gardant l'interface `LLMProvider`.
+- **Changements.** Suppression de `workers/internal/infrastructure/bedrock/`
+  (adaptateur, schéma d'analyse, erreurs et tests), de `BedrockConfig`, de
+  la constante `LLMProviderBedrock` et du cas Bedrock dans
+  `cmd/worker/app.go`. `go mod tidy` retire
+  `aws-sdk-go-v2/service/bedrockruntime` ; le SDK AWS reste pour SQS. Les
+  clés de log `aws_request_id` et `bedrock_latency_ms` ne sont plus
+  autorisées. `.env.example`, les deux README et le commentaire de
+  `scripts/start-sqs-worker.ps1` ne mentionnent plus Bedrock. Aucune
+  infrastructure versionnée ne référençait Bedrock.
+- **Vérifications.** `gofmt`, `go build ./...`, `go vet ./...` et
+  `go test ./...` dans `backend/workers` : tous les paquets passent.
+- **Limites.** La sélection du fournisseur par `LLM_PROVIDER` (OpenAI ou
+  mock) est encore présente ; son remplacement par un câblage explicite
+  attend le choix du fournisseur par le mainteneur.

@@ -30,7 +30,6 @@ type Config struct {
 	HTTP       HTTPConfig
 	LLM        LLMConfig
 	OpenAI     OpenAIConfig
-	Bedrock    BedrockConfig
 	Database   DatabaseConfig
 	Cognito    CognitoConfig
 	Generation GenerationConfig
@@ -148,11 +147,6 @@ func loadWorker(loadDatabase bool) (Config, error) {
 			return Config{}, fmt.Errorf("parse OpenAI configuration: %w", err)
 		}
 		cfg.OpenAI.normalize()
-	case LLMProviderBedrock:
-		if err := env.Parse(&cfg.Bedrock); err != nil {
-			return Config{}, fmt.Errorf("parse Bedrock configuration: %w", err)
-		}
-		cfg.Bedrock.normalize()
 	}
 	if err := cfg.validateWorker(loadDatabase); err != nil {
 		return Config{}, err
@@ -310,10 +304,6 @@ func (c Config) validateWorker(loadDatabase bool) error {
 	switch c.LLM.Provider {
 	case LLMProviderOpenAI:
 		if err := c.OpenAI.Validate(); err != nil {
-			return err
-		}
-	case LLMProviderBedrock:
-		if err := c.Bedrock.Validate(); err != nil {
 			return err
 		}
 	}

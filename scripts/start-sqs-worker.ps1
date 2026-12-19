@@ -146,8 +146,7 @@ if ($Service -eq 'api') {
     return
 }
 
-# SQS loads its emulator credentials explicitly. Preserve the AWS profile
-# of the terminal so the same worker can invoke Bedrock with its AWS identity.
+# SQS loads its emulator credentials explicitly from the files above.
 Invoke-WithProcessSettings @{
     COURSE_AI_ENV_FILE = Join-Path $root 'backend/workers/.env'
     GENERATION_QUEUE_TRANSPORT = 'sqs'

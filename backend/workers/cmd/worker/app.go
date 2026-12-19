@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
-	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/bedrock"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/inference"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/mockllm"
@@ -74,12 +73,6 @@ func newCourseAIGenerator(ctx context.Context, cfg config.Config) (*courseai.Gen
 			Model: cfg.OpenAI.Model, MaxOutputTokens: int64(cfg.OpenAI.MaxOutputTokens),
 		})
 		system, model = "openai", cfg.OpenAI.Model
-	case config.LLMProviderBedrock:
-		provider, err = bedrock.New(ctx, cfg.Bedrock)
-		if err != nil {
-			return nil, err
-		}
-		system, model = "aws.bedrock", cfg.Bedrock.ModelID
 	case config.LLMProviderMock:
 		provider = mockllm.Provider{}
 		system, model = "mock", "linux-fixture"

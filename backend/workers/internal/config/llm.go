@@ -6,9 +6,8 @@ import (
 )
 
 const (
-	LLMProviderOpenAI  = "openai"
-	LLMProviderBedrock = "bedrock"
-	LLMProviderMock    = "mock"
+	LLMProviderOpenAI = "openai"
+	LLMProviderMock   = "mock"
 )
 
 type LLMConfig struct {
@@ -23,9 +22,9 @@ func (c *LLMConfig) normalize() {
 
 func (c LLMConfig) Validate() error {
 	switch c.Provider {
-	case LLMProviderOpenAI, LLMProviderBedrock, LLMProviderMock:
+	case LLMProviderOpenAI, LLMProviderMock:
 	default:
-		return errors.New("LLM_PROVIDER must be openai, bedrock or mock")
+		return errors.New("LLM_PROVIDER must be openai or mock")
 	}
 	if c.PromptsDirectory == "" {
 		return errors.New("PROMPTS_DIR must not be blank")
@@ -54,27 +53,6 @@ func (c OpenAIConfig) Validate() error {
 	}
 	if c.MaxRetries < 0 || c.MaxRetries > 1 {
 		return errors.New("OPENAI_MAX_RETRIES must be 0 or 1")
-	}
-	return nil
-}
-
-type BedrockConfig struct {
-	Region          string `env:"BEDROCK_REGION"`
-	ModelID         string `env:"BEDROCK_MODEL_ID"`
-	MaxOutputTokens int32  `env:"BEDROCK_MAX_OUTPUT_TOKENS" envDefault:"12000"`
-}
-
-func (c *BedrockConfig) normalize() {
-	c.Region = strings.TrimSpace(c.Region)
-	c.ModelID = strings.TrimSpace(c.ModelID)
-}
-
-func (c BedrockConfig) Validate() error {
-	if c.ModelID == "" {
-		return errors.New("BEDROCK_MODEL_ID must not be blank")
-	}
-	if c.MaxOutputTokens <= 0 {
-		return errors.New("BEDROCK_MAX_OUTPUT_TOKENS must be positive")
 	}
 	return nil
 }

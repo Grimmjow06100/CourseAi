@@ -20,7 +20,6 @@ func TestLoadAPIPopulatesNestedConfiguration(t *testing.T) {
 	// Worker-only settings must not be parsed by the API process.
 	t.Setenv("LLM_PROVIDER", "invalid-and-unused")
 	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
-	t.Setenv("BEDROCK_MAX_OUTPUT_TOKENS", "invalid-and-unused")
 	t.Setenv("GENERATION_WORKER_CONCURRENCY", "invalid-and-unused")
 	t.Setenv("GENERATION_QUEUE_TRANSPORT", "invalid-and-unused")
 
@@ -53,7 +52,6 @@ func TestLoadWorkerPopulatesNestedConfiguration(t *testing.T) {
 
 	// API-only settings must not be parsed by the worker process.
 	t.Setenv("HTTP_READ_TIMEOUT", "invalid-and-unused")
-	t.Setenv("BEDROCK_MAX_OUTPUT_TOKENS", "invalid-and-unused")
 
 	cfg, err := LoadWorker()
 	if err != nil {
@@ -75,7 +73,6 @@ func TestLoadWorkerMockIgnoresRemoteProviderConfiguration(t *testing.T) {
 	t.Setenv("OPENAI_MODEL", "")
 	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
 	t.Setenv("OPENAI_MAX_RETRIES", "invalid-and-unused")
-	t.Setenv("BEDROCK_MAX_OUTPUT_TOKENS", "invalid-and-unused")
 
 	cfg, err := LoadWorker()
 	if err != nil {
@@ -84,27 +81,8 @@ func TestLoadWorkerMockIgnoresRemoteProviderConfiguration(t *testing.T) {
 	if cfg.LLM != (LLMConfig{Provider: LLMProviderMock, PromptsDirectory: "./fixture-prompts"}) {
 		t.Fatalf("LLM configuration = %+v", cfg.LLM)
 	}
-	if cfg.OpenAI != (OpenAIConfig{}) || cfg.Bedrock != (BedrockConfig{}) {
+	if cfg.OpenAI != (OpenAIConfig{}) {
 		t.Fatal("mock mode loaded remote provider configuration")
-	}
-}
-
-func TestLoadWorkerBedrockUsesOnlySelectedProviderConfiguration(t *testing.T) {
-	setWorkerEnvironment(t)
-	t.Setenv("LLM_PROVIDER", " Bedrock ")
-	t.Setenv("BEDROCK_MODEL_ID", " us.example.inference-profile ")
-	t.Setenv("BEDROCK_REGION", " us-east-1 ")
-	unsetEnvironment(t, "BEDROCK_MAX_OUTPUT_TOKENS")
-	t.Setenv("OPENAI_API_KEY", "")
-	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
-
-	cfg, err := LoadWorker()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := BedrockConfig{Region: "us-east-1", ModelID: "us.example.inference-profile", MaxOutputTokens: 12000}
-	if cfg.LLM.Provider != LLMProviderBedrock || cfg.Bedrock != want || cfg.OpenAI != (OpenAIConfig{}) {
-		t.Fatalf("unexpected worker configuration: provider=%q Bedrock=%+v", cfg.LLM.Provider, cfg.Bedrock)
 	}
 }
 
@@ -123,24 +101,6 @@ func TestTelemetryConfigurationForBothServices(t *testing.T) {
 	t.Setenv("OTEL_TRACES_SAMPLER_ARG", "2")
 	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "OTEL_TRACES_SAMPLER_ARG") {
 		t.Fatalf("expected invalid trace sampling ratio: %v", err)
-	}
-}
-
-func TestLoadWorkerRejectsInvalidBedrockConfiguration(t *testing.T) {
-	for _, test := range []struct{ key, value, diagnostic string }{
-		{"BEDROCK_MODEL_ID", " ", "BEDROCK_MODEL_ID"},
-		{"BEDROCK_MAX_OUTPUT_TOKENS", "0", "BEDROCK_MAX_OUTPUT_TOKENS"},
-		{"BEDROCK_MAX_OUTPUT_TOKENS", "many", "parse Bedrock configuration"},
-	} {
-		t.Run(test.key+test.value, func(t *testing.T) {
-			setWorkerEnvironment(t)
-			t.Setenv("LLM_PROVIDER", LLMProviderBedrock)
-			t.Setenv("BEDROCK_MODEL_ID", "test-model")
-			t.Setenv(test.key, test.value)
-			if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), test.diagnostic) {
-				t.Fatalf("LoadWorker() error = %v, want %q", err, test.diagnostic)
-			}
-		})
 	}
 }
 

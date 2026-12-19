@@ -1,8 +1,8 @@
 # Backend Course AI
 
 L’API Spring Boot contrôle l’identité, le catalogue, la progression, la
-génération et PostgreSQL. Le worker Go exécute les appels LLM avec OpenAI,
-Bedrock ou le fournisseur simulé. Spring lui transmet les données utiles
+génération et PostgreSQL. Le worker Go exécute les appels LLM avec OpenAI
+ou le fournisseur simulé. Spring lui transmet les données utiles
 dans une file SQS. Le worker publie un résultat dans une deuxième file.
 
 ## Structure

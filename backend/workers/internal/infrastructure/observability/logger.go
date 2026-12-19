@@ -64,7 +64,7 @@ func safeAttr(attr slog.Attr) slog.Attr {
 		"queued", "retry_scheduled", "running", "completed", "failed", "cancelled",
 		"expired_leases", "unreconciled_failures", "count", "jobs", "events", "raw_outputs",
 		"purged_root_jobs", "purged_raw_output_requests", "cutoff",
-		"llm_provider", "prompt", "schema", "model", "response_id", "aws_request_id", "bedrock_latency_ms",
+		"llm_provider", "prompt", "schema", "model", "response_id",
 		"input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "total_tokens",
 		"service_name", "logs_exporter", "address", "concurrency", "poll_interval_ms", "heartbeat_interval_ms":
 		return attr
