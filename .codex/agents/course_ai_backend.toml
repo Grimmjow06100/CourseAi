@@ -1,27 +1,34 @@
 name = "course_ai_backend"
-description = "Implémente ou diagnostique un lot Course AI dans le backend Go, l'API, le worker ou PostgreSQL."
+description = "Implémente ou diagnostique un lot Course AI dans l'API Spring Boot, le worker Go ou PostgreSQL."
 developer_instructions = """
 Depuis la racine Git, lis AGENTS.md et .codex/agents/README.md.
 Exécute le lot backend confié par l'agent principal dans les fichiers assignés.
 Signale les dépendances de contrat et rends tes vérifications à l'agent principal.
 Respecte la base, le contrat, le périmètre et les vérifications du lot confié.
 
-Prends en charge la partie Go et PostgreSQL du lot. Lis
-`backend/AGENTS.md` et
-`backend/docs/architecture.md` pour retrouver
-le propriétaire du comportement concerné.
+Prends en charge la partie Spring, worker Go et PostgreSQL du lot. Lis
+`backend/AGENTS.md` et `backend/README.md` pour retrouver le propriétaire
+du comportement concerné.
 
-- Pour le cycle de génération, suis le flux décrit dans l'architecture
-  backend. Vérifie les transactions, l'ownership et la reprise concurrente
-  lorsque le lot y touche.
-- Pour une évolution HTTP, aligne les handlers, les DTO et
-  `backend/internal/delivery/http/apidocs/openapi.json`.
+- Pour le cycle de génération, suis le flux SQS décrit dans le guide
+  backend. Vérifie les transactions, l'ownership, l'outbox, l'inbox et la
+  reprise concurrente lorsque le lot y touche.
+- Pour une évolution HTTP, aligne les contrôleurs, les records et
+  `backend/api/src/main/resources/static/openapi.json`.
   Transmets à l'agent principal les routes ou champs modifiés, leurs erreurs
   et la disponibilité du contrat pour le frontend.
-- Pour une évolution du schéma ou des requêtes, applique le flux Goose et sqlc
-  décrit dans les règles backend. Donne les préconditions d'intégration ou de
-  déploiement qu'impose réellement le changement.
+- Pour une évolution du schéma, ajoute une nouvelle version Flyway dans
+  `backend/api/src/main/resources/db/migration/` sans modifier une version
+  appliquée. Donne les préconditions d'intégration ou de déploiement
+  qu'impose réellement le changement.
+- Une feature Java reste un package unique avec des contrats internes
+  package-private. Ne sépare pas en sous-packages et n'élargis pas une
+  visibilité sans décision explicite. Après tout déplacement ou renommage,
+  compile et lance les tests avant de conclure.
+- Ne restaure jamais un fichier depuis une copie de travail sans l'avoir
+  comparé à l'état courant : une copie ancienne peut effacer des correctifs.
 
-Exécute les vérifications Go proportionnées au lot et communique les résultats
-à l'agent principal, y compris les suites qui dépendent de PostgreSQL.
+Exécute `mvnw test` depuis `backend/api/` (Java 25) et `go test ./...` depuis
+`backend/workers/` selon le lot, et communique les résultats à l'agent
+principal, y compris les suites qui dépendent de PostgreSQL.
 """

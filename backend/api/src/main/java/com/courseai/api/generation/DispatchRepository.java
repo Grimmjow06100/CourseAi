@@ -1,0 +1,107 @@
+package com.courseai.api.generation;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import static com.courseai.api.generation.GenerationModels.*;
+
+@Repository
+class DispatchRepository {
+
+    record Candidate(UUID job, UUID request, long sequence) {}
+
+    private final JdbcClient jdbc;
+
+    DispatchRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    List<Candidate> pending() {
+        return jdbc.sql("""
+                select o.job_id, j.request_id, o.dispatch_seq
+                from generation_job_outbox o join generation_jobs j on j.id = o.job_id
+                join generation_requests r on r.id = j.request_id
+                where o.dispatch_seq = j.dispatch_seq and j.is_current and j.generation_attempt = r.generation_attempt
+                  and j.status in ('queued', 'retry_scheduled', 'running')
+                  and (o.state = 'pending' or (o.state = 'publishing' and o.lease_until < current_timestamp))
+                  and o.publish_after <= current_timestamp
+                order by o.publish_after, o.job_id limit 16
+                """).query((r, n) -> new Candidate(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getLong(3)))
+                .list();
+    }
+
+    List<Candidate> expired() {
+        return jdbc.sql("""
+                select id, request_id, dispatch_seq from generation_jobs
+                where status = 'running' and is_current and locked_until < current_timestamp
+                order by locked_until, id limit 16
+                """).query((r, n) -> new Candidate(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getLong(3)))
+                .list();
+    }
+
+    boolean reserve(Candidate candidate, UUID token) {
+        return jdbc.sql("""
+                update generation_job_outbox set state = 'publishing', lease_token = :token,
+                    lease_until = current_timestamp + interval '45 seconds', attempts = attempts + 1
+                where job_id = :id and dispatch_seq = :seq and publish_after <= current_timestamp
+                  and (state = 'pending' or (state = 'publishing' and lease_until < current_timestamp))
+                """).param("id", candidate.job()).param("seq", candidate.sequence()).param("token", token).update() == 1;
+    }
+
+    void markPublished(Candidate candidate, UUID token) {
+        jdbc.sql("""
+                update generation_job_outbox set state = 'published', published_at = current_timestamp,
+                    lease_token = null, lease_until = null
+                where job_id = :id and dispatch_seq = :seq and lease_token = :token
+                """).param("id", candidate.job()).param("seq", candidate.sequence()).param("token", token).update();
+    }
+
+    void release(Candidate candidate, UUID token) {
+        jdbc.sql("""
+                update generation_job_outbox set state = 'pending', lease_token = null, lease_until = null,
+                  publish_after = current_timestamp + make_interval(secs => least(60, attempts * 3))
+                where job_id = :id and dispatch_seq = :seq and lease_token = :token
+                """).param("id", candidate.job()).param("seq", candidate.sequence()).param("token", token).update();
+    }
+
+    void running(Job job, double leaseSeconds) {
+        jdbc.sql("""
+                update generation_jobs set status = 'running', attempt_count = attempt_count + 1,
+                  locked_by = 'sqs', locked_until = current_timestamp + make_interval(secs => :lease),
+                  started_at = coalesce(started_at, current_timestamp), last_error_code = null,
+                  last_error_message = null, updated_at = current_timestamp
+                where id = :id and status in ('queued', 'retry_scheduled') and attempt_count < max_attempts
+                """).param("id", job.id()).param("lease", leaseSeconds).update();
+    }
+
+    void completed(Job job) {
+        jdbc.sql("""
+                update generation_jobs set status = 'completed', locked_by = null, locked_until = null,
+                    completed_at = current_timestamp, updated_at = current_timestamp
+                where id = :id and status = 'running'
+                """).param("id", job.id()).update();
+    }
+
+    void fail(Job job, String code, boolean retry, int delay) {
+        jdbc.sql("""
+                update generation_jobs set status = cast(:state as generation_job_status), locked_by = null,
+                    locked_until = null, last_error_code = :code, last_error_message = 'generation operation failed',
+                    completed_at = case when :retry then null else current_timestamp end,
+                    available_at = current_timestamp + make_interval(secs => :delay),
+                    dispatch_seq = dispatch_seq + case when :retry then 1 else 0 end,
+                    updated_at = current_timestamp
+                where id = :id and status = 'running'
+                """).param("id", job.id()).param("state", retry ? "retry_scheduled" : "failed")
+                .param("code", code).param("retry", retry).param("delay", delay).update();
+    }
+
+    boolean receive(Job job) {
+        return jdbc.sql("""
+                insert into generation_result_inbox(job_id, dispatch_seq) values (:id, :seq)
+                on conflict do nothing
+                """).param("id", job.id()).param("seq", job.dispatchSeq()).update() == 1;
+    }
+}

@@ -1,0 +1,45 @@
+name: course-ai
+
+services:
+  postgres:
+    image: postgres:latest
+    container_name: course-ai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in backend/infrastructure/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in backend/infrastructure/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in backend/infrastructure/.env}
+    ports:
+      - "${POSTGRES_PORT:?set POSTGRES_PORT in backend/infrastructure/.env}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.166.0
+    profiles: [telemetry]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    ports:
+      - "127.0.0.1:4318:4318"
+    volumes:
+      - ../infrastructure/observability/collector.local.yaml:/etc/otelcol/config.yaml:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  grafana-lgtm:
+    image: grafana/otel-lgtm:latest
+    profiles: [lgtm]
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1::4317"
+      - "127.0.0.1::4318"
+
+volumes:
+  postgres_data:

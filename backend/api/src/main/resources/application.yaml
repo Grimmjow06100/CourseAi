@@ -1,0 +1,94 @@
+spring:
+  application:
+    name: api
+  docker:
+    compose:
+      enabled: false
+
+  datasource:
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+
+  jpa:
+    open-in-view: false
+
+    hibernate:
+      ddl-auto: validate
+
+    show-sql: false
+
+  flyway:
+    enabled: false
+    baseline-on-migrate: false
+  sql:
+    init:
+      mode: never
+
+  mvc:
+    problemdetails:
+      enabled: true
+
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+  lifecycle:
+    timeout-per-shutdown-phase: ${HTTP_SHUTDOWN_TIMEOUT:30s}
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  tomcat:
+    keep-alive-timeout: ${HTTP_IDLE_TIMEOUT:60s}
+
+app:
+  http:
+    max-body-bytes: ${HTTP_MAX_BODY_BYTES:65536}
+  security:
+    cognito:
+      issuer: ${COGNITO_ISSUER:}
+      client-id: ${COGNITO_CLIENT_ID:}
+  generation:
+    admission:
+      max-active-per-user: ${GENERATION_MAX_ACTIVE_PER_USER:2}
+      max-daily-per-user: ${GENERATION_MAX_DAILY_PER_USER:10}
+      max-pending-jobs: ${GENERATION_MAX_PENDING_JOBS:500}
+      rate-limit-requests: ${GENERATION_RATE_LIMIT_REQUESTS:10}
+      rate-limit-window: ${GENERATION_RATE_LIMIT_WINDOW:1m}
+    requirements:
+      limits-enabled: ${REQUIREMENTS_LIMITS_ENABLED:false}
+      max-analyses: ${REQUIREMENTS_MAX_ANALYSES:4}
+      max-collection-time: ${REQUIREMENTS_MAX_COLLECTION_TIME:30m}
+      max-forms: ${REQUIREMENTS_MAX_FORMS:3}
+      max-optional-questions: ${REQUIREMENTS_MAX_OPTIONAL_QUESTIONS:2}
+      max-questions-per-form: ${REQUIREMENTS_MAX_QUESTIONS_PER_FORM:4}
+      max-questions-total: ${REQUIREMENTS_MAX_QUESTIONS_TOTAL:10}
+      max-required-questions: ${REQUIREMENTS_MAX_REQUIRED_QUESTIONS:8}
+    messaging:
+      command-queue-url: ${SQS_COMMAND_QUEUE_URL:}
+      result-queue-url: ${SQS_RESULT_QUEUE_URL:}
+      result-timeout-seconds: ${SQS_RESULT_TIMEOUT_SECONDS:1920}
+
+management:
+  opentelemetry:
+    enabled: ${TELEMETRY_ENABLED:true}
+  otlp:
+    metrics:
+      export:
+        enabled: ${TELEMETRY_ENABLED:true}
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: INFO
+    "[org.springframework.security]": INFO
+    "[org.hibernate.SQL]": WARN

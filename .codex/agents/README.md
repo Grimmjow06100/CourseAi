@@ -6,7 +6,7 @@ Ce guide décrit la délégation et les passations entre profils.
 
 | Profil Codex | Mission | Périmètre d'écriture |
 |---|---|---|
-| [`course_ai_backend`](course_ai_backend.toml) | Domaine Go, API, worker et PostgreSQL | Fichiers assignés sous `backend/`, OpenAPI compris |
+| [`course_ai_backend`](course_ai_backend.toml) | API Spring, worker Go, PostgreSQL et Flyway | Fichiers assignés sous `backend/`, OpenAPI compris |
 | [`course_ai_frontend`](course_ai_frontend.toml) | SPA, état serveur, accessibilité et tests UI | Fichiers assignés sous `frontend/` |
 | [`course_ai_platform`](course_ai_platform.toml) | CI/CD, conteneurs et préparation cloud | Fichiers d'infrastructure et de livraison assignés |
 | [`course_ai_reviewer`](course_ai_reviewer.toml) | Revue indépendante du diff et de sa couverture | Session en lecture seule |
@@ -39,7 +39,7 @@ types, il recalcule l'empreinte depuis la racine et vérifie qu'elle correspond
 à celle reçue.
 
 ```powershell
-Get-FileHash backend/internal/delivery/http/apidocs/openapi.json -Algorithm SHA256
+Get-FileHash backend/api/src/main/resources/static/openapi.json -Algorithm SHA256
 ```
 
 Depuis `frontend/`, une fois l'empreinte confirmée, il régénère les types et

@@ -1,0 +1,210 @@
+package com.courseai.api.generation;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+import com.courseai.api.catalog.CatalogService;
+import com.courseai.api.common.http.ApiException;
+import com.courseai.api.common.http.PageResponse;
+import com.courseai.api.common.http.PageResponse.Pagination;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+
+import static com.courseai.api.generation.GenerationJson.*;
+import static com.courseai.api.generation.GenerationModels.*;
+
+@Service
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+class GenerationQueryService {
+
+    private static final Set<String> PIPELINE = Set.of("", "queued", "running", "awaiting_clarification", "completed",
+            "partial", "failed");
+
+    record JobView(UUID id, UUID requestId, UUID parentJobId, Kind kind, String status, UUID targetId, int priority,
+                   int attemptCount, int maxAttempts, Instant availableAt, Instant lockedUntil, Instant startedAt,
+                   Instant completedAt, String lastErrorCode, String lastErrorMessage, Instant createdAt,
+                   Instant updatedAt, boolean isCurrent, int operationVersion, UUID supersedesJobId, int generationAttempt) {
+        static JobView of(Job j) {
+            return new JobView(j.id(), j.requestId(), j.parentJobId(), j.kind(), j.status(), j.targetId(), j.priority(),
+                    j.attemptCount(), j.maxAttempts(), j.availableAt(), j.lockedUntil(), j.startedAt(), j.completedAt(),
+                    publicFailure(j), j.lastErrorMessage(), j.createdAt(), j.updatedAt(), j.isCurrent(),
+                    j.operationVersion(), j.supersedesJobId(), j.generationAttempt());
+        }
+    }
+
+    record Summary(int generationAttempt, boolean contentComplete, String failureCode, UUID requestId, UUID courseId,
+                   String initialUserPrompt, String title, String pipelineStatus, String requirementsStatus,
+                   String courseStatus, String currentStep, boolean isOutOfScope, boolean requiresUserAction,
+                   String failureMessage, Instant createdAt, Instant updatedAt) {}
+
+    record Status(int generationAttempt, boolean contentComplete, String failureCode, UUID requestId, UUID courseId,
+                  String pipelineStatus, String courseStatus, String currentStep, String failureMessage,
+                  AnalysisView analysis, RequirementsView requirements, JsonNode confirmedBrief, Action actionRequired) {}
+
+    record AnalysisView(int version, String decision, JsonNode fieldsToClarify, String outOfScopeReason,
+                        String warningMessage) {}
+    record RequirementsView(String stopReason, int version, String status, JsonNode draftBrief,
+                            JsonNode missingRequiredFields, JsonNode assumptions, JsonNode conflicts,
+                            Questionnaire currentQuestionnaire) {}
+    record Questionnaire(String roundId, int sequence, int version, JsonNode questions) {}
+    record Action(String type, String url, int requirementsVersion, String roundId) {}
+    record Result(RequestView request, Object course) {}
+    record RequestView(int generationAttempt, UUID id, String initialUserPrompt, String pipelineStatus,
+                       String currentStep, String failureMessage, Instant startedAt, Instant completedAt,
+                       AnalysisView analysis, RequirementsView requirements, JsonNode confirmedBrief,
+                       Instant createdAt, Instant updatedAt) {}
+
+    private final GenerationRepository store;
+    private final CourseMaterialRepository courses;
+    private final CatalogService catalog;
+
+    GenerationQueryService(GenerationRepository store, CourseMaterialRepository courses, CatalogService catalog) {
+        this.store = store;
+        this.courses = courses;
+        this.catalog = catalog;
+    }
+
+    PageResponse<Summary> list(String owner, String status, Pagination page) {
+        String filter = status.strip().toLowerCase(Locale.ROOT);
+        if (!PIPELINE.contains(filter)) {
+            throw ApiException.badRequest("invalid status query parameter");
+        }
+        var items = store.list(owner, filter, page).stream().map(this::summary).toList();
+        return page.result(items, store.count(owner, filter));
+    }
+
+    Status status(String owner, UUID id) {
+        var request = store.owned(owner, id, false);
+        var course = courses.course(id).orElse(null);
+        var session = requirementView(store.session(id));
+        var action = action(request, session);
+        return new Status(request.attempt(), course != null && course.complete(), failure(request), id,
+                course == null ? null : course.id(), request.status(), course == null ? null : course.status(),
+                request.step(), failureMessage(request), analysis(id), session,
+                request.confirmedBrief() == null ? null : publicBrief(request.confirmedBrief()), action);
+    }
+
+    Result result(String owner, UUID id) {
+        var request = store.owned(owner, id, false);
+        if (!"completed".equals(request.status())) {
+            throw ApiException.conflict("generation_not_completed", "generation is not completed");
+        }
+        var course = courses.course(id).orElseThrow(() -> ApiException.notFound("course"));
+        var view = new RequestView(request.attempt(), id, request.prompt(), request.status(), request.step(),
+                failureMessage(request), request.startedAt(), request.completedAt(), analysis(id),
+                requirementView(store.session(id)), request.confirmedBrief() == null ? null : publicBrief(request.confirmedBrief()),
+                request.createdAt(), request.updatedAt());
+        return new Result(view, catalog.course(owner, course.id()));
+    }
+
+    List<JobView> jobs(String owner, UUID id) {
+        return store.jobs(store.owned(owner, id, false)).stream().map(JobView::of).toList();
+    }
+
+    JobView job(String owner, UUID id) {
+        return JobView.of(store.ownedJob(owner, id));
+    }
+
+    private Summary summary(Request request) {
+        var course = courses.course(request.id()).orElse(null);
+        var session = requirementView(store.session(request.id()));
+        var title = value(session.draftBrief(), "Title");
+        return new Summary(request.attempt(), course != null && course.complete(), failure(request), request.id(),
+                course == null ? null : course.id(), request.prompt(), title, request.status(), session.status(),
+                course == null ? null : course.status(), request.step(), "out_of_scope".equals(session.status()),
+                action(request, session) != null, failureMessage(request), request.createdAt(), request.updatedAt());
+    }
+
+    private static RequirementsView requirementView(Session session) {
+        if (session == null) {
+            return new RequirementsView(null, 0, "collecting", publicBrief(null), NODES.arrayNode(),
+                    NODES.arrayNode(), NODES.arrayNode(), null);
+        }
+        var source = session.payload();
+        var round = field(source, "CurrentRound");
+        var questions = NODES.arrayNode();
+        for (var question : array(round, "Questions")) {
+            var view = copy(publicShape(question));
+            view.set("options", publicShape(array(question, "Options")));
+            view.set("targetFields", publicShape(array(question, "TargetFields")));
+            questions.add(view);
+        }
+        var questionnaire = "awaiting_answer".equals(session.status())
+                ? new Questionnaire(value(round, "ID"), field(round, "Sequence").asInt(), field(round, "Version").asInt(),
+                questions) : null;
+        return new RequirementsView(field(source, "StopReason").asText(null), session.version(), session.status(),
+                publicBrief(field(source, "DraftBrief")), publicShape(array(source, "MissingRequiredFields")),
+                publicShape(array(source, "Assumptions")), publicShape(array(source, "Conflicts")), questionnaire);
+    }
+
+    private AnalysisView analysis(UUID request) {
+        return store.latestAnalysis(request).map(value -> new AnalysisView(value.version(), value.decision(),
+                array(value.payload(), "FieldsToClarify"), field(value.payload(), "OutOfScopeReason").asText(null),
+                field(value.payload(), "WarningMessage").asText(null))).orElse(null);
+    }
+
+    private static Action action(Request request, RequirementsView session) {
+        if (!"awaiting_clarification".equals(request.status())) {
+            return null;
+        }
+        String base = "/api/generations/" + request.id() + "/requirements/";
+        return switch (session.status()) {
+            case "awaiting_answer" -> new Action("submit_answers", base + "answers", session.version(),
+                    session.currentQuestionnaire().roundId());
+            case "ready_for_confirmation" -> new Action("confirm_brief", base + "confirm", session.version(), null);
+            default -> null;
+        };
+    }
+
+    static String publicFailure(Job job) {
+        if ("cancelled".equals(job.status())) {
+            return "cancelled";
+        }
+        if (!Set.of("failed", "retry_scheduled").contains(job.status())) {
+            return null;
+        }
+        if (job.lastErrorCode() != null && Set.of("invalid_command", "invalid_api_key", "insufficient_quota", "model_not_found",
+                "invalid_request_error", "openai_http_400", "openai_http_401", "openai_http_403",
+                "openai_http_404").contains(job.lastErrorCode())) {
+            return "operator_action_required";
+        }
+        return job.attemptCount() >= job.maxAttempts() ? "retry_exhausted" : "generation_failed";
+    }
+
+    private String failure(Request request) {
+        if (!Set.of("failed", "partial").contains(request.status())) {
+            return null;
+        }
+        return store.jobs(request).stream().filter(j -> j.isCurrent() && "failed".equals(j.status()))
+                .map(GenerationQueryService::publicFailure).findFirst().orElse(null);
+    }
+
+    private static String failureMessage(Request request) {
+        return Set.of("failed", "partial").contains(request.status()) ? "generation could not be completed" : null;
+    }
+
+    private static JsonNode publicBrief(JsonNode source) {
+        var brief = copy(publicShape(source));
+        for (var field : List.of("goals", "secondaryGoals", "priorExperience", "prerequisites")) {
+            if (!brief.path(field).isArray()) {
+                brief.putArray(field);
+            }
+        }
+        for (var field : List.of("title", "synopsis", "subject", "currentLevel", "targetLevel", "primaryGoal", "language")) {
+            if (!brief.path(field).isString()) {
+                brief.put(field, "");
+            }
+        }
+        for (var field : List.of("scope", "schedule", "pedagogy", "assessment", "constraints", "freshness", "resolution")) {
+            if (!brief.path(field).isObject()) {
+                brief.putObject(field);
+            }
+        }
+        return brief;
+    }
+}

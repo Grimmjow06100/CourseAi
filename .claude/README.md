@@ -7,7 +7,7 @@ des lots, la validation du contrat OpenAPI et l’organisation des worktrees.
 
 | Profil Claude Code | Responsabilité |
 | --- | --- |
-| [`course-ai-backend`](agents/course-ai-backend.md) | Go, API, worker, PostgreSQL et contrat OpenAPI |
+| [`course-ai-backend`](agents/course-ai-backend.md) | API Spring, worker Go, PostgreSQL, Flyway et contrat OpenAPI |
 | [`course-ai-frontend`](agents/course-ai-frontend.md) | Composants React, intégration API et tests UI |
 | [`course-ai-platform`](agents/course-ai-platform.md) | CI/CD, conteneurs et préparation cloud |
 | [`course-ai-reviewer`](agents/course-ai-reviewer.md) | Revue du diff intégré avec les outils de lecture |
