@@ -1,4 +1,6 @@
-package com.courseai.api.catalog;
+package com.courseai.api.catalog.controller;
+
+import com.courseai.api.catalog.service.CatalogService;
 
 import java.security.Principal;
 import java.util.List;
@@ -9,7 +11,7 @@ import com.courseai.api.common.http.PageResponse.Pagination;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import static com.courseai.api.catalog.CatalogModels.*;
+import static com.courseai.api.catalog.model.CatalogModels.*;
 
 @RestController
 @RequestMapping("/api")

@@ -1,4 +1,4 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.config;
 
 import java.net.URI;
 import java.time.Duration;

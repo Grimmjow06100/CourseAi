@@ -1,4 +1,7 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.repository;
+
+import com.courseai.api.generation.model.GenerationJson;
+import com.courseai.api.generation.service.GenerationTrackingService;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,7 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 @Repository
-class GenerationTrackingRepository {
+public class GenerationTrackingRepository {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -26,13 +29,13 @@ class GenerationTrackingRepository {
         this.snapshotQuery = new ClassPathResource("sql/generation-tracking.sql").getContentAsString(StandardCharsets.UTF_8);
     }
 
-    ObjectNode snapshot(String owner, UUID id) {
+    public ObjectNode snapshot(String owner, UUID id) {
         var source = jdbc.sql(snapshotQuery).param("request", id).param("owner", owner).query(String.class).optional()
                 .orElseThrow(() -> ApiException.notFound("generation request"));
         return GenerationJson.copy(json.readTree(source));
     }
 
-    List<GenerationTrackingService.Event> events(UUID request, long cursor, int limit) {
+    public List<GenerationTrackingService.Event> events(UUID request, long cursor, int limit) {
         return jdbc.sql("""
                 select id, generation_attempt, job_id, kind, status, target_id, operation_version, attempt_count, occurred_at
                 from generation_events where request_id = :request and (:cursor = 0 or id < :cursor)

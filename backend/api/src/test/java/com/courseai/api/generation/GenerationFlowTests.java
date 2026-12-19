@@ -1,5 +1,11 @@
 package com.courseai.api.generation;
 
+import com.courseai.api.generation.repository.DispatchRepository;
+import com.courseai.api.generation.service.GenerationExecution;
+import com.courseai.api.generation.service.GenerationQueryService;
+import com.courseai.api.generation.service.GenerationService;
+import com.courseai.api.generation.service.GenerationTrackingService;
+
 import java.util.UUID;
 
 import com.courseai.api.common.http.ApiException;
@@ -18,7 +24,7 @@ import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;

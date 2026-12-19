@@ -1,4 +1,8 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.config;
+
+import com.courseai.api.generation.repository.DispatchRepository;
+import com.courseai.api.generation.messaging.SqsGenerationTransport;
+import com.courseai.api.generation.service.GenerationExecution;
 
 import java.net.URI;
 import java.nio.file.Files;
@@ -35,9 +39,9 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 @Conditional(SqsGenerationConfiguration.QueuesConfigured.class)
-class SqsGenerationConfiguration {
+public class SqsGenerationConfiguration {
 
-    static class QueuesConfigured implements Condition {
+    public static class QueuesConfigured implements Condition {
         @Override
         public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
             return StringUtils.hasText(context.getEnvironment().getProperty("app.generation.messaging.command-queue-url"));
@@ -45,7 +49,7 @@ class SqsGenerationConfiguration {
     }
 
     @Bean
-    SqsClient generationSqs(GenerationProperties properties,
+    public SqsClient generationSqs(GenerationProperties properties,
             @Value("${SQS_REGION:${AWS_REGION:us-east-1}}") String region,
             @Value("${SQS_ENDPOINT:}") String endpoint,
             @Value("${SQS_CA_FILE:}") String certificate,
@@ -88,7 +92,7 @@ class SqsGenerationConfiguration {
     }
 
     @Bean
-    ThreadPoolTaskScheduler generationScheduler() {
+    public ThreadPoolTaskScheduler generationScheduler() {
         var scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(3);
         scheduler.setThreadNamePrefix("generation-sqs-");
@@ -97,7 +101,7 @@ class SqsGenerationConfiguration {
     }
 
     @Bean
-    SqsGenerationTransport sqsGenerationTransport(SqsClient generationSqs, GenerationProperties properties,
+    public SqsGenerationTransport sqsGenerationTransport(SqsClient generationSqs, GenerationProperties properties,
             DispatchRepository dispatch, GenerationExecution execution, JsonMapper json,
             ObjectProvider<OpenTelemetry> telemetry) {
         return new SqsGenerationTransport(generationSqs, properties.messaging(), dispatch, execution, json,

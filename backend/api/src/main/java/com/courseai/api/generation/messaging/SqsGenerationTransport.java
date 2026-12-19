@@ -1,4 +1,8 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.messaging;
+
+import com.courseai.api.generation.config.GenerationProperties;
+import com.courseai.api.generation.repository.DispatchRepository;
+import com.courseai.api.generation.service.GenerationExecution;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -21,9 +25,9 @@ import software.amazon.awssdk.services.sqs.model.MessageAttributeValue;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
-class SqsGenerationTransport {
+public class SqsGenerationTransport {
 
     private static final Logger LOG = LoggerFactory.getLogger(SqsGenerationTransport.class);
     private static final int MESSAGE_BYTES = 256 * 1024;
@@ -41,7 +45,7 @@ class SqsGenerationTransport {
     private final JsonMapper json;
     private final Tracer tracer;
 
-    SqsGenerationTransport(SqsClient sqs, GenerationProperties.Messaging messaging, DispatchRepository dispatch,
+    public SqsGenerationTransport(SqsClient sqs, GenerationProperties.Messaging messaging, DispatchRepository dispatch,
                            GenerationExecution execution, JsonMapper json, OpenTelemetry telemetry) {
         this.sqs = sqs;
         this.commands = messaging.commandQueueUrl().toString();
@@ -53,7 +57,7 @@ class SqsGenerationTransport {
     }
 
     @Scheduled(fixedDelay = 1000, scheduler = "generationScheduler")
-    void relay() {
+    public void relay() {
         for (var candidate : dispatch.pending()) {
             var reservation = execution.reserve(candidate);
             if (reservation == null) {
@@ -84,7 +88,7 @@ class SqsGenerationTransport {
     }
 
     @Scheduled(fixedDelay = 500, scheduler = "generationScheduler")
-    void consume() {
+    public void consume() {
         var received = sqs.receiveMessage(request -> request.queueUrl(results).waitTimeSeconds(20)
                 .maxNumberOfMessages(1).visibilityTimeout(60).messageAttributeNames(TRACE_PARENT));
         for (var message : received.messages()) {
@@ -119,7 +123,7 @@ class SqsGenerationTransport {
     }
 
     @Scheduled(fixedDelay = 10000, scheduler = "generationScheduler")
-    void recover() {
+    public void recover() {
         for (var candidate : dispatch.expired()) {
             execution.expire(candidate);
         }

@@ -1,4 +1,8 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.controller;
+
+import com.courseai.api.generation.service.GenerationQueryService;
+import com.courseai.api.generation.service.GenerationService;
+import com.courseai.api.generation.service.GenerationTrackingService;
 
 import java.security.Principal;
 import java.util.List;
@@ -13,8 +17,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.JsonNode;
 
-import static com.courseai.api.generation.GenerationModels.*;
-import static com.courseai.api.generation.GenerationService.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
+import static com.courseai.api.generation.service.GenerationService.*;
 
 @RestController
 @RequestMapping("/api")

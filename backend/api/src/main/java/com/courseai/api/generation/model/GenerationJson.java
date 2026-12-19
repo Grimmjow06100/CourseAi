@@ -1,4 +1,4 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.model;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,13 +8,13 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-final class GenerationJson {
+public final class GenerationJson {
 
-    static final JsonNodeFactory NODES = JsonNodeFactory.instance;
+    public static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
     private GenerationJson() {}
 
-    static JsonNode field(JsonNode object, String name) {
+    public static JsonNode field(JsonNode object, String name) {
         if (object == null) {
             return NODES.missingNode();
         }
@@ -24,26 +24,26 @@ final class GenerationJson {
         return object.path(publicKey(name));
     }
 
-    static String value(JsonNode node, String name) {
+    public static String value(JsonNode node, String name) {
         return field(node, name).asText("");
     }
 
-    static ArrayNode array(JsonNode node, String name) {
+    public static ArrayNode array(JsonNode node, String name) {
         var value = field(node, name);
         return value instanceof ArrayNode elements ? elements : NODES.arrayNode();
     }
 
-    static List<String> strings(JsonNode node) {
+    public static List<String> strings(JsonNode node) {
         var values = new ArrayList<String>();
         node.forEach(value -> values.add(value.asText()));
         return values;
     }
 
-    static ObjectNode copy(JsonNode node) {
+    public static ObjectNode copy(JsonNode node) {
         return node instanceof ObjectNode object ? object.deepCopy() : NODES.objectNode();
     }
 
-    static JsonNode publicShape(JsonNode value) {
+    public static JsonNode publicShape(JsonNode value) {
         if (value == null || value.isMissingNode()) {
             return NODES.nullNode();
         }

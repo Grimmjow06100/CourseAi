@@ -1,4 +1,7 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.service;
+
+import com.courseai.api.generation.repository.GenerationRepository;
+import com.courseai.api.generation.repository.GenerationTrackingRepository;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -13,19 +16,19 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import static com.courseai.api.generation.GenerationJson.*;
+import static com.courseai.api.generation.model.GenerationJson.*;
 
 @Service
 @Transactional(readOnly = true)
-class GenerationTrackingService {
+public class GenerationTrackingService {
 
     private static final Set<String> ACTIVE = Set.of("queued", "running", "retry_scheduled");
     private static final List<String> PHASES = List.of("analysis", "architecture", "lesson_plan", "lesson_content", "finalize_course");
     private static final List<String> PRIORITY = List.of("pending", "completed", "cancelled", "failed", "queued", "retry_scheduled", "running");
 
-    record Event(String id, int generationAttempt, UUID jobId, String kind, String status, UUID targetId,
+    public record Event(String id, int generationAttempt, UUID jobId, String kind, String status, UUID targetId,
                  Integer operationVersion, Integer attemptCount, Instant occurredAt) {}
-    record EventPage(List<Event> items, String nextCursor) {}
+    public record EventPage(List<Event> items, String nextCursor) {}
 
     private final GenerationTrackingRepository tracking;
     private final GenerationRepository store;
@@ -35,7 +38,7 @@ class GenerationTrackingService {
         this.store = store;
     }
 
-    JsonNode snapshot(String owner, UUID id) {
+    public JsonNode snapshot(String owner, UUID id) {
         var result = tracking.snapshot(owner, id);
         var modules = result.withArray("modules");
         int plans = 0;
@@ -90,7 +93,7 @@ class GenerationTrackingService {
         return result;
     }
 
-    EventPage events(String owner, UUID id, long cursor, int limit) {
+    public EventPage events(String owner, UUID id, long cursor, int limit) {
         if (cursor < 0 || limit < 1 || limit > 100) {
             throw ApiException.badRequest("invalid event cursor or limit");
         }

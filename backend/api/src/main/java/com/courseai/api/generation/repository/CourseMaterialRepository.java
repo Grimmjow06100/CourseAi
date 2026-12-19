@@ -1,4 +1,4 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.repository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,11 +11,11 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import static com.courseai.api.generation.GenerationJson.*;
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationJson.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Repository
-class CourseMaterialRepository {
+public class CourseMaterialRepository {
 
     private static final String HAS_CONTENT = """
             (nullif(btrim(l.content_markdown), '') is not null
@@ -31,9 +31,9 @@ class CourseMaterialRepository {
         this.json = json;
     }
 
-    record CourseRef(UUID id, String status, boolean complete) {}
+    public record CourseRef(UUID id, String status, boolean complete) {}
 
-    Optional<CourseRef> course(UUID request) {
+    public Optional<CourseRef> course(UUID request) {
         return jdbc.sql("""
                 select c.id, c.status, exists(select from modules m where m.course_id = c.id)
                   and not exists(select from modules m where m.course_id = c.id
@@ -45,7 +45,7 @@ class CourseMaterialRepository {
                         r.getObject("id", UUID.class), r.getString("status"), r.getBoolean("complete"))).optional();
     }
 
-    UUID requestFor(String owner, Kind kind, UUID id) {
+    public UUID requestFor(String owner, Kind kind, UUID id) {
         boolean lesson = kind == Kind.lesson_content;
         String join = lesson ? "join lessons l on l.module_id = m.id where l.id = :id"
                 : "where m.id = :id";
@@ -55,26 +55,26 @@ class CourseMaterialRepository {
                 .orElseThrow(() -> ApiException.notFound(lesson ? "lesson" : "module"));
     }
 
-    List<UUID> moduleLessons(UUID module) {
+    public List<UUID> moduleLessons(UUID module) {
         return jdbc.sql("select id from lessons where module_id = :id order by lesson_order")
                 .param("id", module).query(UUID.class).list();
     }
 
-    List<UUID> missingPlans(UUID course) {
+    public List<UUID> missingPlans(UUID course) {
         return jdbc.sql("""
                 select m.id from modules m where m.course_id = :course
                   and not exists(select from lessons l where l.module_id = m.id) order by m.module_order
                 """).param("course", course).query(UUID.class).list();
     }
 
-    List<UUID> missingContents(UUID course) {
+    public List<UUID> missingContents(UUID course) {
         return jdbc.sql("""
                 select l.id from lessons l join modules m on m.id = l.module_id
                 where m.course_id = :course and not (%s) order by m.module_order, l.lesson_order
                 """.formatted(HAS_CONTENT)).param("course", course).query(UUID.class).list();
     }
 
-    JsonNode input(Request request, Job job) {
+    public JsonNode input(Request request, Job job) {
         String select = """
                 select jsonb_build_object(
                     'Course', jsonb_build_object('ID', c.id, 'RequestID', c.request_id, 'Language', c.language,
@@ -96,7 +96,7 @@ class CourseMaterialRepository {
                 .query(String.class).optional().orElseThrow(() -> new IllegalStateException("missing generation target")));
     }
 
-    List<UUID> createArchitecture(Request request, JsonNode result) {
+    public List<UUID> createArchitecture(Request request, JsonNode result) {
         var course = field(result, "Course");
         var modules = array(course, "Modules");
         if (modules.isEmpty()) {
@@ -137,7 +137,7 @@ class CourseMaterialRepository {
         return ids;
     }
 
-    List<UUID> createLessonPlan(UUID module, JsonNode result) {
+    public List<UUID> createLessonPlan(UUID module, JsonNode result) {
         var lessons = array(result, "Lessons");
         if (lessons.isEmpty()) {
             throw new IllegalArgumentException("worker did not produce lessons");
@@ -162,7 +162,7 @@ class CourseMaterialRepository {
         return ids;
     }
 
-    void saveLessonContent(UUID lesson, JsonNode result) {
+    public void saveLessonContent(UUID lesson, JsonNode result) {
         jdbc.sql("""
                 update lessons set content_markdown = :content, raw_content_output = cast(:raw as jsonb),
                   completed_at = null, updated_at = current_timestamp where id = :id
@@ -194,7 +194,7 @@ class CourseMaterialRepository {
         }
     }
 
-    void updateStatus(UUID request, String state) {
+    public void updateStatus(UUID request, String state) {
         jdbc.sql("""
                 update courses set status = cast(:state as course_generation_status), updated_at = current_timestamp
                 where request_id = :request and status <> cast(:state as course_generation_status)

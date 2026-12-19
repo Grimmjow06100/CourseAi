@@ -1,4 +1,4 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -17,10 +17,10 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Repository
-class GenerationRepository {
+public class GenerationRepository {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -30,19 +30,19 @@ class GenerationRepository {
         this.json = json;
     }
 
-    Request owned(String owner, UUID id, boolean lock) {
+    public Request owned(String owner, UUID id, boolean lock) {
         return jdbc.sql("select * from generation_requests where id = :id and owner_id = :owner"
                         + (lock ? " for update" : ""))
                 .param("id", id).param("owner", owner).query(this::requestRow).optional()
                 .orElseThrow(() -> ApiException.notFound("generation request"));
     }
 
-    Optional<Request> lock(UUID id) {
+    public Optional<Request> lock(UUID id) {
         return jdbc.sql("select * from generation_requests where id = :id for update").param("id", id)
                 .query(this::requestRow).optional();
     }
 
-    List<Request> list(String owner, String status, Pagination page) {
+    public List<Request> list(String owner, String status, Pagination page) {
         return jdbc.sql("""
                 select * from generation_requests where owner_id = :owner
                   and (:status = '' or pipeline_status::text = :status)
@@ -51,33 +51,33 @@ class GenerationRepository {
                 .param("offset", page.offset()).query(this::requestRow).list();
     }
 
-    long count(String owner, String status) {
+    public long count(String owner, String status) {
         return jdbc.sql("""
                 select count(*) from generation_requests where owner_id = :owner
                   and (:status = '' or pipeline_status::text = :status)
                 """).param("owner", owner).param("status", status).query(Long.class).single();
     }
 
-    void lockAdmission(String owner) {
+    public void lockAdmission(String owner) {
         jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:owner, 0))").param("owner", owner)
                 .query((row, number) -> true).single();
     }
 
-    long active(String owner) {
+    public long active(String owner) {
         return jdbc.sql("""
                 select count(*) from generation_requests where owner_id = :owner
                 and pipeline_status in ('queued', 'running', 'awaiting_clarification')
                 """).param("owner", owner).query(Long.class).single();
     }
 
-    long daily(String owner) {
+    public long daily(String owner) {
         return jdbc.sql("""
                 select count(*) from generation_requests where owner_id = :owner
                 and created_at >= current_timestamp - interval '24 hours'
                 """).param("owner", owner).query(Long.class).single();
     }
 
-    long pending() {
+    public long pending() {
         return jdbc.sql("""
                 select count(*) from generation_jobs j join generation_requests r on r.id = j.request_id
                 where j.is_current and j.generation_attempt = r.generation_attempt
@@ -85,7 +85,7 @@ class GenerationRepository {
                 """).query(Long.class).single();
     }
 
-    Request create(UUID id, String owner, String prompt) {
+    public Request create(UUID id, String owner, String prompt) {
         return jdbc.sql("""
                 insert into generation_requests(id, owner_id, initial_user_prompt, pipeline_status, current_step, updated_at)
                 values (:id, :owner, :prompt, 'queued', 'analysis', current_timestamp)
@@ -93,7 +93,7 @@ class GenerationRepository {
                 """).param("id", id).param("owner", owner).param("prompt", prompt).query(this::requestRow).single();
     }
 
-    Request transition(UUID id, String status, String step, String failure) {
+    public Request transition(UUID id, String status, String step, String failure) {
         return jdbc.sql("""
                 update generation_requests set pipeline_status = cast(:status as generation_pipeline_status),
                   current_step = :step, failure_message = :failure,
@@ -105,18 +105,18 @@ class GenerationRepository {
                 .query(this::requestRow).single();
     }
 
-    Request confirm(UUID id, JsonNode brief) {
+    public Request confirm(UUID id, JsonNode brief) {
         return jdbc.sql("""
                 update generation_requests set confirmed_brief = cast(:brief as jsonb), pipeline_status = 'queued',
                   current_step = 'architecture', updated_at = current_timestamp where id = :id returning *
                 """).param("id", id).param("brief", brief.toString()).query(this::requestRow).single();
     }
 
-    void delete(UUID id) {
+    public void delete(UUID id) {
         jdbc.sql("delete from generation_requests where id = :id").param("id", id).update();
     }
 
-    Request restart(Request request, String step) {
+    public Request restart(Request request, String step) {
         jdbc.sql("""
                 update generation_jobs set status = 'cancelled', is_current = false,
                     locked_by = null, locked_until = null, completed_at = current_timestamp,
@@ -132,14 +132,14 @@ class GenerationRepository {
                 """).param("id", request.id()).param("step", step).query(this::requestRow).single();
     }
 
-    Optional<Job> byKey(String owner, String key) {
+    public Optional<Job> byKey(String owner, String key) {
         return jdbc.sql("""
                 select j.* from generation_jobs j join generation_requests r on r.id = j.request_id
                 where r.owner_id = :owner and j.idempotency_key = :key
                 """).param("owner", owner).param("key", key).query(this::jobRow).optional();
     }
 
-    Optional<Job> current(Request r, Kind kind, UUID target) {
+    public Optional<Job> current(Request r, Kind kind, UUID target) {
         return jdbc.sql("""
                 select * from generation_jobs where request_id = :id and generation_attempt = :attempt
                   and kind = cast(:kind as generation_job_kind) and target_id is not distinct from cast(:target as uuid)
@@ -148,7 +148,7 @@ class GenerationRepository {
                 .param("target", target).query(this::jobRow).optional();
     }
 
-    Job enqueue(Request r, Kind kind, UUID target, Job parent, Job previous, String key) {
+    public Job enqueue(Request r, Kind kind, UUID target, Job parent, Job previous, String key) {
         var context = Span.current().getSpanContext();
         var traceParent = context.isValid()
                 ? "00-" + context.getTraceId() + "-" + context.getSpanId() + "-" + context.getTraceFlags().asHex()
@@ -167,7 +167,7 @@ class GenerationRepository {
         return job;
     }
 
-    void outbox(Job job, int delaySeconds) {
+    public void outbox(Job job, int delaySeconds) {
         jdbc.sql("""
                 insert into generation_job_outbox(job_id, dispatch_seq, publish_after)
                 values (:id, :seq, current_timestamp + make_interval(secs => :delay))
@@ -175,7 +175,7 @@ class GenerationRepository {
                 """).param("id", job.id()).param("seq", job.dispatchSeq()).param("delay", delaySeconds).update();
     }
 
-    void supersede(Job job) {
+    public void supersede(Job job) {
         jdbc.sql("""
                 update generation_jobs set is_current = false,
                   status = case when status in ('queued', 'running', 'retry_scheduled')
@@ -186,12 +186,12 @@ class GenerationRepository {
                 """).param("id", job.id()).update();
     }
 
-    Optional<Job> lockJob(UUID id) {
+    public Optional<Job> lockJob(UUID id) {
         return jdbc.sql("select * from generation_jobs where id = :id for update").param("id", id)
                 .query(this::jobRow).optional();
     }
 
-    Job ownedJob(String owner, UUID id) {
+    public Job ownedJob(String owner, UUID id) {
         return jdbc.sql("""
                 select j.* from generation_jobs j join generation_requests r on r.id = j.request_id
                 where j.id = :id and r.owner_id = :owner
@@ -199,18 +199,18 @@ class GenerationRepository {
                 .orElseThrow(() -> ApiException.notFound("generation job"));
     }
 
-    List<Job> jobs(Request request) {
+    public List<Job> jobs(Request request) {
         return jdbc.sql("select * from generation_jobs where request_id = :id order by created_at, id")
                 .param("id", request.id()).query(this::jobRow).list();
     }
 
-    Session session(UUID request) {
+    public Session session(UUID request) {
         return jdbc.sql("select * from requirements_sessions where request_id = :id").param("id", request)
                 .query((row, n) -> new Session(row.getObject("id", UUID.class), request, row.getInt("version"),
                         row.getString("status"), json(row, "payload"))).optional().orElse(null);
     }
 
-    void saveSession(Session session) {
+    public void saveSession(Session session) {
         jdbc.sql("""
                 insert into requirements_sessions(id, request_id, version, status, payload, created_at, updated_at)
                 values (:id, :request, :version, :status, cast(:payload as jsonb), current_timestamp, current_timestamp)
@@ -220,7 +220,7 @@ class GenerationRepository {
                 .param("status", session.status()).param("payload", session.payload().toString()).update();
     }
 
-    Optional<Analysis> latestAnalysis(UUID id) {
+    public Optional<Analysis> latestAnalysis(UUID id) {
         return jdbc.sql("""
                 select id, version, decision, payload from generation_analyses
                 where request_id = :request order by version desc limit 1
@@ -228,7 +228,7 @@ class GenerationRepository {
                         r.getInt("version"), r.getString("decision"), json(r, "payload"))).optional();
     }
 
-    void saveAnalysis(UUID request, int basedOn, Analysis analysis, JsonNode raw, String promptVersion) {
+    public void saveAnalysis(UUID request, int basedOn, Analysis analysis, JsonNode raw, String promptVersion) {
         jdbc.sql("""
                 insert into generation_analyses(id, request_id, version, based_on_requirements_version, decision,
                    payload, raw_output, prompt_version, completed_at)
@@ -240,15 +240,15 @@ class GenerationRepository {
                 .param("promptVersion", promptVersion).update();
     }
 
-    record RetryCommand(JsonNode payload, JsonNode result) {}
+    public record RetryCommand(JsonNode payload, JsonNode result) {}
 
-    RetryCommand retryCommand(UUID request, String key) {
+    public RetryCommand retryCommand(UUID request, String key) {
         return jdbc.sql("select payload, result from generation_retry_commands where request_id = :id and idempotency_key = :key")
                 .param("id", request).param("key", key)
                 .query((row, n) -> new RetryCommand(json(row, "payload"), json(row, "result"))).optional().orElse(null);
     }
 
-    void saveRetryCommand(UUID request, String key, JsonNode payload, JsonNode result) {
+    public void saveRetryCommand(UUID request, String key, JsonNode payload, JsonNode result) {
         jdbc.sql("""
                 insert into generation_retry_commands(request_id, idempotency_key, payload, result)
                 values (:id, :key, cast(:payload as jsonb), cast(:result as jsonb))

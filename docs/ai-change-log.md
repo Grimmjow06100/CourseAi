@@ -1368,3 +1368,24 @@ supplémentaire.
   PostgreSQL Testcontainers. Seuls les changements légitimes du 2026-12-18
   et du 2026-12-19 (Cognito, `RequestIdFilter`) diffèrent de la copie
   `course-ai-cognito-clock-check`. Le worker Go n'a pas été relancé.
+
+## 2026-12-19T16:37:31+01:00 — Séparer catalog et generation en sous-packages
+
+- **Auteur et motif.** Claude, agent principal, à la demande du mainteneur :
+  ranger les fichiers de `catalog` et `generation` par responsabilité.
+- **Disposition.** `catalog/{controller,service,repository,model}` et
+  `generation/{controller,service,repository,config,messaging,model}`,
+  avec des déclarations `package` alignées sur les dossiers.
+  `GenerationModels` et `GenerationJson` vont dans `model`,
+  `SqsGenerationTransport` dans `messaging`, `GenerationProperties`,
+  `GenerationRateLimit` et `SqsGenerationConfiguration` dans `config`.
+  Les tests restent dans `com.courseai.api.generation`.
+- **Visibilité.** Les classes, records et méthodes appelés entre couches
+  passent en `public`, ainsi que `GenerationJson.NODES` et le
+  constructeur de `SqsGenerationTransport`. Les contrôleurs, les
+  constructeurs de beans et les membres privés gardent leur visibilité.
+  Cela remplace la règle « package plat » de l'entrée précédente. Les
+  profils backend Claude et Codex sont mis à jour en conséquence.
+- **Vérifications.** `mvn -o test` avec Java 25 sur une copie hors OneDrive :
+  compilation réussie et 12 tests réussis, dont `GenerationFlowTests` sur
+  PostgreSQL Testcontainers.

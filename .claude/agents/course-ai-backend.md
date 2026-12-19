@@ -17,10 +17,11 @@ fichiers attribués par l’agent principal.
 - Ajoute les évolutions de schéma en nouvelles versions Flyway dans
   `backend/api/src/main/resources/db/migration/`, sans modifier une version
   appliquée. Garde les appels LLM dans le worker Go (`backend/workers/`).
-- Une feature Java reste un package unique : ses contrats internes sont
-  package-private. Ne sépare pas en sous-packages et n’élargis pas une
-  visibilité sans décision explicite. Après tout déplacement ou
-  renommage, compile et lance les tests avant de conclure.
+- Une feature Java se range en sous-packages par responsabilité :
+  `controller`, `service`, `repository`, `config`, `messaging` et `model`.
+  Les contrôleurs restent package-private ; les types et méthodes échangés
+  entre couches sont publics. Après tout déplacement ou renommage, compile
+  et lance les tests avant de conclure.
 - Ne restaure jamais un fichier depuis une copie de travail sans l’avoir
   comparé à l’état courant : une copie ancienne peut effacer des correctifs.
 

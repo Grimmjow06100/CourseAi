@@ -1,4 +1,8 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.service;
+
+import com.courseai.api.generation.repository.CourseMaterialRepository;
+import com.courseai.api.generation.repository.DispatchRepository;
+import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.time.Instant;
 import java.util.Set;
@@ -9,15 +13,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
-import static com.courseai.api.generation.GenerationJson.*;
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationJson.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Service
-class GenerationExecution {
+public class GenerationExecution {
 
     private static final Set<String> ACTIVE = Set.of("queued", "running", "retry_scheduled");
 
-    record Reservation(DispatchRepository.Candidate candidate, UUID token, Command command, String traceParent) {}
+    public record Reservation(DispatchRepository.Candidate candidate, UUID token, Command command, String traceParent) {}
 
     private final GenerationRepository store;
     private final DispatchRepository dispatch;
@@ -39,7 +43,7 @@ class GenerationExecution {
     }
 
     @Transactional
-    Reservation reserve(DispatchRepository.Candidate candidate) {
+    public Reservation reserve(DispatchRepository.Candidate candidate) {
         var request = store.lock(candidate.request()).orElse(null);
         if (request == null) {
             return null;
@@ -74,7 +78,7 @@ class GenerationExecution {
     }
 
     @Transactional
-    void apply(WorkerResult result) {
+    public void apply(WorkerResult result) {
         validate(result);
         var request = store.lock(result.requestId()).orElse(null);
         if (request == null) {
@@ -116,7 +120,7 @@ class GenerationExecution {
     }
 
     @Transactional
-    void expire(DispatchRepository.Candidate candidate) {
+    public void expire(DispatchRepository.Candidate candidate) {
         var request = store.lock(candidate.request()).orElse(null);
         if (request == null) {
             return;

@@ -1,4 +1,7 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.service;
+
+import com.courseai.api.generation.repository.CourseMaterialRepository;
+import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.time.Instant;
 import java.util.List;
@@ -6,7 +9,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
-import com.courseai.api.catalog.CatalogService;
+import com.courseai.api.catalog.service.CatalogService;
 import com.courseai.api.common.http.ApiException;
 import com.courseai.api.common.http.PageResponse;
 import com.courseai.api.common.http.PageResponse.Pagination;
@@ -15,17 +18,17 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
-import static com.courseai.api.generation.GenerationJson.*;
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationJson.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Service
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-class GenerationQueryService {
+public class GenerationQueryService {
 
     private static final Set<String> PIPELINE = Set.of("", "queued", "running", "awaiting_clarification", "completed",
             "partial", "failed");
 
-    record JobView(UUID id, UUID requestId, UUID parentJobId, Kind kind, String status, UUID targetId, int priority,
+    public record JobView(UUID id, UUID requestId, UUID parentJobId, Kind kind, String status, UUID targetId, int priority,
                    int attemptCount, int maxAttempts, Instant availableAt, Instant lockedUntil, Instant startedAt,
                    Instant completedAt, String lastErrorCode, String lastErrorMessage, Instant createdAt,
                    Instant updatedAt, boolean isCurrent, int operationVersion, UUID supersedesJobId, int generationAttempt) {
@@ -37,24 +40,24 @@ class GenerationQueryService {
         }
     }
 
-    record Summary(int generationAttempt, boolean contentComplete, String failureCode, UUID requestId, UUID courseId,
+    public record Summary(int generationAttempt, boolean contentComplete, String failureCode, UUID requestId, UUID courseId,
                    String initialUserPrompt, String title, String pipelineStatus, String requirementsStatus,
                    String courseStatus, String currentStep, boolean isOutOfScope, boolean requiresUserAction,
                    String failureMessage, Instant createdAt, Instant updatedAt) {}
 
-    record Status(int generationAttempt, boolean contentComplete, String failureCode, UUID requestId, UUID courseId,
+    public record Status(int generationAttempt, boolean contentComplete, String failureCode, UUID requestId, UUID courseId,
                   String pipelineStatus, String courseStatus, String currentStep, String failureMessage,
                   AnalysisView analysis, RequirementsView requirements, JsonNode confirmedBrief, Action actionRequired) {}
 
-    record AnalysisView(int version, String decision, JsonNode fieldsToClarify, String outOfScopeReason,
+    public record AnalysisView(int version, String decision, JsonNode fieldsToClarify, String outOfScopeReason,
                         String warningMessage) {}
-    record RequirementsView(String stopReason, int version, String status, JsonNode draftBrief,
+    public record RequirementsView(String stopReason, int version, String status, JsonNode draftBrief,
                             JsonNode missingRequiredFields, JsonNode assumptions, JsonNode conflicts,
                             Questionnaire currentQuestionnaire) {}
-    record Questionnaire(String roundId, int sequence, int version, JsonNode questions) {}
-    record Action(String type, String url, int requirementsVersion, String roundId) {}
-    record Result(RequestView request, Object course) {}
-    record RequestView(int generationAttempt, UUID id, String initialUserPrompt, String pipelineStatus,
+    public record Questionnaire(String roundId, int sequence, int version, JsonNode questions) {}
+    public record Action(String type, String url, int requirementsVersion, String roundId) {}
+    public record Result(RequestView request, Object course) {}
+    public record RequestView(int generationAttempt, UUID id, String initialUserPrompt, String pipelineStatus,
                        String currentStep, String failureMessage, Instant startedAt, Instant completedAt,
                        AnalysisView analysis, RequirementsView requirements, JsonNode confirmedBrief,
                        Instant createdAt, Instant updatedAt) {}
@@ -69,7 +72,7 @@ class GenerationQueryService {
         this.catalog = catalog;
     }
 
-    PageResponse<Summary> list(String owner, String status, Pagination page) {
+    public PageResponse<Summary> list(String owner, String status, Pagination page) {
         String filter = status.strip().toLowerCase(Locale.ROOT);
         if (!PIPELINE.contains(filter)) {
             throw ApiException.badRequest("invalid status query parameter");
@@ -78,7 +81,7 @@ class GenerationQueryService {
         return page.result(items, store.count(owner, filter));
     }
 
-    Status status(String owner, UUID id) {
+    public Status status(String owner, UUID id) {
         var request = store.owned(owner, id, false);
         var course = courses.course(id).orElse(null);
         var session = requirementView(store.session(id));
@@ -89,7 +92,7 @@ class GenerationQueryService {
                 request.confirmedBrief() == null ? null : publicBrief(request.confirmedBrief()), action);
     }
 
-    Result result(String owner, UUID id) {
+    public Result result(String owner, UUID id) {
         var request = store.owned(owner, id, false);
         if (!"completed".equals(request.status())) {
             throw ApiException.conflict("generation_not_completed", "generation is not completed");
@@ -102,11 +105,11 @@ class GenerationQueryService {
         return new Result(view, catalog.course(owner, course.id()));
     }
 
-    List<JobView> jobs(String owner, UUID id) {
+    public List<JobView> jobs(String owner, UUID id) {
         return store.jobs(store.owned(owner, id, false)).stream().map(JobView::of).toList();
     }
 
-    JobView job(String owner, UUID id) {
+    public JobView job(String owner, UUID id) {
         return JobView.of(store.ownedJob(owner, id));
     }
 
@@ -161,7 +164,7 @@ class GenerationQueryService {
         };
     }
 
-    static String publicFailure(Job job) {
+    public static String publicFailure(Job job) {
         if ("cancelled".equals(job.status())) {
             return "cancelled";
         }

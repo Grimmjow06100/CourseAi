@@ -1,4 +1,8 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.service;
+
+import com.courseai.api.generation.config.GenerationProperties;
+import com.courseai.api.generation.repository.CourseMaterialRepository;
+import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -18,17 +22,17 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Service
 @Transactional
-class GenerationService {
+public class GenerationService {
 
-    record Operation(@NotNull UUID jobId, @Positive int operationVersion) {}
-    record RetryOperations(@NotEmpty @Size(max = 500) List<@Valid Operation> operations) {}
-    record OperationVersion(@Positive int operationVersion) {}
-    record Replacement(UUID previousJobId, UUID jobId, int operationVersion) {}
-    record RetryOutcome(UUID requestId, List<Replacement> replacements, String revision, int generationAttempt) {}
+    public record Operation(@NotNull UUID jobId, @Positive int operationVersion) {}
+    public record RetryOperations(@NotEmpty @Size(max = 500) List<@Valid Operation> operations) {}
+    public record OperationVersion(@Positive int operationVersion) {}
+    public record Replacement(UUID previousJobId, UUID jobId, int operationVersion) {}
+    public record RetryOutcome(UUID requestId, List<Replacement> replacements, String revision, int generationAttempt) {}
 
     private final GenerationRepository store;
     private final CourseMaterialRepository courses;
@@ -45,7 +49,7 @@ class GenerationService {
         this.json = json;
     }
 
-    Started start(String owner, Start input, String idempotencyKey) {
+    public Started start(String owner, Start input, String idempotencyKey) {
         String prompt = input.prompt().strip();
         String key = key(idempotencyKey);
         store.lockAdmission(owner);
@@ -70,7 +74,7 @@ class GenerationService {
     }
 
     @Transactional(noRollbackFor = RequirementsWorkflow.Expired.class)
-    Started submit(String owner, UUID id, Answers input) {
+    public Started submit(String owner, UUID id, Answers input) {
         var request = store.owned(owner, id, true);
         if (!"awaiting_clarification".equals(request.status())) {
             throw ApiException.conflict("generation_not_awaiting_requirements", "generation is not awaiting questionnaire answers");
@@ -86,7 +90,7 @@ class GenerationService {
     }
 
     @Transactional(noRollbackFor = RequirementsWorkflow.Expired.class)
-    Started confirm(String owner, UUID id, Confirmation input) {
+    public Started confirm(String owner, UUID id, Confirmation input) {
         var request = store.owned(owner, id, true);
         var session = requirements.current(id);
         if (request.confirmedBrief() != null) {
@@ -102,7 +106,7 @@ class GenerationService {
         return Started.of(confirmedRequest, queue(confirmedRequest, Kind.architecture, null, null));
     }
 
-    Started architecture(String owner, UUID id, boolean retry) {
+    public Started architecture(String owner, UUID id, boolean retry) {
         var request = store.owned(owner, id, true);
         requireBrief(request);
         var current = store.current(request, Kind.architecture, null).orElse(null);
@@ -122,7 +126,7 @@ class GenerationService {
         return Started.of(request, queue(request, Kind.architecture, null, null));
     }
 
-    Started targeted(String owner, Kind kind, UUID target) {
+    public Started targeted(String owner, Kind kind, UUID target) {
         var request = store.owned(owner, courses.requestFor(owner, kind, target), true);
         requireBrief(request);
         var current = store.current(request, kind, target).orElse(null);
@@ -137,7 +141,7 @@ class GenerationService {
         return Started.of(request, queue(request, kind, target, null));
     }
 
-    Started retry(String owner, UUID id) {
+    public Started retry(String owner, UUID id) {
         var request = store.owned(owner, id, true);
         var session = requirements.current(id);
         if ("out_of_scope".equals(session.status()) || !Set.of("failed", "partial").contains(request.status())) {
@@ -167,7 +171,7 @@ class GenerationService {
         return Started.of(restarted, jobs.getFirst());
     }
 
-    RetryOutcome retryOperations(String owner, UUID id, List<Operation> operations, String idempotencyKey) {
+    public RetryOutcome retryOperations(String owner, UUID id, List<Operation> operations, String idempotencyKey) {
         var request = store.owned(owner, id, true);
         var key = key(idempotencyKey);
         var payload = json.valueToTree(operations);
@@ -214,7 +218,7 @@ class GenerationService {
         return result;
     }
 
-    void delete(String owner, UUID id) {
+    public void delete(String owner, UUID id) {
         store.owned(owner, id, true);
         store.delete(id);
     }

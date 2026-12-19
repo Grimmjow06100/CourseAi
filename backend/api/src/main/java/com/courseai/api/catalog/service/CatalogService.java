@@ -1,4 +1,6 @@
-package com.courseai.api.catalog;
+package com.courseai.api.catalog.service;
+
+import com.courseai.api.catalog.repository.CatalogRepository;
 
 import java.util.List;
 import java.util.UUID;
@@ -11,9 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
-import com.courseai.api.catalog.CatalogModels.Module;
+import com.courseai.api.catalog.model.CatalogModels.Module;
 
-import static com.courseai.api.catalog.CatalogModels.*;
+import static com.courseai.api.catalog.model.CatalogModels.*;
 
 @Service
 @Transactional(readOnly = true)
@@ -25,7 +27,7 @@ public class CatalogService {
         this.repository = repository;
     }
 
-    PageResponse<Summary> list(String owner, CourseFilter filter) {
+    public PageResponse<Summary> list(String owner, CourseFilter filter) {
         return filter.pagination().result(repository.summaries(owner, filter), repository.count(owner, filter));
     }
 
@@ -46,32 +48,32 @@ public class CatalogService {
     }
 
     @Transactional
-    void delete(String owner, UUID id) {
+    public void delete(String owner, UUID id) {
         if (!repository.deleteCourse(owner, id)) {
             throw ApiException.notFound("course");
         }
     }
 
-    List<ModuleDetail> modules(String owner, UUID course) {
+    public List<ModuleDetail> modules(String owner, UUID course) {
         requireCourse(owner, course);
         return repository.modules(owner, course).stream().map(module -> moduleDetail(owner, module)).toList();
     }
 
-    ModuleDetail module(String owner, UUID id) {
+    public ModuleDetail module(String owner, UUID id) {
         return moduleDetail(owner, requireModule(owner, id));
     }
 
-    List<LessonDetail> lessons(String owner, UUID module) {
+    public List<LessonDetail> lessons(String owner, UUID module) {
         requireModule(owner, module);
         return repository.lessons(owner, module).stream().map(this::lessonDetail).toList();
     }
 
-    LessonDetail lesson(String owner, UUID id) {
+    public LessonDetail lesson(String owner, UUID id) {
         return lessonDetail(requireLesson(owner, id));
     }
 
     @Transactional
-    LessonDetail complete(String owner, UUID id) {
+    public LessonDetail complete(String owner, UUID id) {
         if (!repository.lockLessonRequest(owner, id)) {
             throw ApiException.notFound("lesson");
         }
@@ -83,7 +85,7 @@ public class CatalogService {
         return lesson(owner, id);
     }
 
-    Solutions solutions(String owner, UUID lesson) {
+    public Solutions solutions(String owner, UUID lesson) {
         requireLesson(owner, lesson);
         var quizzes = repository.quizzes(lesson).stream().map(quiz -> new QuizSolution(quiz.id(),
                 elements(quiz.questions()).map(q -> {

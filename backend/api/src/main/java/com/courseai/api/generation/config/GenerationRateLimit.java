@@ -1,4 +1,4 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.config;
 
 import java.io.IOException;
 
@@ -13,7 +13,7 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration(proxyBeanMethods = false)
-class GenerationRateLimit implements WebMvcConfigurer, HandlerInterceptor {
+public class GenerationRateLimit implements WebMvcConfigurer, HandlerInterceptor {
 
     private final JdbcClient jdbc;
     private final GenerationProperties.Admission policy;

@@ -1,4 +1,7 @@
-package com.courseai.api.generation;
+package com.courseai.api.generation.service;
+
+import com.courseai.api.generation.config.GenerationProperties;
+import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -12,13 +15,13 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import static com.courseai.api.generation.GenerationJson.*;
-import static com.courseai.api.generation.GenerationModels.*;
+import static com.courseai.api.generation.model.GenerationJson.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Service
-class RequirementsWorkflow {
+public class RequirementsWorkflow {
 
-    static final class Expired extends ApiException {
+    public static final class Expired extends ApiException {
         Expired() {
             super(HttpStatus.CONFLICT, "requirements_expired", "requirements collection has expired");
         }
@@ -32,7 +35,7 @@ class RequirementsWorkflow {
         this.limits = properties.requirements();
     }
 
-    void initialize(Request request) {
+    public void initialize(Request request) {
         var id = UUID.randomUUID();
         var now = Instant.now().toString();
         var policy = NODES.objectNode().put("Version", "v2").put("UnlimitedCollection", !limits.limitsEnabled())
@@ -51,7 +54,7 @@ class RequirementsWorkflow {
         repository.saveSession(new Session(id, request.id(), 1, "collecting", data));
     }
 
-    Session current(UUID request) {
+    public Session current(UUID request) {
         var session = repository.session(request);
         if (session == null) {
             throw ApiException.conflict("generation_analysis_required", "generation requirements are unavailable");
@@ -59,7 +62,7 @@ class RequirementsWorkflow {
         return session;
     }
 
-    void submit(Session session, Answers submission) {
+    public void submit(Session session, Answers submission) {
         requireVersion(session, submission.requirementsVersion());
         var data = copy(session.payload());
         var round = copy(field(data, "CurrentRound"));
@@ -108,7 +111,7 @@ class RequirementsWorkflow {
         save(session, data, "collecting");
     }
 
-    JsonNode confirm(Session session, int version) {
+    public JsonNode confirm(Session session, int version) {
         requireVersion(session, version);
         requireUnexpired(session);
         if (!"ready_for_confirmation".equals(session.status())) {
@@ -123,7 +126,7 @@ class RequirementsWorkflow {
         return brief;
     }
 
-    String apply(Request request, Session session, JsonNode output) {
+    public String apply(Request request, Session session, JsonNode output) {
         if (!"collecting".equals(session.status())) {
             throw new IllegalStateException("analysis result for a closed requirements turn");
         }
@@ -213,13 +216,13 @@ class RequirementsWorkflow {
         return "awaiting_answer";
     }
 
-    void fail(Session session) {
+    public void fail(Session session) {
         var data = copy(session.payload());
         finishUsage(data);
         save(session, data, "failed");
     }
 
-    void reopen(Session session) {
+    public void reopen(Session session) {
         var data = copy(session.payload());
         var usage = copy(field(data, "Usage"));
         usage.remove("CompletedAt");

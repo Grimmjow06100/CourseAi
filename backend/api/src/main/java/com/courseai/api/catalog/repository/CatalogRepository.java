@@ -1,4 +1,4 @@
-package com.courseai.api.catalog;
+package com.courseai.api.catalog.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -11,12 +11,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import com.courseai.api.catalog.CatalogModels.Module;
+import com.courseai.api.catalog.model.CatalogModels.Module;
 
-import static com.courseai.api.catalog.CatalogModels.*;
+import static com.courseai.api.catalog.model.CatalogModels.*;
 
 @Repository
-class CatalogRepository {
+public class CatalogRepository {
 
     private static final String COURSE_FILTER = """
             from courses c where c.owner_id = :owner
@@ -41,7 +41,7 @@ class CatalogRepository {
         this.json = json;
     }
 
-    List<Summary> summaries(String owner, CourseFilter filter) {
+    public List<Summary> summaries(String owner, CourseFilter filter) {
         // Column and direction come from the closed whitelist in CourseFilter.parse.
         String order = " order by c." + filter.sortColumn() + " " + filter.direction() + ", c.id desc";
         return filtered("select c.* " + COURSE_FILTER + order + " limit :limit offset :offset", owner, filter)
@@ -49,7 +49,7 @@ class CatalogRepository {
                 .query((row, rowNum) -> summary(row)).list();
     }
 
-    long count(String owner, CourseFilter filter) {
+    public long count(String owner, CourseFilter filter) {
         return filtered("select count(*) " + COURSE_FILTER, owner, filter).query(Long.class).single();
     }
 
@@ -58,7 +58,7 @@ class CatalogRepository {
                 .param("language", filter.language()).param("search", filter.search());
     }
 
-    Optional<Course> course(String owner, UUID id) {
+    public Optional<Course> course(String owner, UUID id) {
         return jdbc.sql("select * from courses where owner_id = :owner and id = :id")
                 .param("owner", owner).param("id", id).query((r, n) -> new Course(summary(r),
                         r.getString("initial_user_prompt"), r.getString("target_audience"), json(r, "prerequisites"),
@@ -66,7 +66,7 @@ class CatalogRepository {
                         r.getString("final_project_description"), json(r, "final_project_constraints"))).optional();
     }
 
-    boolean deleteCourse(String owner, UUID id) {
+    public boolean deleteCourse(String owner, UUID id) {
         return jdbc.sql("""
                 delete from generation_requests r using courses c
                 where c.request_id = r.id and c.owner_id = :owner and r.owner_id = :owner and c.id = :id
@@ -74,25 +74,25 @@ class CatalogRepository {
                 .param("owner", owner).param("id", id).update() == 1;
     }
 
-    Optional<Module> module(String owner, UUID id) {
+    public Optional<Module> module(String owner, UUID id) {
         return owned("select m.* " + MODULE_OWNER + " m.id = :id", owner, id).query(this::moduleRow).optional();
     }
 
-    List<Module> modules(String owner, UUID course) {
+    public List<Module> modules(String owner, UUID course) {
         return owned("select m.* " + MODULE_OWNER + " c.id = :id order by m.module_order", owner, course)
                 .query(this::moduleRow).list();
     }
 
-    Optional<Lesson> lesson(String owner, UUID id) {
+    public Optional<Lesson> lesson(String owner, UUID id) {
         return owned("select l.* " + LESSON_OWNER + " l.id = :id", owner, id).query(this::lessonRow).optional();
     }
 
-    List<Lesson> lessons(String owner, UUID module) {
+    public List<Lesson> lessons(String owner, UUID module) {
         return owned("select l.* " + LESSON_OWNER + " m.id = :id order by l.lesson_order", owner, module)
                 .query(this::lessonRow).list();
     }
 
-    void markComplete(String owner, UUID lesson) {
+    public void markComplete(String owner, UUID lesson) {
         jdbc.sql("""
                 update lessons l set completed_at = current_timestamp, updated_at = current_timestamp
                 where l.id = :id and l.completed_at is null and exists (
@@ -101,7 +101,7 @@ class CatalogRepository {
                 """).param("id", lesson).param("owner", owner).update();
     }
 
-    boolean lockLessonRequest(String owner, UUID lesson) {
+    public boolean lockLessonRequest(String owner, UUID lesson) {
         return jdbc.sql("""
                 select r.id from generation_requests r join courses c on c.request_id = r.id
                 join modules m on m.course_id = c.id join lessons l on l.module_id = m.id
@@ -109,7 +109,7 @@ class CatalogRepository {
                 """).param("id", lesson).param("owner", owner).query(UUID.class).optional().isPresent();
     }
 
-    List<Exercise> exercises(UUID lesson) {
+    public List<Exercise> exercises(UUID lesson) {
         return jdbc.sql("select * from lesson_exercises where lesson_id = :id order by created_at, id")
                 .param("id", lesson).query((r, n) -> new Exercise(
                         uuid(r, "id"), lesson, r.getString("type"), r.getString("difficulty"),
@@ -118,7 +118,7 @@ class CatalogRepository {
                         time(r, "updated_at"))).list();
     }
 
-    List<QuizRow> quizzes(UUID lesson) {
+    public List<QuizRow> quizzes(UUID lesson) {
         return jdbc.sql("select * from lesson_quizzes where lesson_id = :id order by created_at, id")
                 .param("id", lesson).query((r, n) -> new QuizRow(
                         uuid(r, "id"), lesson, r.getString("type"), r.getString("difficulty"),
@@ -126,13 +126,13 @@ class CatalogRepository {
                         time(r, "created_at"), time(r, "updated_at"))).list();
     }
 
-    List<ExerciseSolution> exerciseSolutions(UUID lesson) {
+    public List<ExerciseSolution> exerciseSolutions(UUID lesson) {
         return jdbc.sql("select id, correction_markdown from lesson_exercises where lesson_id = :id order by created_at, id")
                 .param("id", lesson).query((r, n) -> new ExerciseSolution(uuid(r, "id"), r.getString("correction_markdown")))
                 .list();
     }
 
-    record QuizRow(UUID id, UUID lessonId, String type, String difficulty, String title, String objective,
+    public record QuizRow(UUID id, UUID lessonId, String type, String difficulty, String title, String objective,
                    JsonNode questions, Instant createdAt, Instant updatedAt) {}
 
     private JdbcClient.StatementSpec owned(String sql, String owner, UUID id) {
