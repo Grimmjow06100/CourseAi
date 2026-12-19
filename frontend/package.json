@@ -13,7 +13,7 @@
     "lint": "node eslint/architecture.check.mjs && eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "api:generate": "openapi-typescript ../backend/internal/delivery/http/apidocs/openapi.json -o src/shared/api/schema.gen.ts",
+    "api:generate": "openapi-typescript ../backend/api/src/main/resources/static/openapi.json -o src/shared/api/schema.gen.ts",
     "api:check": "npm run api:generate && git diff --exit-code -- src/shared/api/schema.gen.ts",
     "test": "vitest run",
     "test:watch": "vitest",

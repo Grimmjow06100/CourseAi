@@ -40,17 +40,25 @@ try {
     $lastCommit = (git log -1 --date=iso-strict --pretty=format:'%h %ad %s').Trim()
     $status = @(git status --short)
 
-    $goMod = Get-Content -Raw -LiteralPath 'backend/go.mod'
+    $api = 'backend/api'
+    $workers = 'backend/workers'
+    $pom = [xml](Get-Content -Raw -LiteralPath "$api/pom.xml")
+    $javaVersion = $pom.project.properties.'java.version'
+    $springBootVersion = $pom.project.parent.version
+    $goMod = Get-Content -Raw -LiteralPath "$workers/go.mod"
     $goVersion = [regex]::Match($goMod, '(?m)^go\s+(\S+)').Groups[1].Value
     $packageJson = Get-Content -Raw -LiteralPath 'frontend/package.json' | ConvertFrom-Json
     $nodeVersion = $packageJson.engines.node
-    $compose = Get-Content -Raw -LiteralPath 'docker-compose.yml'
+    $composePath = "$api/compose.yaml"
+    $compose = Get-Content -Raw -LiteralPath $composePath
     $postgresImage = [regex]::Match($compose, '(?m)^\s*image:\s*(postgres:\S+)').Groups[1].Value
 
-    $migrations = @(Get-ChildItem -LiteralPath 'backend/migrations' -Filter '*.sql' | Sort-Object Name)
+    $migrationDir = 'backend/api/src/main/resources/db/migration'
+    $migrations = @(Get-ChildItem -LiteralPath $migrationDir -Filter '*.sql' | Sort-Object Name)
     $latestMigration = if ($migrations.Count -gt 0) { $migrations[-1].Name } else { 'none' }
 
-    $openApi = Get-Content -Raw -LiteralPath 'backend/internal/delivery/http/apidocs/openapi.json' | ConvertFrom-Json
+    $openApiPath = "$api/src/main/resources/static/openapi.json"
+    $openApi = Get-Content -Raw -LiteralPath $openApiPath | ConvertFrom-Json
     $pathCount = @($openApi.paths.PSObject.Properties).Count
     $httpMethods = @('get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace')
     $operationCount = 0
@@ -68,13 +76,16 @@ try {
         'docs/cloud-native-baseline.md',
         'docs/ai-change-log.md',
         'backend/AGENTS.md',
-        'backend/docs/architecture.md',
+        'backend/README.md',
+        "$workers/README.md",
         'frontend/AGENTS.md',
         'frontend/docs/architecture.md'
     )
     $missingDocs = @($requiredDocs | Where-Object { -not (Test-Path -LiteralPath $_) })
 
-    $backendEnvNames = @(Get-EnvNames 'backend/.env.example')
+    $infraEnvNames = @(Get-EnvNames 'backend/infrastructure/.env.example')
+    $apiEnvNames = @(Get-EnvNames "$api/.env.example")
+    $workerEnvNames = @(Get-EnvNames 'backend/workers/.env.example')
     $frontendEnvNames = @(Get-EnvNames 'frontend/.env.example')
 
     Write-Output '# Course AI context report'
@@ -95,14 +106,18 @@ try {
     }
 
     Write-Section 'Runtime inventory'
-    Write-Output "- Go declared: ``$goVersion``"
+    Write-Output "- Spring API: ``$api`` (Spring Boot ``$springBootVersion``, Java ``$javaVersion``)"
+    Write-Output "- Go worker module: ``$workers`` (Go ``$goVersion``)"
+    Write-Output "- Worker entry point: ``$workers/cmd/worker``"
     Write-Output "- Node declared: ``$nodeVersion``"
-    Write-Output "- Local PostgreSQL image: ``$postgresImage``"
-    Write-Output "- Goose migrations: $($migrations.Count); latest: ``$latestMigration``"
-    Write-Output "- OpenAPI: $pathCount paths, $operationCount operations"
+    Write-Output "- Local PostgreSQL image: ``$postgresImage`` in ``$composePath``"
+    Write-Output "- Flyway migrations in ``$migrationDir``: $($migrations.Count), latest ``$latestMigration``"
+    Write-Output "- OpenAPI reference: ``$openApiPath`` ($pathCount paths, $operationCount operations)"
 
     Write-Section 'Configuration contract'
-    Write-Output "- Backend example variables ($($backendEnvNames.Count)): $($backendEnvNames -join ', ')"
+    Write-Output "- Infrastructure example variables ($($infraEnvNames.Count)): $($infraEnvNames -join ', ')"
+    Write-Output "- API example variables ($($apiEnvNames.Count)): $($apiEnvNames -join ', ')"
+    Write-Output "- Worker example variables ($($workerEnvNames.Count)): $($workerEnvNames -join ', ')"
     Write-Output "- Frontend example variables ($($frontendEnvNames.Count)): $($frontendEnvNames -join ', ')"
 
     Write-Section 'Documentation contract'
@@ -116,8 +131,8 @@ try {
     Write-Section 'Next reading'
     Write-Output '1. `AGENTS.md`'
     Write-Output '2. `docs/context-bootstrap.md`'
-    Write-Output '3. The architecture document for the component being changed'
-    Write-Output '4. `docs/cloud-native-baseline.md` for migration work'
+    Write-Output '3. `backend/README.md` for the migration and local commands, or `frontend/docs/architecture.md` for the SPA'
+    Write-Output '4. `docs/cloud-native-baseline.md` for historical AWS findings'
 
     if ($missingDocs.Count -gt 0) {
         exit 1

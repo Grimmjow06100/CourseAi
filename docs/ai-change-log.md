@@ -817,3 +817,554 @@ supplémentaire.
   et de l’atelier. La note a été relue dans Obsidian et vérifiée sur disque.
   Les intégrations PostgreSQL et les fournisseurs distants figurent parmi
   les références de vérification du rapport.
+
+## 2026-12-13T23:55:45+01:00 — Actualiser le bootstrap Spring Boot et Go
+
+- **Auteur et motif.** Codex, agent principal. Rendre la reprise du dépôt
+  lisible après le déplacement du module Go et l’initialisation Spring Boot.
+- **Documentation.** `AGENTS.md`, `README.md`, `backend/{AGENTS,README}.md`,
+  `backend-legacy/{AGENTS,README}.md`, `docs/{README,context-bootstrap,cloud-native-baseline}.md`,
+  `frontend/{AGENTS,README}.md` et `frontend/docs/architecture.md` indiquent
+  le rôle de chaque dossier, les commandes de démarrage et le statut des
+  contrats. Le module Go actuel reste la référence de parité HTTP et métier.
+- **Décisions.** Le guide distingue le squelette Spring Boot de la cible et
+  identifie les chemins hérités dans la CI, la génération OpenAPI frontend,
+  le lanceur SQS et le profil OTLP. L’intégration du schéma commun et de la
+  télémétrie Java relève des lots de portage.
+- **Bootstrap.** `scripts/context-report.ps1` lit le POM de `backend/api`
+  et l’inventaire réel sous `backend-legacy`. Il localise le contrat OpenAPI
+  et vérifie les points d’entrée de la documentation.
+- **Vérifications.** Rapport PowerShell exécuté, liens locaux de 12 documents
+  contrôlés et `git diff --check` effectué. Le Maven Wrapper a échoué à
+  créer son répertoire de cache dans le bac à sable. La compilation Java
+  reste à confirmer dans un environnement Maven opérationnel.
+
+## 2026-12-14T00:09:41+01:00 — Créer les packages Spring Boot par fonctionnalité
+
+- **Auteur et motif.** Codex, agent principal. Préparer l’arborescence Java
+  demandée en Package by Feature.
+- **Chemins et décisions.** Sous `backend/api/src/main/java/com/courseai/api/`,
+  le catalogue (`catalog`), la génération et son questionnaire (`generation`)
+  et le suivi de l’apprenant (`learning`) possèdent chacun des sous-packages
+  `web`, `application`, `domain` et `persistence`. `identity` regroupe
+  `web` et `security` pour la session et Cognito. `configuration` accueille
+  la configuration Spring transversale. Les feuilles portent des marqueurs
+  `.gitkeep` vides pour conserver les dossiers dans Git.
+- **Vérifications.** Les 15 feuilles et leurs marqueurs ont été contrôlés,
+  ainsi que leurs règles Git. Les empreintes de tous les fichiers Java
+  existants sont identiques avant et après la création de l’arborescence.
+
+## 2026-12-14T00:20:10+01:00 — Suspendre la CI automatique et retirer Vercel
+
+- **Auteur et motif.** Codex, agent principal. Suspendre les déclenchements
+  automatiques pendant le portage Java et retirer Vercel du projet actif.
+- **CI/CD.** `.github/workflows/{backend-ci,frontend-ci}.yml` utilisent
+  uniquement `workflow_dispatch` et conservent leurs jobs de vérification
+  et de build. L’inventaire GitHub du dépôt comprend ces deux workflows
+  de CI. `backend/README.md` décrit la pause.
+- **Retrait de Vercel.** Suppression de `frontend/docs/vercel-deployment.md`
+  et de l’entrée dédiée dans `frontend/.gitignore`. Les profils plateforme
+  `.codex/agents/course_ai_platform.toml` et `.claude/agents/course-ai-platform.md`
+  renvoient au guide backend. `frontend/docs/architecture.md` et
+  `README.md` orientent vers les guides actuels. `docs/site-refactor-release.md`
+  et `frontend/docs/application-hardening.md` portent un repère historique.
+- **Vérifications.** Les workflows YAML ont été comparés à HEAD pour vérifier
+  le déclenchement manuel et la conservation des jobs. Le profil TOML et
+  ses liens ont été contrôlés. Les mentions restantes concernent les
+  archives. La prise d’effet GitHub dépend de la publication des changements.
+
+## 2026-12-14T00:23:35+01:00 — Retirer Railway du projet actif
+
+- **Auteur et motif.** Codex, agent principal. Retirer Railway du projet
+  actif pendant la migration de l’API.
+- **Documentation.** `backend-legacy/docs/api-worker-deployment.md` et
+  `backend-legacy/README.md` décrivent les conteneurs API et worker, leurs
+  sondes et la tâche de migration en termes indépendants de l’hébergeur.
+  Les mentions de Railway dans les rapports datés documentent la situation
+  historique.
+- **Configuration.** `backend-legacy/.env.example` et
+  `backend-legacy/internal/config/config_test.go` décrivent le repli générique
+  vers `PORT`. Le test conserve les assertions de priorité de `HTTP_ADDR`
+  et `WORKER_HEALTH_ADDR`.
+- **Vérifications.** `go test -count=1 ./internal/config` a réussi depuis
+  `backend-legacy/`. Le format du test et le diff ont été contrôlés.
+  Le dépôt contient des mentions historiques et les deux workflows GitHub
+  restent à déclenchement manuel.
+
+## 2026-12-14T00:35:15+01:00 — Regrouper le Compose Spring et répartir la configuration locale
+
+- **Auteur et motif.** Codex, agent principal. Regrouper le Compose dans
+  le module Spring et répartir la configuration locale par service pendant
+  le portage du backend.
+- **Configuration.** Transféré et vérifié les 33 paramètres locaux dans
+  `backend/api/.env`, `backend/workers/.env` et `backend/infrastructure/.env`.
+  Les fichiers locaux sont ignorés par Git. Les trois `.env.example`
+  reprennent les paramètres de l’API, du worker et de l’infrastructure.
+  Supprimé `.env`, `.env.example`, `backend-legacy/.env` et
+  `backend-legacy/.env.example` après vérification des valeurs et des modèles.
+- **Compose et données.** Fusionné `docker-compose.yml` dans
+  `backend/api/compose.yaml`, puis supprimé le fichier racine. Conservé
+  PostgreSQL 18.3, le port publié, les identifiants et le volume
+  `course-ai_postgres18_data`. Raccordé le collecteur Go et rendu optionnels
+  les profils du collecteur et de Grafana LGTM.
+- **Raccordements.** `backend/api/src/main/resources/application.properties`
+  charge le fichier API et transmet le fichier infrastructure à Compose.
+  Le cycle de vie `start-only` laisse PostgreSQL accessible au worker quand
+  Spring s’arrête. Flyway est désactivé pendant que Goose gère le schéma.
+  `backend-legacy/internal/config/config.go` sélectionne le fichier par
+  service et accepte `COURSE_AI_ENV_FILE`. Les cas de priorité et de repli
+  sont couverts dans `backend-legacy/internal/config/config_test.go`.
+  `scripts/start-sqs-worker.ps1` pointe vers le module Go actuel et le
+  fichier du worker.
+- **Documentation.** Actualisé `backend/README.md`,
+  `backend-legacy/README.md`, `backend-legacy/docs/api-worker-deployment.md`,
+  `backend-legacy/docs/observability.md`, `docs/context-bootstrap.md` et
+  `scripts/context-report.ps1`.
+- **Vérifications et limites.** Comparé les rendus Compose avant et après
+  la migration, validé le rendu avec les deux profils, l’exclusion Git des
+  `.env`, les chemins documentés et la syntaxe du lanceur PowerShell.
+  `go test -count=1 ./internal/config` et `go vet ./internal/config` ont
+  réussi. Le moteur Docker Desktop était indisponible pour vérifier le
+  démarrage de PostgreSQL et de Spring.
+  La suite Go complète a été interrompue après une attente sans sortie.
+
+## 2026-12-14T01:00:24+01:00 — Migrer le worker Go dans backend/workers
+
+- **Auteur et motif.** Codex, agent principal. Déplacer le worker Go dans
+  le backend cible et retirer sa copie de `backend-legacy/` pendant le
+  portage de l’API vers Spring.
+- **Décision d’architecture.** `backend/workers/` conserve le chemin de
+  module Go existant et reçoit `cmd/worker`, le domaine, les ports, les
+  services, la persistance PostgreSQL/sqlc, la configuration, les adaptateurs
+  de jobs, SQS, IA et OTLP, les prompts et leurs tests. Déplacé le code
+  source sans dupliquer les invariants. `backend-legacy/` garde l’API HTTP,
+  OpenAPI, Cognito et son test HTTP d’intégration. Son module Go utilise
+  un remplacement local vers `../backend/workers` pour les packages partagés.
+- **Schéma et collecte.** Déplacé les vingt migrations existantes et la
+  configuration du collecteur dans `backend/infrastructure/`. Mis à jour
+  `backend/workers/sqlc.yaml` et le montage dans `backend/api/compose.yaml`.
+  Le contenu SQL et les fichiers générés sont conservés.
+- **Démarrage et livraison.** `scripts/start-sqs-worker.ps1` et le chargement
+  de `.env` pointent vers le module worker. Ajouté `backend/workers/Dockerfile`
+  et `Makefile`. Adapté `backend-legacy/Dockerfile`, son filtre de contexte
+  et son `makefile` au rôle API et Goose. `.github/workflows/backend-ci.yml`
+  vérifie les deux modules et leurs images à déclenchement manuel.
+- **Documentation.** Actualisé `AGENTS.md`, `README.md`, `backend/AGENTS.md`,
+  `backend/README.md`, `backend/workers/README.md`, les guides du legacy,
+  `docs/README.md`, `docs/context-bootstrap.md` et `scripts/context-report.ps1`.
+- **Vérifications.** Suites unitaires et `go vet` des deux modules, règles
+  d’architecture, `sqlc vet` et régénération à l’identique des 14 fichiers
+  sqlc. Validation du Compose, du workflow manuel, du lanceur PowerShell
+  et de l’exclusion Git des trois `.env`.
+  Les deux exécutables Go compilent. Le détecteur de courses du worker
+  passe sur son démarrage et ses adaptateurs jobs et SQS. Les tests SQS
+  compilent avec le tag d’intégration.
+  Les 20 migrations s’appliquent sur PostgreSQL 18.0 dans une base
+  temporaire et la suite d’intégration PostgreSQL du worker passe après
+  relance dans un répertoire temporaire hors de OneDrive.
+  Le moteur Docker est indisponible pour les builds d’images et le parcours
+  SQS émulé de bout en bout reste à vérifier.
+  Staticcheck v0.8.2 a validé les deux modules. Le test HTTP de transition
+  réutilise l’horloge système et le helper d’outbox désormais partagé dans
+  `backend/workers/tests/testkit/outbox.go`. Les deux suites d’intégration
+  PostgreSQL passent après cet ajustement de
+  `backend-legacy/tests/integration/postgres/telemetry_test.go` et
+  `backend/workers/tests/integration/postgres/generation_job_outbox_test.go`.
+  Le serveur PostgreSQL temporaire a été arrêté et son répertoire supprimé.
+
+## 2026-12-14T19:35:04+01:00 — Séparer le métier de l’API Go et du worker
+
+- **Auteur et motif.** Codex, agent principal. Rendre à l’API Go de
+  transition le métier propre aux interactions utilisateur et limiter
+  le service du worker à l’exécution des jobs.
+- **Propriété des cas d’usage.** `backend-legacy/internal/application/contract/`
+  et `backend-legacy/internal/application/services/` contiennent les ports
+  d’identité, le catalogue, les commandes, les lectures et le retry demandé
+  par l’utilisateur. `backend-legacy/internal/domain/progress/` porte la
+  complétion des leçons et la progression. Actualisé le câblage dans
+  `backend-legacy/cmd/api/app.go` et les handlers, DTO et adaptateurs concernés.
+- **Génération partagée.** Le modèle persistant et ses invariants de
+  génération restent dans `backend/workers/internal/domain/`. La politique
+  commune de capacité et d’idempotence est dans
+  `backend/workers/internal/application/jobqueue/enqueue.go`. Le worker
+  conserve son exécuteur et le contrôle de tentative et de bail. Le schéma
+  SQL et le contrat HTTP restent identiques.
+- **Tests et documentation.** Les tests qui déclenchent un cas d’usage
+  de l’API et exécutent un job Go passent désormais par les deux services
+  sous `backend-legacy/internal/application/services/` et
+  `backend-legacy/tests/integration/`. Les tests des adaptateurs et les tests
+  unitaires de normalisation et de dispatch restent côté worker.
+  `backend/workers/tests/architecture/dependencies_test.go` vérifie les
+  frontières. Actualisé les consignes, le bootstrap et les guides des deux modules.
+- **Vérifications et limites.** Depuis chaque module,
+  `go test -count=1 -tags=integration -timeout=5m ./...` a réussi
+  avec les 20 migrations appliquées à un PostgreSQL temporaire. Cela
+  couvre les suites unitaires, les frontières d’architecture, l’admission
+  API, la génération mock, l’outbox et la reprise. Le serveur de test a
+  été arrêté et son répertoire supprimé. Le test d’intégration de
+  `backend/workers/tests/integration/sqs/outbox_test.go` crée désormais
+  ses fixtures via PostgreSQL et compile avec ce tag. Son exécution avec
+  un émulateur SQS, Staticcheck et le détecteur de courses restent à vérifier
+  pour ce lot. `git diff --check` a réussi.
+
+## 2026-12-15T16:14:23+01:00 — Séparer les profils de configuration Spring Boot
+
+- **Auteur et motif.** Codex, agent principal. Séparer la configuration
+  Spring locale, de test et de production et résoudre le conflit entre les
+  fichiers YAML et Properties présents à la même adresse.
+- **Configuration.** Consolidé les réglages communs dans
+  `backend/api/src/main/resources/application.yaml` et supprimé
+  `application.properties` dans ce dossier. Le profil `application-dev.yaml`
+  charge le `.env` local et pilote Compose uniquement au démarrage.
+  `application-test.yaml` désactive les exports de télémétrie.
+  `application-prod.yaml` utilise les valeurs d’environnement JDBC, Cognito
+  et CORS, limite Actuator à la santé, désactive Swagger/OpenAPI et fixe
+  l’échantillonnage de départ à 10 %. Hibernate valide le schéma et Goose
+  demeure le moteur de migration du schéma commun.
+- **Tests et démarrage local.** Activé `test` dans
+  `backend/api/src/test/java/com/courseai/api/ApiApplicationTests.java`.
+  `backend/api/src/test/java/com/courseai/api/TestcontainersConfiguration.java`
+  fixe PostgreSQL 18.3 et réserve LGTM au lanceur de développement.
+  Corrigé `backend/api/compose.yaml` pour déclarer `postgres18_data`, volume
+  référencé par le service PostgreSQL, et épinglé son image à 18.3.
+  Ajouté les choix et la commande de démarrage à `backend/README.md`.
+- **Vérifications et limites.** Spring Boot 4.2 a chargé les quatre
+  configurations avec des valeurs factices et vérifié la portée du `.env`,
+  la liste CORS, les exports de test et les réglages de production.
+  `docker compose config --quiet` et la compilation Maven `test-compile`
+  avec Java 25 ont réussi. L’exécution de `mvn test` s’est arrêtée sur une
+  dépendance Surefire absente du cache. Le moteur Docker était indisponible
+  pour lancer PostgreSQL avec Compose ou Testcontainers.
+
+## 2026-12-15T16:29:58+01:00 — Utiliser postgres:latest
+
+- **Auteur et motif.** Codex, agent principal. Utiliser le tag
+  `postgres:latest` à la demande du mainteneur.
+- **Fichiers.** `backend/api/compose.yaml`,
+  `backend/api/src/test/java/com/courseai/api/TestcontainersConfiguration.java`
+  et `.github/workflows/backend-ci.yml` utilisent ce tag. Les références du
+  guide `backend/README.md` ont été mises à jour.
+- **Décision.** Le nom `course-ai_postgres18_data` et le point de montage
+  `/var/lib/postgresql` conservent le rattachement au volume existant.
+- **Vérifications et limites.** Le rendu de Compose confirme le tag et le
+  volume. Le YAML de la CI conserve son déclenchement manuel et
+  `mvn test-compile` réussit. La vérification a porté sur la configuration et
+  la compilation, sans démarrage ou remplacement du conteneur PostgreSQL.
+
+## 2026-12-15T16:36:47+01:00 — Rétablir le volume PostgreSQL course-ai_postgres_data
+
+- **Auteur et motif.** Codex, agent principal. Utiliser
+  `course-ai_postgres_data` comme volume local à la demande du mainteneur.
+- **Configuration.** `backend/api/compose.yaml` déclare `postgres_data`
+  et le monte sur `/var/lib/postgresql`. `backend/README.md` indique
+  `course-ai_postgres_data` comme nom Docker.
+- **Vérifications.** `docker compose config` confirme le nouveau volume.
+  Docker Desktop a été démarré. Le moteur confirme que `course-ai-postgres`
+  tourne encore sur `course-ai_postgres18_data` et que le nouveau volume
+  sera créé lors de la recréation du service.
+- **Limite.** Docker refuse la suppression d’un volume utilisé.
+  L’approbation automatique a bloqué la recréation du conteneur actif
+  sans autorisation explicite de l’interrompre. L’ancien volume est
+  toujours présent.
+
+## 2026-12-15T16:55:05+01:00 — Planifier la configuration et la sécurité de l’API Java
+
+- **Auteur et motif.** Codex, agent principal. Préparer l’implémentation
+  de la configuration et de la sécurité de l’API Java pour le portage
+  de Course AI.
+- **Livrable.** Sept notes dans le dossier du vault
+  `Project/Course-Ai/Technical/API Java - Configuration et sécurité/`,
+  de l’index aux critères de production. Les notes décrivent les fichiers,
+  extraits Java, héritages des profils, dépendances, cas de recette et
+  prérequis AWS.
+- **Choix proposés.** Configuration typée et validée, Spring Security
+  Resource Server pour Cognito, dérivation de `OwnerId` compatible Go,
+  filtres propriétaires en base et parité du contrat HTTP. Le premier
+  incrément associe configuration et `GET /api/session`.
+- **Vérifications.** Comparé le plan aux profils Spring, au routeur et au
+  contrôle de propriété Go, au client React et au plan cloud existant.
+  Contrôlé les 13 wikiliens, les 16 liens vers le projet et les empreintes
+  des sept fichiers copiés. Ce lot livre des décisions proposées et
+  documente les tests à réaliser pendant l’implémentation.
+
+## 2026-12-15T19:35:29+01:00 — Acter l’autorité de Spring et le retour des résultats via SQS
+
+- **Auteur et motif.** Codex, agent principal. Intégrer la décision du
+  mainteneur de retirer Goose et de donner à l’API Java l’autorité métier
+  et la propriété du schéma PostgreSQL.
+- **Décision consignée.** Le module Spring porte Flyway, l’état en base,
+  les décisions de génération et l’orchestration. Le worker Go reçoit les
+  commandes et retourne ses résultats via deux files SQS, avec outbox et
+  inbox transactionnelles côté Java. La cible retire l’accès PostgreSQL
+  du worker et l’outillage Goose du projet actif.
+- **Notes mises à jour.** Sept notes dans
+  `Project/Course-Ai/Technical/API Java - Configuration et sécurité/` dans
+  le vault. Ajout de `07 - Flux SQS entre Spring et les workers.md` et
+  `08 - Reprise du schéma par Flyway et retrait de Goose.md`, avec les
+  fichiers à créer, la reprise des données et la recette de bascule.
+- **Vérifications.** Neuf fichiers et 15 wikiliens contrôlés. Empreintes
+  des notes finales confirmées dans le vault. Cette entrée documente une
+  mise à jour du plan et la recette à exécuter au lot d’implémentation.
+
+## 2026-12-15T20:59:34+01:00 — Raccorder les profils Spring et sécuriser la session
+
+- **Auteur et motif.** Codex, agent principal. Appliquer les corrections
+  relevées dans la comparaison des profils Spring et des fichiers dotenv.
+- **Identité et HTTP.** Dans `backend/api/pom.xml`, prévoir le Resource
+  Server et le processeur de configuration Maven. Dans
+  `backend/api/src/main/java/com/courseai/api/identity/`, vérifier les
+  jetons d’accès Cognito, conserver l’identifiant propriétaire du Go,
+  appliquer les origines CORS et exposer `GET /api/session`. Dans
+  `common/http/RequestBodyLimit.java` sous le même package racine, borner
+  les corps MVC et renvoyer le code `payload_too_large` en HTTP 413.
+- **Configuration.** Modifier les quatre `application*.yaml`,
+  `backend/api/.env.example` et ajouter
+  `backend/api/src/main/java/com/courseai/api/configuration/GenerationProperties.java`.
+  Lier les délais HTTP pris en charge par Spring, les réglages OTLP locaux,
+  les quotas et les deux URL SQS. L’activation de profil se fait hors du
+  dotenv local. La vérification du fichier local a confirmé ce point.
+- **Schéma.** Ajouter 20 versions Flyway dans
+  `backend/api/src/main/resources/db/migration/` à partir des sections Up
+  existantes. Activer Flyway en dev et test, laisser sa mise en service
+  explicite en production et garder la baseline automatique désactivée.
+  Actualiser `backend/README.md` et `backend/AGENTS.md` pour séparer les
+  bases du portage Java et du parcours Go de transition.
+- **Vérifications.** `mvn test-compile` réussi. Exécuter directement les
+  quatre cas de `CognitoJwtConfigurationTests.java` et
+  `RequestBodyLimitTests.java`, le cache Maven local étant incomplet pour
+  Surefire. Démarrer Spring avec des jetons simulés et PostgreSQL 18.0
+  temporaire. Vérifier la session, les réponses 401 et 503, les en-têtes
+  Authorization dupliqués, CORS, la santé et l’application suivie de la
+  validation des 20 migrations. Comparer les 20 fichiers SQL aux sections
+  Up et arrêter la base temporaire.
+- **Suite du portage.** Relier la configuration génération aux cas
+  d’usage et au transport SQS, puis retirer le parcours Goose avec le Go
+  de transition. La connexion à Cognito AWS, la restauration d’une base
+  existante et la réception des signaux par un collecteur OTLP restent à
+  tester.
+
+## 2026-12-17T01:25:28+01:00 — Porter l’API métier dans Spring Boot
+
+- **Auteur et motif.** Codex, agent principal. Terminer le portage des routes
+  Course AI, donner à Spring l’autorité sur l’état PostgreSQL et raccorder
+  les réponses du worker Go à Java.
+- **API.** Ajouter les contrôleurs, services et repositories par feature dans
+  `backend/api/src/main/java/com/courseai/api/catalog/` et `generation/`.
+  Le catalogue, la progression, les commandes de génération, les questions,
+  la confirmation du brief, le suivi, l’historique et les relances utilisent
+  le contrat conservé dans `backend/api/src/main/resources/static/openapi.json`.
+  Les repositories emploient `JdbcClient` pour les requêtes PostgreSQL,
+  notamment les projections JSONB et les verrous transactionnels. Ajouter
+  la gestion HTTP dans `common/http/` et adapter `identity/security/`.
+- **Asynchrone.** Ajouter la migration `V021__worker_result_inbox.sql` et
+  les composants `DispatchRepository`, `GenerationExecution`,
+  `SqsGenerationConfiguration` et `SqsGenerationTransport`. Java publie
+  les commandes de l’outbox et acquitte les résultats après commit.
+  La clé inbox réunit le job et son numéro de livraison. Les transitions et
+  jobs dérivés sont appliqués dans la transaction du résultat valide.
+  Le binaire Go `backend/workers/cmd/worker/` utilise désormais
+  `internal/infrastructure/sqs/result_worker.go` et la configuration dédiée
+  au calcul. Il conserve les trois fournisseurs et propage `traceparent`.
+- **Bascule locale.** Retirer `backend-legacy/` et les 20 anciens scripts
+  Goose de `backend/infrastructure/migrations/`. Avant déplacement,
+  vérifier l’identité du contrat OpenAPI et la correspondance des sections
+  Up avec Flyway. La copie de récupération est dans le répertoire de
+  travail Codex hors dépôt `course-ai-retired-2026-12-17`. Les adaptateurs
+  Go historiques utilisés par les tests de compatibilité restent en place.
+  Leur schéma sqlc vient désormais de Flyway.
+- **Raccordements.** Mettre à jour `backend/api/pom.xml`, les profils et
+  modèles dotenv, `scripts/start-sqs-worker.ps1`,
+  `scripts/context-report.ps1`, la CI manuelle dans
+  `.github/workflows/backend-ci.yml`, la génération des types React et
+  les guides `README.md`, `AGENTS.md`, `backend/`, `frontend/` et
+  `docs/context-bootstrap.md`.
+- **Vérifications.** Première suite Java exécutée hors du chemin OneDrive
+  avec compilateur forké. Sept tests réussis, dont le flux métier et le
+  rejet d’un résultat dépassé, sur `postgres:latest` isolé. Flyway a
+  appliqué les 21 migrations et averti que PostgreSQL 19 dépasse sa dernière
+  version vérifiée. Le typecheck React passe après régénération du contrat.
+  L’émulateur local isolé est démarré pour la recette interlangage.
+
+## 2026-12-17T01:39:46+01:00 — Vérifier la recette SQS Java et Go
+
+- **Auteur et motif.** Codex, agent principal. La recette de l’émulateur
+  a révélé qu’un résultat Go réussi pouvait omettre `retryable`, alors que
+  le record Java utilisait un type primitif.
+- **Correction.** Le résultat Java accepte l’absence de ce champ dans
+  `generation/GenerationModels.java` et
+  `generation/GenerationExecution.java`. L’adaptateur Go
+  `internal/infrastructure/sqs/result_worker.go` émet désormais le booléen
+  explicitement. `WorkerResultJsonTests.java` couvre les anciens messages
+  qui l’omettaient.
+- **Vérifications.** Vérifier les 31 opérations OpenAPI contre les
+  annotations MVC. Suite Java de huit tests réussie, dont le contrôle
+  de propriétaire par le contrôleur. Test de désérialisation réussi
+  après correction. La recette Java–SQS–Go réussit sur deux files Standard
+  de l’émulateur et une base `postgres:latest` isolée, avec le fournisseur
+  Go simulé. Elle parcourt les réponses au questionnaire, la confirmation
+  du brief, les plans et les contenus puis la lecture du résultat complet.
+  `go test ./...`, `sqlc vet`, le typecheck frontend et les sept tests
+  Vitest en mode threads réussissent.
+- **Limites.** La recette a utilisé des identités de test, un fournisseur LLM
+  simulé et des bases jetables. Une restauration des données existantes,
+  Cognito réel et la recette SQS en AWS restent à vérifier à la bascule.
+
+## 2026-12-18T15:48:04+01:00 — Structurer le frontend par feature
+
+- **Auteur et motif.** Codex, agent principal. Préparer la reconstruction
+  progressive du frontend par fonctionnalité et conserver le playground
+  de génération comme atelier de validation locale.
+- **Décisions.** Chaque feature utilise les couches `model`, `api`, `hooks`
+  et `components`, avec une direction de dépendance explicite. Les features
+  `authentication`, `generation`, `catalog`, `course-reader`, `quiz` et
+  `progress` sont créées sous `frontend/src/features/`. Vingt `.gitkeep`
+  conservent les couches encore vides. Le questionnaire de spécification
+  appartient à `generation`, le quiz pédagogique à `quiz`.
+- **Fichiers.** Réorganisation de `frontend/src/features/authentication/`
+  avec séparation des modèles, du transport et des hooks de session.
+  Déplacement des onze fichiers de génération dans
+  `frontend/src/playgrounds/generation/` à l'identique, et de l'atelier
+  `component-workbench.tsx` et son test dans `frontend/src/playgrounds/`
+  avec adaptation des imports. Ajout du registre de routes
+  `frontend/src/app/router.ts`, des écrans `frontend/src/routes/`, du
+  prédicat local et de son test `frontend/src/shared/lib/local-development*`,
+  de `frontend/src/vite-env.d.ts` et adaptation de `frontend/src/main.tsx`
+  et `frontend/vite.config.ts`. Renforcement de la garde de couches dans
+  `frontend/eslint/architecture.mjs` et ses tests. Adaptation des scénarios
+  `frontend/tests/e2e/`. Documentation dans `frontend/AGENTS.md`,
+  `frontend/README.md` et `frontend/docs/architecture.md`.
+- **Routage.** TanStack Router compose `/`, `/callback` et `/logout`.
+  `/playground` est chargé dynamiquement sur le serveur Vite de développement
+  et seulement sur un hôte loopback. La racine locale redirige vers cet atelier
+  en conservant la query string. Les retours de session Cognito restent
+  pris en charge. Le produit dispose d'un accueil minimal connecté.
+- **Vérifications.** TypeScript, build Vite, Prettier, ESLint et les cinq
+  tests de la garde d'architecture réussissent. Huit tests Vitest réussissent.
+  Les quinze scénarios Playwright mobile, tablette et desktop réussissent
+  avec Chrome installé, dont connexion OIDC simulée, chat mock, thèmes
+  et routage. Comparaison des blobs Git des onze fichiers de génération
+  réussie. Le bundle de production omet le playground, et une recette
+  navigateur en preview confirme la page introuvable à `/playground`.
+- **Limites.** La session Playwright a été arrêtée après les quinze succès
+  affichés car la fermeture des serveurs de test sous Windows restait bloquée.
+  La configuration Chrome temporaire a été supprimée. Les tests emploient
+  un Cognito et des réponses HTTP simulés. Les cinq features métier restent
+  à renseigner lors des prochaines implémentations.
+
+## 2026-12-18T19:27:54+01:00 — Injecter l'horloge de validation Cognito
+
+- **Auteur et motif.** Codex, agent principal. Rendre la validation temporelle
+  des jetons déterministe en test et éviter de recréer le convertisseur
+  d'autorités à chaque authentification.
+- **Décisions et fichiers.** Dans
+  `backend/api/src/main/java/com/courseai/api/identity/security/CognitoJwtConfiguration.java`,
+  déclarer un bean `Clock.systemUTC()`, l'injecter dans le décodeur puis
+  l'utiliser pour le contrôle de `iat` et le `JwtTimestampValidator`.
+  Partager une instance privée `static final` de `JwtGrantedAuthoritiesConverter`.
+  Dans `backend/api/src/test/java/com/courseai/api/identity/security/CognitoJwtConfigurationTests.java`,
+  utiliser `Clock.fixed` et vérifier la limite de tolérance de 15 secondes
+  ainsi que l'indépendance des autorités de deux authentifications successives.
+- **Vérifications.** Compilation Java 25 et quatre tests Cognito réussis
+  avec Maven 3.10.3 hors ligne dans une copie isolée des sources. Le wrapper
+  était bloqué par les permissions d'écriture du cache Maven. Vérification
+  ciblée sur la configuration JWT, sans connexion à un User Pool réel.
+
+## 2026-12-19T10:48:08+01:00 — Remplacer RestTemplate pour les clés Cognito
+
+- **Auteur et motif.** Codex, agent principal. Retirer le client Spring
+  déprécié de la récupération JWKS Cognito.
+- **Décisions et fichiers.** Dans
+  `backend/api/src/main/java/com/courseai/api/identity/security/CognitoJwtConfiguration.java`,
+  construire le `JWKSource` avec `JWKSourceBuilder` et un
+  `DefaultResourceRetriever` Nimbus, configuré avec les timeouts de
+  connexion et de lecture existants de cinq secondes et une limite de
+  réponse d'un Mio. Alimenter `NimbusJwtDecoder.withJwkSource`, puis
+  conserver RS256, le validateur d'issuer, le validateur d'horodatage
+  injectable et les contrôles de claims Cognito.
+- **Vérifications.** Vérification des signatures des API Spring Security 7.2
+  et Nimbus installées, et `git diff --check` sans erreur. Pas de tests exécutés.
+
+## 2026-12-19T11:09:58+01:00 — Ranger les couches Catalog et Generation
+
+- **Auteur et motif.** Codex, agent principal. Rendre les contrôleurs,
+  services, repositories et fichiers de configuration plus faciles à repérer
+  dans les features `catalog` et `generation`.
+- **Fichiers déplacés.** `CatalogController` vers `catalog/controller`,
+  `CatalogService` vers `catalog/service` et `CatalogRepository` vers
+  `catalog/repository`. Dans `generation`, `GenerationController` va vers
+  `controller`; `GenerationService`, `GenerationQueryService`,
+  `GenerationTrackingService`, `GenerationExecution` et `RequirementsWorkflow`
+  vers `service`; les quatre repositories vers `repository`; enfin
+  `GenerationProperties`, `GenerationRateLimit` et
+  `SqsGenerationConfiguration` vers `config`.
+- **Limite.** Seuls les fichiers entrant dans ces catégories ont été déplacés.
+  Les déclarations `package` et les autres sources restent intactes afin de
+  respecter le périmètre demandé et de préserver les accès package-private.
+  La disposition physique des sources diffère donc du nom de package Java.
+- **Vérifications.** Contrôle du contenu des deux arborescences après
+  déplacement. Pas de compilation ni de tests exécutés.
+
+## 2026-12-19T11:20:27+01:00 — Résoudre les packages incohérents
+
+- **Auteur et motif.** Codex, agent principal. Corriger les déclarations de
+  packages des fichiers déplacés qui créaient des conflits de résolution
+  dans `catalog` et `generation`.
+- **Fichiers modifiés.** Les trois fichiers `CatalogController`,
+  `CatalogService`, `CatalogRepository` et `GenerationProperties` déclarent
+  maintenant le package feature déjà utilisé par leurs dépendances et leurs
+  imports. Aucun fichier hors de ces dossiers n'a été modifié.
+- **Vérifications.** Recherche de toutes les déclarations de package et
+  imports dans `catalog` et `generation`. Aucune compilation ou suite de tests
+  n'a été lancée.
+
+## 2026-12-19T11:40:48+01:00 — Corriger la résolution de generation
+
+- **Auteur et motif.** Codex, agent principal. La séparation en sous-packages
+  introduisait des erreurs de compilation et rendait inaccessibles les types
+  et méthodes package-private fortement partagés dans la feature.
+- **Décision.** Garder un seul package Java `com.courseai.api.generation`
+  pour préserver ces contrats internes et les imports utilisés entre ses
+  composants. Les fichiers restent physiquement rangés sous `controller`,
+  `service`, `repository` et `config`. Les sources déplacées ont été
+  restaurées depuis la copie de vérification pré-refactor avant d'appliquer
+  cette correction.
+- **Vérifications.** `mvn -o -Dmaven.compiler.fork=true -DskipTests compile`
+  réussit avec Java 25 dans un répertoire isolé. `git diff --check` ne remonte
+  aucune erreur. Aucun test n'a été exécuté.
+- **Limite.** Le nom de package Java ne reflète pas les sous-dossiers physiques.
+  Une séparation en packages distincts demandera de rendre publics et de
+  stabiliser les contrats échangés entre contrôleur, services, repositories,
+  transport SQS et tests.
+
+## 2026-12-19T14:45:36+01:00 — Réparer backend/api après le rangement des couches
+
+- **Auteur et motif.** Claude, agent principal, à la demande du mainteneur.
+  Les entrées de 11:09 à 11:40 ne décrivaient plus l'état réel : l'API ne
+  compilait plus et un correctif du 2026-12-17 avait été perdu.
+- **Origine.** La séparation en sous-packages a remplacé des types imbriqués
+  par leur nom court et élargi des visibilités. La restauration de
+  `generation` est partie de la copie Codex `course-ai-api-final-check`
+  (2026-12-17 01:26), antérieure au correctif `retryable`. Après la remise
+  à plat des fichiers (~11:51), les noms courts n'avaient plus d'import.
+- **Corrections.** Requalifier `GenerationQueryService.JobView/Status/Result`
+  dans `GenerationController`, `GenerationProperties.Admission` dans
+  `GenerationService` et `GenerationRateLimit`,
+  `GenerationProperties.Requirements` dans `RequirementsWorkflow` et
+  `GenerationExecution.Reservation` dans `GenerationFlowTests`.
+  Rétablir `Boolean.TRUE.equals(result.retryable())` dans
+  `GenerationExecution` : un échec sans `retryable` levait une NPE.
+  Ajouter le test `aFailureWithoutRetryableIsTerminal`. Remettre en
+  package-private `GenerationModels`, `GenerationJson`,
+  `SqsGenerationTransport` et les records de `CatalogModels` (sauf
+  `CourseDetail`, utilisé par `generation`). Supprimer les dossiers vides
+  `catalog/{controller,service,repository}`.
+- **Décision.** Chaque feature Java reste un package plat. Les fichiers
+  sont rangés à la racine de leur feature, contrairement à l'entrée de
+  11:40. Les profils backend Claude et Codex (`.claude/agents/`,
+  `.codex/agents/`, guides associés) visent désormais Spring, Flyway et
+  le contrat `backend/api/.../openapi.json` au lieu de Go, Goose et sqlc.
+- **Vérifications.** `mvn -o test` avec Java 25 sur une copie hors OneDrive
+  des sources corrigées : 12 tests réussis, dont `GenerationFlowTests` sur
+  PostgreSQL Testcontainers. Seuls les changements légitimes du 2026-12-18
+  et du 2026-12-19 (Cognito, `RequestIdFilter`) diffèrent de la copie
+  `course-ai-cognito-clock-check`. Le worker Go n'a pas été relancé.

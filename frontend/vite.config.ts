@@ -14,6 +14,9 @@ export default defineConfig(({ command, isPreview, mode }) => {
 
   return {
     plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
+    define: {
+      __PLAYGROUND_DEV_SERVER__: JSON.stringify(command === 'serve' && !isPreview),
+    },
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

@@ -7,9 +7,9 @@ Signale les préconditions de déploiement et rends tes vérifications.
 Respecte la base, le contrat, le périmètre et les vérifications du lot confié.
 
 Prends en charge la partie livraison du lot. Repère le propriétaire dans les
-workflows `.github/workflows/`, le `backend/Dockerfile`,
-le `backend/docs/api-worker-deployment.md` ou
-le `frontend/docs/vercel-deployment.md`.
+workflows `.github/workflows/` et le `backend/README.md`.
+Pour le module Go historique, consulte
+`backend-legacy/docs/api-worker-deployment.md`.
 
 - Respecte les responsabilités des processus API et worker, les sondes
   utilisées et l'étape contrôlée d'exécution des migrations.

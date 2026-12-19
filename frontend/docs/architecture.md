@@ -1,11 +1,21 @@
 # Architecture du frontend
 
-`src/main.tsx` monte l’atelier de composants de façon autonome en développement
-quand les variables d’identité sont vides. Avec un client Cognito configuré,
-la frontière de session dans `src/features/authentication/` traite le retour
-OIDC avec PKCE et vérifie le jeton d’accès par `GET /api/session` avant
-d’afficher l’atelier. L’application peut ainsi tester la connexion tout en
-continuant à développer les composants avec des données locales.
+Le point d’entrée `src/main.tsx` initialise les thèmes et monte TanStack Router.
+Le [registre de routes](../src/app/router.ts) est défini dans le code, ce qui
+permet d’ajouter conditionnellement la route de développement sans changer
+un arbre de routes généré entre les builds.
+
+Le playground existant vit dans `src/playgrounds/`. Son chargement est limité
+au serveur Vite de développement sur `localhost`, `127.0.0.1` ou `[::1]`.
+Le build et le serveur de preview de production omettent cette route.
+En local, `/` redirige vers `/playground`. Les URL de retour Cognito existantes
+restent prises en charge pour traiter la connexion et la déconnexion.
+Le paramètre `source=mock` permet d’ouvrir l’atelier en mode simulé.
+
+La feature `authentication/` traite le retour OIDC avec PKCE et vérifie le jeton
+par `GET /api/session`. L’accueil produit est un point de composition derrière
+la session Cognito. Les parcours métier utilisent le contrat OpenAPI de
+l’API Java Spring Boot sous `backend/api/`. [Guide backend](../../backend/README.md)
 
 ## Apparence
 
@@ -30,8 +40,8 @@ données. La [cartographie de l’audit](ui-audit.md) détaille les usages.
 
 ## Chat de génération
 
-`src/features/generation/` possède le dialogue, le questionnaire et les
-adaptateurs API et mock. L’atelier choisit la source et isole un cache
+`src/playgrounds/generation/` contient le dialogue expérimental existant,
+le questionnaire et les adaptateurs API et mock. L’atelier choisit la source et isole un cache
 TanStack Query par conversation. Le mode mock fonctionne en développement
 sans session. Le mode API reçoit le jeton de la session vérifiée.
 
@@ -43,23 +53,58 @@ Les requêtes de statut et de résultat utilisent les types OpenAPI. Le suivi
 s’interrompt pendant les étapes qui attendent une action utilisateur et
 reprend après l’envoi ou la confirmation.
 
-## Responsabilités
+## Architecture par fonctionnalité
 
-| Emplacement           | Responsabilité                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `src/app/`            | Composition de l’atelier puis, lors de l’intégration, des providers, de la session et du cadre de navigation |
-| `src/features/<nom>/` | Composants métier, interactions, formulaires, hooks et données de test de la fonctionnalité                  |
-| `src/components/ui/`  | Primitives shadcn/ui ajoutées au fur et à mesure des besoins                                                 |
-| `src/shared/`         | Utilitaires transverses et intégration API, dont `shared/api/schema.gen.ts` généré depuis OpenAPI            |
-| `src/routes/`         | Composition des pages et validation des paramètres quand le routage sera introduit                           |
-| `src/index.css`       | Tailwind, polices et tokens shadcn/ui                                                                        |
+```text
+src/
+├── app/
+├── routes/
+├── features/
+│   ├── authentication/
+│   ├── generation/
+│   ├── catalog/
+│   ├── course-reader/
+│   ├── quiz/
+│   └── progress/
+├── components/ui/
+├── shared/
+└── playgrounds/
+```
 
-La garde ESLint contrôle les imports entre couches. `shared` et les primitives
-UI restent indépendants des fonctionnalités, de l’application et des routes.
-Une fonctionnalité n’importe ni `app` ni `routes`. Les dépendances de
-fonctionnalités déjà autorisées sont `course-reader -> catalog -> generation`
-et `course-reader -> generation`. Privilégier la composition depuis `app` ou
-les routes pour assembler les fonctionnalités indépendantes.
+Les mêmes quatre couches sont disponibles dans chaque feature.
+
+| Couche        | Responsabilité                                                        | Dépendances autorisées dans la feature |
+| ------------- | --------------------------------------------------------------------- | -------------------------------------- |
+| `model/`      | Types, schémas Zod, règles et transformations pures                   | `model/`                               |
+| `api/`        | Transport OpenAPI, adaptateurs et mapping des données                 | `model/`, `api/`                       |
+| `hooks/`      | Orchestration des interactions, requêtes TanStack Query et mutations  | `model/`, `api/`, `hooks/`             |
+| `components/` | Présentation React et formulaires, utilisant les primitives shadcn/ui | `model/`, `hooks/`, `components/`      |
+
+Les tests sont colocalisés avec le code testé. Les dossiers encore vides
+contiennent un `.gitkeep` pour transmettre la structure via Git. Les futures
+features sont à compléter au fur et à mesure de la validation des composants.
+
+| Feature          | Périmètre                                                                |
+| ---------------- | ------------------------------------------------------------------------ |
+| `authentication` | Identité, validation de session et connexion Cognito                     |
+| `generation`     | Chat de demande, questionnaire de spécification, brief et suivi des jobs |
+| `catalog`        | Recherche, liste et gestion des formations                               |
+| `course-reader`  | Affichage des formations, modules et leçons                              |
+| `quiz`           | Quiz pédagogiques, exercices et corrections                              |
+| `progress`       | Progression du parcours et complétion des leçons                         |
+
+`app/` assemble le routeur et les providers. `routes/` compose les pages.
+`shared/` expose les utilitaires et les types HTTP générés, et
+`components/ui/` contient les primitives réutilisables. `playgrounds/` est
+l’atelier expérimental isolé. Le code produit peut réutiliser les composants
+de ses features selon les dépendances autorisées.
+
+La garde ESLint vérifie la direction des imports, notamment les imports relatifs,
+les alias et les réexports. Les dépendances entre features restent explicites
+avec `course-reader -> catalog -> generation` et
+`course-reader -> generation`. Les autres interactions se composent
+depuis les routes. Seul le registre du routeur charge dynamiquement la
+route dédiée aux playgrounds.
 
 ## Ordre de reprise
 
@@ -72,7 +117,7 @@ les routes pour assembler les fonctionnalités indépendantes.
    serveur, React Hook Form et Zod couvrent les formulaires et leur validation
    selon les besoins. Le backend reste l’autorité sur les statuts, les
    autorisations et la progression persistée.
-3. Composer les écrans et activer TanStack Router derrière la frontière de
+3. Composer les écrans dans les routes TanStack Router derrière la frontière de
    session existante. Isoler le cache, les requêtes et les mutations par
    session. À la reprise du transport authentifié, préserver l’annulation,
    l’idempotence et la séparation des données privées.
@@ -81,8 +126,8 @@ les routes pour assembler les fonctionnalités indépendantes.
 
 Vitest et Testing Library vérifient le rendu et les interactions. Playwright
 ouvre l’atelier aux largeurs de 390, 768 et 1440 pixels. Les contrôles CI
-incluent la génération OpenAPI, TypeScript, ESLint, Prettier et le build Vite.
+incluent TypeScript, ESLint, Prettier et le build Vite. La CI vérifie aussi
+le contrat OpenAPI avec `npm run api:check`.
 
-Les rapports de refonte et le guide Vercel de l’ancien client documentent
-l’application précédente. Se référer au [README actuel](../README.md) pour
-lancer l’atelier.
+Les rapports de refonte documentent l’application précédente. Le
+[README actuel](../README.md) décrit le lancement de l’atelier.

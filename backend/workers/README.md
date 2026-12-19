@@ -1,0 +1,25 @@
+# Worker de génération Go
+
+Le binaire `cmd/worker` consomme les commandes versionnées de Spring dans
+une file SQS. Il appelle OpenAI, Bedrock ou le fournisseur simulé, puis
+publie le résultat ou l’échec sur une file distincte. Il acquitte la
+commande après acceptation du résultat par SQS. Spring valide la tentative
+et enregistre le résultat dans PostgreSQL.
+
+| Emplacement | Responsabilité |
+| --- | --- |
+| `cmd/worker/` | Démarrage, configuration, télémétrie et sondes. |
+| `internal/infrastructure/sqs/result_worker.go` | Réception, visibilité et publication des résultats. |
+| `internal/infrastructure/courseai/` | Générateur et préparation des appels LLM. |
+| `internal/infrastructure/{openai,bedrock,mockllm}/` | Adaptateurs et données de recette. |
+| `prompts/` | Prompts du worker. |
+
+Le [guide backend](../README.md) décrit l’exécution locale avec les deux
+files et l’émulateur SQS.
+
+```powershell
+go test ./...
+```
+
+Les tests historiques de persistance Go utilisent le schéma Flyway.
+Le binaire de génération utilise le flux SQS.

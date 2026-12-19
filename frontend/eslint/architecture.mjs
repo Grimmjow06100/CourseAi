@@ -1,12 +1,29 @@
 import path from 'node:path'
 
-// Dependencies between features are deliberately directed: reader -> catalog -> generation.
+// Dependencies between product features are declared explicitly.
 const featureDependencies = {
-  auth: [],
+  authentication: [],
   generation: [],
   catalog: ['generation'],
   'course-reader': ['catalog', 'generation'],
+  quiz: [],
+  progress: [],
 }
+
+const featureLayers = {
+  model: ['model'],
+  api: ['model', 'api'],
+  hooks: ['model', 'api', 'hooks'],
+  components: ['model', 'hooks', 'components'],
+}
+
+const reactPackages = [
+  'react',
+  'react-dom',
+  'react-oidc-context',
+  '@tanstack/react-query',
+  '@tanstack/react-router',
+]
 
 export default {
   meta: {
@@ -32,19 +49,43 @@ export default {
               path.posix.normalize(path.posix.join(path.posix.dirname(filename), specifier)),
             )
           : null
-      if (target === null) return
+      const [layer, feature, featureLayer] = source.split('/')
+      if (target === null) {
+        if (
+          layer === 'features' &&
+          ['model', 'api'].includes(featureLayer) &&
+          reactPackages.some((name) => specifier === name || specifier.startsWith(`${name}/`))
+        )
+          context.report({ node, messageId: 'boundary', data: { source, target: specifier } })
+        return
+      }
 
-      const [layer, feature] = source.split('/')
-      const [targetLayer, targetFeature] = target.split('/')
+      const [targetLayer, targetFeature, targetFeatureLayer] = target.split('/')
       let forbidden = false
-      if (layer === 'shared' || (layer === 'components' && feature === 'ui')) {
-        forbidden = ['app', 'routes', 'features'].includes(targetLayer)
+      if (layer === 'shared') {
+        forbidden = ['app', 'routes', 'features', 'playgrounds', 'components'].includes(targetLayer)
+      }
+      if (layer === 'components' && feature === 'ui') {
+        forbidden = ['app', 'routes', 'features', 'playgrounds'].includes(targetLayer)
       }
       if (layer === 'features') {
-        forbidden = ['app', 'routes'].includes(targetLayer)
-        if (targetLayer === 'features' && targetFeature !== feature) {
-          forbidden = !featureDependencies[feature]?.includes(targetFeature)
+        forbidden =
+          ['app', 'routes', 'playgrounds'].includes(targetLayer) ||
+          (targetLayer === 'components' && featureLayer !== 'components')
+        if (targetLayer === 'features') {
+          forbidden =
+            !featureLayers[featureLayer]?.includes(targetFeatureLayer) ||
+            (targetFeature !== feature && !featureDependencies[feature]?.includes(targetFeature))
         }
+      }
+      if (layer === 'playgrounds') forbidden = ['app', 'routes'].includes(targetLayer)
+      if (layer === 'routes') {
+        forbidden =
+          targetLayer === 'app' || (targetLayer === 'playgrounds' && source !== 'routes/playground.tsx')
+      }
+      if (layer === 'app') forbidden = targetLayer === 'playgrounds'
+      if (target === 'routes/playground' || target === 'routes/playground.tsx') {
+        forbidden = source !== 'app/router.ts' || node.type !== 'ImportExpression'
       }
       if (forbidden) context.report({ node, messageId: 'boundary', data: { source, target } })
     }

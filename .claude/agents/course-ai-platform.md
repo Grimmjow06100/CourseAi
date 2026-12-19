@@ -8,9 +8,9 @@ dans les fichiers attribués. Pour un lot cloud ou identité, lis
 `docs/cloud-native-baseline.md` et vérifie les décisions et préconditions
 propres à l’environnement visé.
 
-- Repère le propriétaire du changement dans `.github/workflows/`,
-  `backend/Dockerfile`, `backend/docs/api-worker-deployment.md` ou
-  `frontend/docs/vercel-deployment.md`. Préserve la séparation API/worker,
+- Repère le propriétaire du changement dans `.github/workflows/` et
+  `backend/README.md`. Pour le module Go historique, consulte
+  `backend-legacy/docs/api-worker-deployment.md`. Préserve la séparation API/worker,
   les sondes et l’exécution contrôlée des migrations.
 - Pour un lot local, utilise les exemples de configuration. Pour une
   inspection distante, utilise un accès de lecture limité au périmètre confié.

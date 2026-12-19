@@ -1,0 +1,86 @@
+version: "2"
+
+sql:
+  - engine: "postgresql"
+    schema:
+      - "../api/src/main/resources/db/migration/V001__init_schema.sql"
+      - "../api/src/main/resources/db/migration/V002__add_structured_lesson_activities.sql"
+      - "../api/src/main/resources/db/migration/V003__generation_jobs.sql"
+      - "../api/src/main/resources/db/migration/V004__generation_clarifications.sql"
+      - "../api/src/main/resources/db/migration/V005__migrate_users_to_clerk.sql"
+      - "../api/src/main/resources/db/migration/V006__add_clerk_ownership_and_webhooks.sql"
+      - "../api/src/main/resources/db/migration/V007__remove_clerk_user_sync.sql"
+      - "../api/src/main/resources/db/migration/V008__generation_operational_safety.sql"
+      - "../api/src/main/resources/db/migration/V009__generation_history.sql"
+      - "../api/src/main/resources/db/migration/V010__generation_consistency.sql"
+      - "../api/src/main/resources/db/migration/V011__partial_generation_status.sql"
+      - "../api/src/main/resources/db/migration/V012__generation_tracking.sql"
+      - "../api/src/main/resources/db/migration/V013__generation_event_retention.sql"
+      - "../api/src/main/resources/db/migration/V014__lesson_completion.sql"
+      - "../api/src/main/resources/db/migration/V015__progressive_requirements.sql"
+      - "../api/src/main/resources/db/migration/V017__generation_request_timestamps.sql"
+      - "../api/src/main/resources/db/migration/V018__neutral_ownership.sql"
+      - "../api/src/main/resources/db/migration/V019__generation_job_outbox.sql"
+      - "../api/src/main/resources/db/migration/V020__generation_job_trace_context.sql"
+    queries: "internal/db/queries"
+    gen:
+      go:
+        package: "sqlc"
+        out: "internal/db/sqlc"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_json_tags: true
+        emit_db_tags: true
+        emit_empty_slices: true
+        emit_exact_table_names: false
+        emit_pointers_for_null_types: true
+        query_parameter_limit: 1
+        overrides:
+          - db_type: "uuid"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - db_type: "pg_catalog.uuid"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - db_type: "jsonb"
+            go_type:
+              import: "encoding/json"
+              type: "RawMessage"
+          - db_type: "jsonb"
+            nullable: true
+            go_type:
+              import: "encoding/json"
+              type: "RawMessage"
+          - db_type: "pg_catalog.jsonb"
+            go_type:
+              import: "encoding/json"
+              type: "RawMessage"
+          - db_type: "pg_catalog.jsonb"
+            nullable: true
+            go_type:
+              import: "encoding/json"
+              type: "RawMessage"
+          - db_type: "pg_catalog.timestamp"
+            nullable: false
+            go_type:
+              import: "time"
+              type: "Time"
+          - db_type: "pg_catalog.timestamp"
+            nullable: true
+            go_type:
+              import: "time"
+              type: "Time"
+              pointer: true
+          - db_type: "timestamptz"
+            nullable: false
+            go_type:
+              import: "time"
+              type: "Time"
+          - db_type: "timestamptz"
+            nullable: true
+            go_type:
+              import: "time"
+              type: "Time"
+              pointer: true

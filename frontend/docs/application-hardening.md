@@ -1,5 +1,8 @@
 # Durcissement applicatif du frontend
 
+> Rapport historique sur l’ancien client. Pour l’atelier actuel, voir le
+> [README frontend](../README.md).
+
 ## Authentification et confidentialité
 
 - Le cache et le routeur appartiennent désormais à une seule session Clerk. Une déconnexion ou un changement de session annule ses requêtes HTTP et vide ses données.

@@ -1,5 +1,10 @@
 # Baseline pré-migration cloud-native
 
+> Cette baseline conserve la situation Go et les preuves de la période
+> étudiée. Les chemins `backend/` de cette capture désignent le module
+> désormais déplacé sous `backend-legacy/`. Voir le
+> [guide backend actuel](../backend/README.md) pour le portage Spring Boot.
+
 Cette baseline empêche qu'un agent transforme une proposition d'architecture en
 décision implicite. Elle décrit l'état observé le 23 novembre 2026, avant toute
 implémentation AWS, sur la branche `refactor/aws-cloud-native-migration` à partir

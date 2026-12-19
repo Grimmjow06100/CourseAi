@@ -1,20 +1,21 @@
 # Course AI contributor instructions
 
-Course AI generates IT courses through an asynchronous pipeline. `backend/`
-contains the Go API and worker. `frontend/` contains the React client.
-PostgreSQL stores application data and durable generation jobs.
+Course AI generates IT courses through an asynchronous pipeline.
+`backend/api/` owns the Spring Boot REST API, business state, and Flyway migrations.
+`backend/workers/` computes and returns generation results over SQS.
+`frontend/` contains the React client.
 
 ## Start here
 
 - Follow the [context bootstrap](docs/context-bootstrap.md) and use
   `./scripts/context-report.ps1` to inspect the current checkout. Review the
   working diff before editing.
-- Read [backend/AGENTS.md](backend/AGENTS.md) or
-  [frontend/AGENTS.md](frontend/AGENTS.md) before working in that component,
-  even when starting the session at the repository root.
-- For deployment, identity, database migration or cloud work, use the
-  [cloud baseline](docs/cloud-native-baseline.md). Confirm proposed decisions
-  and the state of the target environment before acting.
+- Read the applicable component instructions for [the backend](backend/AGENTS.md)
+  or [the frontend](frontend/AGENTS.md).
+- For infrastructure and deployment, start with the
+  [current backend guide](backend/README.md) and use the
+  [cloud baseline](docs/cloud-native-baseline.md) as historical context.
+  Confirm decisions and target environment state before acting.
 
 ## Shared engineering rules
 

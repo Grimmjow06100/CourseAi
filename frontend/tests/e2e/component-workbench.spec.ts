@@ -1,13 +1,25 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
+test('opens the dedicated playground route from the local root and rejects unknown routes', async ({
+  page,
+}) => {
+  await page.goto('/?source=mock')
+  await expect(page).toHaveURL(/\/playground\?source=mock$/)
+  await expect(page.getByRole('heading', { name: 'Chat de génération' })).toBeVisible()
+
+  await page.goto('/unknown-route')
+  await expect(page.getByRole('heading', { name: 'Page introuvable' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Chat de génération' })).toHaveCount(0)
+})
+
 test('runs the complete mock chat without sending API requests', async ({ page }) => {
   const calls: string[] = []
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.startsWith('/api/')) calls.push(request.url())
   })
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/')
+  await page.goto('/playground')
 
   const workbench = page.getByRole('main')
   await expect(workbench.getByRole('heading', { level: 1, name: 'Chat de génération' })).toBeVisible()
@@ -72,7 +84,7 @@ test('runs the complete mock chat without sending API requests', async ({ page }
 
 test('follows the system until a theme is selected and restores that choice on reload', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
-  await page.goto('/')
+  await page.goto('/playground')
 
   const root = page.locator('html')
   const theme = page.getByRole('combobox', { name: 'Thème de l’application' })

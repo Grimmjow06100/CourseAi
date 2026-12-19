@@ -12,5 +12,6 @@
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "gopls": {
     "buildFlags": ["-tags=integration"]
-  }
+  },
+  "java.configuration.updateBuildConfiguration": "automatic"
 }

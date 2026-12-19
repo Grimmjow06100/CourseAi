@@ -199,7 +199,7 @@ test('signs in with PKCE and runs the generation chat through the API contract',
     })
   })
 
-  await page.goto(app)
+  await page.goto(`${app}/playground`)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('alert')).toHaveText('L’API est temporairement indisponible.')
   await expect(page.getByRole('heading', { name: 'Chat de génération' })).toHaveCount(0)
@@ -241,14 +241,14 @@ test('signs in with PKCE and runs the generation chat through the API contract',
 test('opens mock mode without authentication even when Cognito is configured in development', async ({
   page,
 }) => {
-  await page.goto(`${app}/?source=mock`)
+  await page.goto(`${app}/playground?source=mock`)
   await expect(page.getByRole('heading', { name: 'Chat de génération' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Données mock' })).toHaveAttribute('aria-pressed', 'true')
   const theme = page.getByRole('combobox', { name: 'Thème de l’application' })
   await theme.selectOption('dark')
   await page.getByRole('link', { name: 'API · Se connecter' }).click()
   const mockLink = page.getByRole('link', { name: 'Ouvrir le playground en mode mock' })
-  await expect(mockLink).toHaveAttribute('href', '/?source=mock')
+  await expect(mockLink).toHaveAttribute('href', '/playground?source=mock')
   await expect(theme).toHaveValue('dark')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
 })

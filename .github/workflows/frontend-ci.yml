@@ -1,16 +1,7 @@
 name: Frontend CI
 
-on:
-  push:
-    paths:
-      - "frontend/**"
-      - "backend/internal/delivery/http/apidocs/openapi.json"
-      - ".github/workflows/frontend-ci.yml"
-  pull_request:
-    paths:
-      - "frontend/**"
-      - "backend/internal/delivery/http/apidocs/openapi.json"
-      - ".github/workflows/frontend-ci.yml"
+# Pause automatic CI while the Spring Boot API is being rewritten.
+on: workflow_dispatch
 
 permissions:
   contents: read

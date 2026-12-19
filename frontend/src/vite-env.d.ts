@@ -1,0 +1,1 @@
+declare const __PLAYGROUND_DEV_SERVER__: boolean

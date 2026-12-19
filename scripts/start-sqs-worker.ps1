@@ -3,9 +3,11 @@
 param(
     [ValidateRange(1, 65535)]
     [int]$Port = 9297,
-    [ValidatePattern('^[a-zA-Z0-9_-]{1,76}$')]
+    [ValidatePattern('^[a-zA-Z0-9_-]{1,67}$')]
     [string]$QueueName = 'course-ai-generation-local',
     [string]$EmulatorDirectory,
+    [ValidateSet('worker', 'api')]
+    [string]$Service = 'worker',
     [switch]$SetupOnly
 )
 
@@ -93,13 +95,8 @@ foreach ($name in @(
     $emulatorAwsSettings[$name] = $null
 }
 
-$queueUrl = Invoke-WithProcessSettings $emulatorAwsSettings {
-    $account = [string](Invoke-EmulatorAws @('sts', 'get-caller-identity', '--query', 'Account'))
-    if ($account.Trim() -ne '000000000000') {
-        throw "Le compte AWS Emulator local n’a pas été confirmé."
-    }
-
-    $deadLetterName = "$QueueName-dlq"
+function New-QueueWithRedrive([string]$Name) {
+    $deadLetterName = "$Name-dlq"
     $deadLetterUrl = New-EmulatorQueue $deadLetterName
     $deadLetterArn = [string](Invoke-EmulatorAws @('sqs', 'get-queue-attributes',
         '--queue-url', $deadLetterUrl, '--attribute-names', 'QueueArn', '--query', 'Attributes.QueueArn'))
@@ -108,24 +105,60 @@ $queueUrl = Invoke-WithProcessSettings $emulatorAwsSettings {
     }
     $redrive = [ordered]@{ deadLetterTargetArn = $deadLetterArn.Trim(); maxReceiveCount = 5 } |
         ConvertTo-Json -Compress
-    New-EmulatorQueue $QueueName (@{ RedrivePolicy = $redrive } | ConvertTo-Json -Compress)
+    New-EmulatorQueue $Name (@{ RedrivePolicy = $redrive } | ConvertTo-Json -Compress)
 }
-Write-Output $queueUrl
+
+$queues = Invoke-WithProcessSettings $emulatorAwsSettings {
+    $account = [string](Invoke-EmulatorAws @('sts', 'get-caller-identity', '--query', 'Account'))
+    if ($account.Trim() -ne '000000000000') {
+        throw "Le compte AWS Emulator local n’a pas été confirmé."
+    }
+
+    [pscustomobject]@{
+        CommandQueue = New-QueueWithRedrive "$QueueName-commands"
+        ResultQueue = New-QueueWithRedrive "$QueueName-results"
+    }
+}
+Write-Output $queues
 if ($SetupOnly) {
+    return
+}
+
+if ($Service -eq 'api') {
+    Invoke-WithProcessSettings @{
+        SQS_COMMAND_QUEUE_URL = $queues.CommandQueue
+        SQS_RESULT_QUEUE_URL = $queues.ResultQueue
+        SQS_ENDPOINT = $endpoint
+        SQS_REGION = $region
+        SQS_CA_FILE = $caFile
+        SQS_CREDENTIALS_FILE = $credentialsFile
+    } {
+        Push-Location (Join-Path $root 'backend/api')
+        try {
+            & .\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=dev'
+            if ($LASTEXITCODE -ne 0) {
+                throw "L’API Spring s’est arrêtée avec le code $LASTEXITCODE."
+            }
+        } finally {
+            Pop-Location
+        }
+    }
     return
 }
 
 # SQS loads its emulator credentials explicitly. Preserve the AWS profile
 # of the terminal so the same worker can invoke Bedrock with its AWS identity.
 Invoke-WithProcessSettings @{
+    COURSE_AI_ENV_FILE = Join-Path $root 'backend/workers/.env'
     GENERATION_QUEUE_TRANSPORT = 'sqs'
     GENERATION_SQS_ENDPOINT = $endpoint
     GENERATION_SQS_REGION = $region
     GENERATION_SQS_CA_FILE = $caFile
     GENERATION_SQS_CREDENTIALS_FILE = $credentialsFile
-    GENERATION_SQS_QUEUE_URL = $queueUrl
+    GENERATION_SQS_QUEUE_URL = $queues.CommandQueue
+    SQS_RESULT_QUEUE_URL = $queues.ResultQueue
 } {
-    Push-Location (Join-Path $root 'backend')
+    Push-Location (Join-Path $root 'backend/workers')
     try {
         & go run ./cmd/worker
         if ($LASTEXITCODE -ne 0) {

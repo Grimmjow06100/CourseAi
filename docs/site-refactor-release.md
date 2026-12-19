@@ -1,5 +1,8 @@
 # Livraison de la refonte — 2026-09-19
 
+> Procédure historique de la refonte de septembre 2026. Pour l’état actuel
+> de la livraison, voir le [guide backend](../backend/README.md).
+
 ## Ordre de livraison
 
 Le frontend dépend des nouveaux endpoints de suivi. Livrer le backend et ses
