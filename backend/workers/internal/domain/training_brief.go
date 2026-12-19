@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -15,13 +16,10 @@ const (
 )
 
 func (s BriefFieldSource) Validate() error {
-	switch s {
-	case BriefFieldSourceExplicit, BriefFieldSourceClarification,
-		BriefFieldSourceInferred, BriefFieldSourceDefault:
+	if slices.Contains(briefFieldSourceValues, s) {
 		return nil
-	default:
-		return fmt.Errorf("%w: brief field source", ErrInvalidGenerationAnalysis)
 	}
+	return fmt.Errorf("%w: brief field source", ErrInvalidGenerationAnalysis)
 }
 
 type BriefConfidence string
@@ -33,20 +31,18 @@ const (
 )
 
 func (c BriefConfidence) Validate() error {
-	switch c {
-	case BriefConfidenceLow, BriefConfidenceMedium, BriefConfidenceHigh:
+	if slices.Contains(briefConfidenceValues, c) {
 		return nil
-	default:
-		return fmt.Errorf("%w: brief confidence", ErrInvalidGenerationAnalysis)
 	}
+	return fmt.Errorf("%w: brief confidence", ErrInvalidGenerationAnalysis)
 }
 
 type BriefFieldEvidence struct {
-	FieldPath  BriefFieldPath
-	Source     BriefFieldSource
-	Confidence BriefConfidence
-	Confirmed  bool
-	UpdatedAt  time.Time
+	FieldPath  BriefFieldPath   `json:"fieldPath"`
+	Source     BriefFieldSource `json:"source"`
+	Confidence BriefConfidence  `json:"confidence"`
+	Confirmed  bool             `json:"confirmed"`
+	UpdatedAt  time.Time        `json:"updatedAt"`
 }
 
 func (e BriefFieldEvidence) Validate() error {
@@ -66,10 +62,10 @@ func (e BriefFieldEvidence) Validate() error {
 }
 
 type BriefAssumption struct {
-	Field          BriefFieldPath
-	Value          string
-	Reason         string
-	AcceptedByUser bool
+	Field          BriefFieldPath `json:"field"`
+	Value          string         `json:"value"`
+	Reason         string         `json:"reason"`
+	AcceptedByUser bool           `json:"acceptedByUser"`
 }
 
 func (a BriefAssumption) Validate() error {
@@ -83,9 +79,9 @@ func (a BriefAssumption) Validate() error {
 }
 
 type BriefConflict struct {
-	Fields   []BriefFieldPath
-	Message  string
-	Resolved bool
+	Fields   []BriefFieldPath `json:"fields"`
+	Message  string           `json:"message"`
+	Resolved bool             `json:"resolved"`
 }
 
 func (c BriefConflict) Validate() error {
@@ -103,11 +99,11 @@ func (c BriefConflict) Validate() error {
 }
 
 type BriefResolution struct {
-	ConfirmedByUser bool
-	NeedsDiagnostic bool
-	Assumptions     []BriefAssumption
-	Conflicts       []BriefConflict
-	Evidence        []BriefFieldEvidence
+	ConfirmedByUser bool                 `json:"confirmedByUser"`
+	NeedsDiagnostic bool                 `json:"needsDiagnostic"`
+	Assumptions     []BriefAssumption    `json:"assumptions"`
+	Conflicts       []BriefConflict      `json:"conflicts"`
+	Evidence        []BriefFieldEvidence `json:"evidence"`
 }
 
 func (r BriefResolution) Validate() error {
@@ -135,34 +131,34 @@ func (r BriefResolution) Validate() error {
 }
 
 type TargetBrief struct {
-	Version        int
-	ConfirmedAt    *time.Time
-	Title          string
-	Synopsis       string
-	Subject        string
-	CurrentLevel   Level
-	TargetLevel    Level
-	Goals          []string
-	PrimaryGoal    string
-	SecondaryGoals []string
-	Language       CourseLanguage
+	Version        int            `json:"version"`
+	ConfirmedAt    *time.Time     `json:"confirmedAt"`
+	Title          string         `json:"title"`
+	Synopsis       string         `json:"synopsis"`
+	Subject        string         `json:"subject"`
+	CurrentLevel   Level          `json:"currentLevel"`
+	TargetLevel    Level          `json:"targetLevel"`
+	Goals          []string       `json:"goals"`
+	PrimaryGoal    string         `json:"primaryGoal"`
+	SecondaryGoals []string       `json:"secondaryGoals"`
+	Language       CourseLanguage `json:"language"`
 
-	TargetAudience      *string
-	TargetRole          *string
-	ProfessionalContext *string
-	UseCase             *string
-	PriorExperience     []string
-	Prerequisites       []string
+	TargetAudience      *string  `json:"targetAudience"`
+	TargetRole          *string  `json:"targetRole"`
+	ProfessionalContext *string  `json:"professionalContext"`
+	UseCase             *string  `json:"useCase"`
+	PriorExperience     []string `json:"priorExperience"`
+	Prerequisites       []string `json:"prerequisites"`
 
-	Scope        ScopeDefinition
-	Schedule     ScheduleConstraints
-	Pedagogy     PedagogyPreferences
-	Environment  *TechnicalEnvironment
-	Assessment   AssessmentDefinition
-	FinalProject *FinalProjectBrief
-	Constraints  CourseConstraints
-	Freshness    FreshnessRequirements
-	Resolution   BriefResolution
+	Scope        ScopeDefinition       `json:"scope"`
+	Schedule     ScheduleConstraints   `json:"schedule"`
+	Pedagogy     PedagogyPreferences   `json:"pedagogy"`
+	Environment  *TechnicalEnvironment `json:"environment"`
+	Assessment   AssessmentDefinition  `json:"assessment"`
+	FinalProject *FinalProjectBrief    `json:"finalProject"`
+	Constraints  CourseConstraints     `json:"constraints"`
+	Freshness    FreshnessRequirements `json:"freshness"`
+	Resolution   BriefResolution       `json:"resolution"`
 }
 
 // Validate preserves the minimum contract used by the current generation flow.

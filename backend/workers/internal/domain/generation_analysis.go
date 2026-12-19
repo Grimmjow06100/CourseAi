@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,14 +29,10 @@ const (
 )
 
 func (d AnalysisDecision) Validate() error {
-	switch d {
-	case AnalysisDecisionAskQuestions,
-		AnalysisDecisionReadyForConfirmation,
-		AnalysisDecisionOutOfScope:
+	if slices.Contains(analysisDecisionValues, d) {
 		return nil
-	default:
-		return fmt.Errorf("%w: analysis decision", ErrInvalidGenerationAnalysis)
 	}
+	return fmt.Errorf("%w: analysis decision", ErrInvalidGenerationAnalysis)
 }
 
 type BriefFieldAssessmentStatus string
@@ -48,12 +45,10 @@ const (
 )
 
 func (s BriefFieldAssessmentStatus) Validate() error {
-	switch s {
-	case BriefFieldKnown, BriefFieldMissing, BriefFieldAmbiguous, BriefFieldConflicting:
+	if slices.Contains(briefFieldAssessmentStatusValues, s) {
 		return nil
-	default:
-		return fmt.Errorf("%w: field assessment status", ErrInvalidGenerationAnalysis)
 	}
+	return fmt.Errorf("%w: field assessment status", ErrInvalidGenerationAnalysis)
 }
 
 // BriefFieldProposal is an immutable observation produced by one analysis.

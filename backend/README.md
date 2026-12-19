@@ -31,6 +31,21 @@ ces valeurs et ajoute `status` avec `output` en cas de succès, ou
 de ses ressources et applique les transitions après vérification de
 l’enveloppe. Les étapes locales de coordination restent dans Spring.
 
+Le brief cible (`TargetBrief`) a un seul format JSON, en lowerCamelCase
+comme `TargetBriefResponse` dans OpenAPI : en base (`confirmed_brief`,
+`DraftBrief` de la session), dans les commandes, dans les résultats du
+worker et dans les réponses HTTP. Les clés des enveloppes (`Input`,
+`Update`, `Session`…) gardent leurs noms Go actuels. Le worker refuse une
+analyse dont le brouillon ne respecte pas les règles du domaine. Il refuse
+aussi un brief proposé à la confirmation s’il est incomplet, puis une
+architecture sans brief confirmé et complet. Spring possède `version`,
+`confirmedAt` et `resolution` : il numérote les brouillons, construit
+`resolution.evidence` à partir des propositions de l’analyse et fige
+hypothèses, conflits et confirmation à la validation. Les vocabulaires
+fermés et les chemins de champ viennent de
+`workers/internal/domain/brief_vocabulary.go`. Un test Go les compare au
+contrat OpenAPI.
+
 ## Configuration locale
 
 Copier les `.env.example` dans `api/`, `workers/` et `infrastructure/`

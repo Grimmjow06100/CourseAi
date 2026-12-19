@@ -13,6 +13,7 @@ import (
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/domaintest"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 	"github.com/google/uuid"
@@ -107,10 +108,7 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 	if err != nil || analysis.Decision != domain.AnalysisDecisionOutOfScope {
 		t.Fatalf("AnalyzeRequirements() = %+v, %v", analysis, err)
 	}
-	architecture, err := generator.GenerateArchitecture(ctx, contract.ArchitectureInput{
-		RequestID: uuid.New(), Brief: domain.TargetBrief{Title: "Linux", Synopsis: "Course", CurrentLevel: domain.LevelBeginner,
-			TargetLevel: domain.LevelAdvanced, Goals: []string{"Administer"}, Language: domain.CourseLanguageEN},
-	})
+	architecture, err := generator.GenerateArchitecture(ctx, contract.ArchitectureInput{RequestID: uuid.New(), Brief: confirmedLinuxBrief()})
 	if err != nil || len(architecture.Course.Modules) != 1 {
 		t.Fatalf("GenerateArchitecture() = %+v, %v", architecture, err)
 	}
@@ -148,4 +146,11 @@ type testPromptStore struct{ values map[string]string }
 func (s testPromptStore) Get(name string) (string, bool) {
 	value, ok := s.values[name]
 	return value, ok
+}
+
+func confirmedLinuxBrief() domain.TargetBrief {
+	brief := domaintest.ConfirmedBrief()
+	brief.Title, brief.Synopsis, brief.Language = "Linux", "Course", domain.CourseLanguageEN
+	brief.TargetLevel, brief.Goals = domain.LevelAdvanced, []string{"Administer"}
+	return brief
 }

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -21,12 +22,10 @@ func ParseCourseLanguage(value string) (CourseLanguage, error) {
 }
 
 func (l CourseLanguage) Validate() error {
-	switch l {
-	case CourseLanguageFR, CourseLanguageEN:
+	if slices.Contains(courseLanguageValues, l) {
 		return nil
-	default:
-		return fmt.Errorf("%w: %s", ErrInvalidCourseLanguage, l)
 	}
+	return fmt.Errorf("%w: %s", ErrInvalidCourseLanguage, l)
 }
 
 type Level string
@@ -48,12 +47,10 @@ func ParseLevel(value string) (Level, error) {
 }
 
 func (l Level) Validate() error {
-	switch l {
-	case LevelBeginner, LevelIntermediate, LevelAdvanced, LevelExpert, LevelUnknown:
+	if slices.Contains(levelValues, l) {
 		return nil
-	default:
-		return fmt.Errorf("%w: %s", ErrInvalidLevel, l)
 	}
+	return fmt.Errorf("%w: %s", ErrInvalidLevel, l)
 }
 
 type LessonType string

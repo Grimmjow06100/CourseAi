@@ -13,6 +13,7 @@ import (
 	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/domaintest"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/mockllm"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/prompts"
@@ -121,6 +122,8 @@ func TestCourseGeneratorCallsBedrockWithFourStructuredSchemas(t *testing.T) {
 	}
 	brief := analysis.Update.DraftBrief
 	brief.CurrentLevel = domain.LevelBeginner
+	confirmed := domaintest.ConfirmedBrief()
+	brief.ConfirmedAt, brief.Resolution.ConfirmedByUser = confirmed.ConfirmedAt, true
 	architecture, err := generator.GenerateArchitecture(ctx, contract.ArchitectureInput{RequestID: session.RequestID, Brief: brief})
 	if err != nil || len(architecture.Course.Modules) != 1 {
 		t.Fatalf("expected one module: %v", err)

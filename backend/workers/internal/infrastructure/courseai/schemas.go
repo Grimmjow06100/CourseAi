@@ -3,6 +3,7 @@ package courseai
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,58 +91,21 @@ func lowerFirst(value string) string {
 }
 
 func enumValuesFor(valueType reflect.Type) []string {
-	switch valueType.Name() {
-	case "AnalysisDecision":
-		return []string{"ask_questions", "ready_for_confirmation", "out_of_scope"}
-	case "BriefFieldSource":
-		return []string{"explicit", "clarification", "inferred", "default"}
-	case "BriefConfidence":
-		return []string{"low", "medium", "high"}
-	case "BriefFieldAssessmentStatus":
-		return []string{"known", "missing", "ambiguous", "conflicting"}
-	case "Level":
-		return []string{"", "beginner", "intermediate", "advanced", "expert", "unknown"}
-	case "CourseLanguage":
-		return []string{"", "fr", "en"}
-	case "ScopeDepth":
-		return []string{"", "overview", "practical", "professional", "advanced"}
-	case "ScheduleMode":
-		return []string{"", "flexible", "deadline"}
-	case "LearningPace":
-		return []string{"", "relaxed", "standard", "intensive"}
-	case "LearningFormat":
-		return []string{"", "balanced", "theory", "practice", "project", "assessment"}
-	case "LearningMode":
-		return []string{"explanation", "guided_practice", "hands_on", "troubleshooting", "quiz", "project"}
-	case "FeedbackMode":
-		return []string{"", "immediate", "on_demand", "final"}
-	case "AssessmentMethod":
-		return []string{"quiz", "exercise", "project", "self_check", "interview"}
-	case "QuestionnaireQuestionType":
-		return []string{"single_choice", "multi_choice", "free_text", "duration", "number", "boolean"}
-	case "BriefFieldPath":
-		return targetBriefFieldPaths()
-	default:
+	if valueType.PkgPath() != domainPackage {
 		return nil
 	}
+	values := domain.BriefEnumValues()[valueType.Name()]
+	if values == nil {
+		return nil
+	}
+	// A draft brief encodes an unknown value of these vocabularies as "".
+	if slices.Contains(domain.DraftSentinelEnums(), valueType.Name()) {
+		return append([]string{""}, values...)
+	}
+	return values
 }
 
-func targetBriefFieldPaths() []string {
-	return []string{
-		"title", "synopsis", "subject", "currentLevel", "targetLevel", "goals", "primaryGoal", "secondaryGoals",
-		"language", "targetAudience", "targetRole", "professionalContext", "useCase", "priorExperience", "prerequisites",
-		"scope.includedTopics", "scope.excludedTopics", "scope.requiredTechnologies", "scope.forbiddenTechnologies", "scope.depth",
-		"schedule.mode", "schedule.weeklyAvailabilityMinutes", "schedule.sessionDurationMinutes", "schedule.deadline", "schedule.pace",
-		"pedagogy.format", "pedagogy.theoryPracticeRatio", "pedagogy.learningModes", "pedagogy.projectBased",
-		"pedagogy.includeQuizzes", "pedagogy.includeExercises", "pedagogy.includeCodeLabs", "pedagogy.feedbackMode",
-		"environment", "environment.operatingSystem", "environment.architecture", "environment.runtimeVersions", "environment.tools",
-		"environment.cloudProvider", "environment.database", "environment.executionMode", "assessment.methods",
-		"assessment.successCriteria", "assessment.passingCriteria", "assessment.finalAssessmentRequired", "assessment.certification",
-		"finalProject", "constraints.allowedTools", "constraints.forbiddenTools", "constraints.accessibilityNeeds",
-		"constraints.securityConstraints", "constraints.productionContext", "constraints.privacyConstraints", "constraints.other",
-		"freshness.requiresCurrentInformation", "freshness.referenceDate", "freshness.officialSourcesOnly", "freshness.targetRelease",
-	}
-}
+var domainPackage = reflect.TypeOf(domain.Level("")).PkgPath()
 
 func architectureSchema() map[string]any {
 	moduleSchema := objectSchema(

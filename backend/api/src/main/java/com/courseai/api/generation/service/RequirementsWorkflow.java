@@ -2,6 +2,7 @@ package com.courseai.api.generation.service;
 
 import com.courseai.api.generation.config.GenerationProperties;
 import com.courseai.api.generation.repository.GenerationRepository;
+import com.courseai.api.generation.model.TargetBriefJson;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -118,8 +119,8 @@ public class RequirementsWorkflow {
             throw ApiException.conflict("requirements_confirmation_required", "requirements are incomplete");
         }
         var data = copy(session.payload());
-        var brief = copy(field(data, "DraftBrief"));
-        brief.put("Version", version).put("ConfirmedAt", Instant.now().toString());
+        var brief = TargetBriefJson.confirmed(field(data, "DraftBrief"), field(data, "Assumptions"),
+                field(data, "Conflicts"), Instant.now().toString());
         data.put("StopReason", "user_confirmed");
         finishUsage(data);
         save(session, data, "completed");
@@ -151,7 +152,9 @@ public class RequirementsWorkflow {
                 raw.isMissingNode() ? analysis : raw, value(output, "PromptVersion"));
         data.put("LatestAnalysisID", analysisId.toString());
         var update = field(output, "Update");
-        for (var key : Set.of("DraftBrief", "MissingRequiredFields", "Assumptions", "Conflicts")) {
+        data.set("DraftBrief", TargetBriefJson.draft(field(data, "DraftBrief"), field(update, "DraftBrief"),
+                field(output, "ProposedChanges"), now));
+        for (var key : Set.of("MissingRequiredFields", "Assumptions", "Conflicts")) {
             data.set(key, field(update, key).isMissingNode() ? NODES.nullNode() : field(update, key));
         }
         int agentTurns = field(usage, "AgentTurns").asInt() + 1;

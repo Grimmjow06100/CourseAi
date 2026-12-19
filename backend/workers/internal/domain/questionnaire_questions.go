@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -19,14 +20,10 @@ const (
 )
 
 func (t QuestionnaireQuestionType) Validate() error {
-	switch t {
-	case QuestionnaireQuestionSingleChoice, QuestionnaireQuestionMultiChoice,
-		QuestionnaireQuestionFreeText, QuestionnaireQuestionDuration,
-		QuestionnaireQuestionNumber, QuestionnaireQuestionBoolean:
+	if slices.Contains(questionnaireQuestionTypeValues, t) {
 		return nil
-	default:
-		return fmt.Errorf("%w: question type", ErrInvalidQuestionnaire)
 	}
+	return fmt.Errorf("%w: question type", ErrInvalidQuestionnaire)
 }
 
 type QuestionCondition struct {
@@ -99,31 +96,10 @@ func (d QuestionnaireDraft) Clone() QuestionnaireDraft {
 // brief. The model must not be able to invent arbitrary paths that the
 // application cannot persist or use to build a course.
 func ValidateTargetBriefField(field string) error {
-	switch normalizeText(field) {
-	case "title", "synopsis", "subject", "currentLevel", "targetLevel", "goals",
-		"primaryGoal", "secondaryGoals", "language", "targetAudience", "targetRole",
-		"professionalContext", "useCase", "priorExperience", "prerequisites",
-		"scope.includedTopics", "scope.excludedTopics", "scope.requiredTechnologies",
-		"scope.forbiddenTechnologies", "scope.depth", "schedule.mode",
-		"schedule.weeklyAvailabilityMinutes",
-		"schedule.sessionDurationMinutes", "schedule.deadline", "schedule.pace",
-		"pedagogy.format", "pedagogy.theoryPracticeRatio", "pedagogy.learningModes",
-		"pedagogy.projectBased", "pedagogy.includeQuizzes", "pedagogy.includeExercises",
-		"pedagogy.includeCodeLabs", "pedagogy.feedbackMode", "environment",
-		"environment.operatingSystem", "environment.architecture", "environment.runtimeVersions",
-		"environment.tools", "environment.cloudProvider", "environment.database",
-		"environment.executionMode", "assessment.methods", "assessment.successCriteria",
-		"assessment.passingCriteria", "assessment.finalAssessmentRequired",
-		"assessment.certification", "finalProject", "constraints.allowedTools",
-		"constraints.forbiddenTools", "constraints.accessibilityNeeds",
-		"constraints.securityConstraints", "constraints.productionContext",
-		"constraints.privacyConstraints", "constraints.other",
-		"freshness.requiresCurrentInformation", "freshness.referenceDate",
-		"freshness.officialSourcesOnly", "freshness.targetRelease":
+	if slices.Contains(targetBriefFieldPaths, BriefFieldPath(normalizeText(field))) {
 		return nil
-	default:
-		return fmt.Errorf("%w: unsupported target field %s", ErrInvalidQuestionnaire, field)
 	}
+	return fmt.Errorf("%w: unsupported target field %s", ErrInvalidQuestionnaire, field)
 }
 
 func (q QuestionnaireQuestion) Validate(policy QuestionnairePolicy) error {

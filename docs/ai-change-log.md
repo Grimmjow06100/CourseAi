@@ -1398,3 +1398,51 @@ supplémentaire.
   sont des copies à l'identique des `AGENTS.md` voisins. `.claude/README.md`
   indique de modifier chaque paire ensemble.
 - **Vérifications.** Contenus comparés octet par octet avec `cmp`.
+
+## 2026-12-19T17:24:00+01:00 — Rendre le TargetBrief cohérent entre le worker et l'API
+
+- **Auteur et motif.** Claude, agent principal, à la demande du mainteneur :
+  corriger les quatre problèmes relevés dans la note Obsidian
+  `Project/Course-Ai/Technical/targetbrief-structures-de-donnees.md`
+  avant la refonte de la structure du brief.
+- **Validations exécutées.** `courseai.Generator.AnalyzeRequirements`
+  applique `RequirementsUpdate.Validate` : `ValidateDraft`, ou
+  `ValidateComplete` pour `ready_for_confirmation`. Il vérifie aussi la
+  cohérence de la décision. Un échec est renvoyé comme
+  `invalid_model_output`, donc réessayable. `GenerateArchitecture` refuse,
+  sans appeler le LLM, un brief non confirmé (`confirmedAt`,
+  `resolution.confirmedByUser`) ou incomplet. Les budgets de questionnaire
+  restent vérifiés par Spring.
+- **Confirmation Java.** `TargetBriefJson` (nouveau, transformations pures)
+  remplace la copie brute du brouillon. Chaque analyse incrémente
+  `version`, remet `confirmedAt`, `confirmedByUser`, `assumptions` et
+  `conflicts` à leur état de brouillon, et met à jour `evidence` à partir
+  des `ProposedChanges` au statut `known`. Les autres statuts retirent la
+  preuve du champ. La confirmation garde la version du brouillon et pose
+  `confirmedAt` et `confirmedByUser = true`. Elle copie les hypothèses et
+  conflits de la session et marque les preuves `confirmed`.
+- **Noms de champs.** Tous les types du brief ont des tags `json` en
+  lowerCamelCase, avec `referenceUrl` comme dans OpenAPI. Le décodage Go
+  lit encore les anciens briefs en PascalCase. La migration
+  `V022__canonical_target_brief_json.sql` convertit les briefs stockés et
+  complète la `resolution` des briefs confirmés auparavant. Les clés
+  d'enveloppe (`DraftBrief`, `Update`, `Session`…) ne changent pas. Le
+  schéma JSON envoyé au LLM est identique, à part `referenceURL` devenu
+  `referenceUrl`.
+- **Source unique.** `workers/internal/domain/brief_vocabulary.go` porte
+  les enums et les 58 chemins de champ. Les `Validate()` et le schéma LLM
+  (`schemas.go`) les lisent. `brief_contract_test.go` compare noms et enums
+  avec `TargetBriefResponse` dans OpenAPI. Le contrat OpenAPI et les types
+  frontend ne changent pas.
+- **Vérifications.** `go build`, `go vet` et `go test ./internal/...` dans
+  `backend/workers` : tous les paquets passent, dont les nouveaux tests de
+  contrat et de validation. `mvn -o test` avec Java 25 sur une copie hors
+  OneDrive : 14 tests réussis, dont `GenerationFlowTests` sur PostgreSQL
+  Testcontainers et le nouveau `TargetBriefJsonTests`. V022 a été vérifiée
+  sur PostgreSQL 17 avec des données PascalCase. Les vérifications
+  frontend n'ont pas été relancées, car le contrat est inchangé.
+- **Limites.** Le prompt d'analyse n'a pas été modifié et garde ses écarts
+  avec le code (`currentLevel` sans `expert`, exigences du projet final).
+  Le worker ne vérifie pas que les dates fournies par le modèle sont au
+  format RFC 3339 avant le décodage. L'agrégat Go historique
+  (`GenerationRequest`, dépôt PostgreSQL) reste hors du parcours actif.
