@@ -1389,3 +1389,12 @@ supplémentaire.
 - **Vérifications.** `mvn -o test` avec Java 25 sur une copie hors OneDrive :
   compilation réussie et 12 tests réussis, dont `GenerationFlowTests` sur
   PostgreSQL Testcontainers.
+
+## 2026-12-19T16:50:07+01:00 — Ajouter les CLAUDE.md
+
+- **Auteur et motif.** Claude, agent principal, à la demande du mainteneur :
+  rendre les consignes du dépôt lisibles automatiquement par Claude Code.
+- **Fichiers.** `CLAUDE.md`, `backend/CLAUDE.md` et `frontend/CLAUDE.md`
+  sont des copies à l'identique des `AGENTS.md` voisins. `.claude/README.md`
+  indique de modifier chaque paire ensemble.
+- **Vérifications.** Contenus comparés octet par octet avec `cmp`.

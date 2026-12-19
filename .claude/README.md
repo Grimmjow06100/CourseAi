@@ -1,6 +1,6 @@
 # Sous-agents Claude Code de Course AI
 
-`CLAUDE.md` importe [`AGENTS.md`](../AGENTS.md). Claude Code charge les profils
+Chaque `CLAUDE.md` est une copie du `AGENTS.md` de son dossier (racine, `backend/`, `frontend/`) : modifier les deux ensemble. Claude Code charge les profils
 Markdown de ce dépôt depuis `.claude/agents/`. Le
 [guide de collaboration](../.codex/agents/README.md) détaille la préparation
 des lots, la validation du contrat OpenAPI et l’organisation des worktrees.
