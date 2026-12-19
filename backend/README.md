@@ -1,8 +1,8 @@
 # Backend Course AI
 
 L’API Spring Boot contrôle l’identité, le catalogue, la progression, la
-génération et PostgreSQL. Le worker Go exécute les appels LLM avec OpenAI
-ou le fournisseur simulé. Spring lui transmet les données utiles
+génération et PostgreSQL. Le worker Go exécute les appels LLM avec OpenAI.
+Spring lui transmet les données utiles
 dans une file SQS. Le worker publie un résultat dans une deuxième file.
 
 ## Structure
@@ -57,19 +57,21 @@ CORS autorisées.
 
 Démarrer l’émulateur AWS local, puis utiliser deux terminaux à la racine.
 Le lanceur prépare deux files et leurs DLQ et passe le certificat local
-aux clients SQS. Les réglages du terminal peuvent sélectionner le modèle.
+aux clients SQS. Le worker lit `OPENAI_API_KEY` et `OPENAI_MODEL` dans
+`backend/workers/.env`.
 
 ```powershell
 # Terminal API
 ./scripts/start-sqs-worker.ps1 -Service api
 
 # Terminal worker
-$env:LLM_PROVIDER = 'mock'
 ./scripts/start-sqs-worker.ps1 -Service worker
 ```
 
 Démarrer ensuite le frontend en suivant son [guide](../frontend/README.md).
-Le fournisseur `mock` génère un parcours Linux qui passe par une
+Le fournisseur LLM est câblé dans `newLLMProvider`
+(`workers/cmd/worker/app.go`). Pour travailler sans appel OpenAI, y renvoyer
+`mockllm.Provider{}` : il génère un parcours Linux qui passe par une
 question, la confirmation du brief et le contenu du cours. Les deux
 processus peuvent s’exécuter avec `-QueueName` identique pour isoler un
 autre environnement local.

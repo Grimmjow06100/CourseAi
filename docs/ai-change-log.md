@@ -1465,3 +1465,26 @@ supplémentaire.
 - **Limites.** La sélection du fournisseur par `LLM_PROVIDER` (OpenAI ou
   mock) est encore présente ; son remplacement par un câblage explicite
   attend le choix du fournisseur par le mainteneur.
+
+## 2026-12-19T19:20:00+01:00 — Câbler OpenAI comme seul fournisseur du worker
+
+- **Auteur et motif.** Claude, agent principal. Le mainteneur a choisi
+  OpenAI comme seul fournisseur et demandé que le passage au mock reste un
+  changement de quelques lignes dans `cmd`.
+- **Changements.** `LLM_PROVIDER`, `LLMConfig.Provider` et les constantes
+  `LLMProviderOpenAI` et `LLMProviderMock` sont supprimés. `LoadWorker`
+  charge et valide toujours `OpenAIConfig`. `cmd/worker/app.go` câble le
+  fournisseur dans `newLLMProvider`, sans `switch`. Son commentaire montre
+  la ligne à renvoyer pour utiliser `mockllm.Provider{}`. L'interface
+  `courseai.LLMProvider` et le paquet `mockllm` ne changent pas.
+  `.env.example` et les README ne citent plus `LLM_PROVIDER`.
+- **Vérifications.** `gofmt`, `go vet ./...` et `go test -count=1 ./...`
+  dans `backend/workers` : tous les paquets passent. Un premier passage a
+  échoué sur `TestHeartbeatRenewsLeaseUntilContextEnds` (test sensible au
+  temps, sans lien avec ce changement). Le test passe 5 fois sur 5 avec et
+  sans le changement, et le passage complet suivant est vert. Le worker
+  n'a pas été démarré.
+- **Limites.** Le démarrage local exige désormais `OPENAI_API_KEY` et
+  `OPENAI_MODEL`. Les deux sont renseignées dans `backend/workers/.env`
+  sur le poste du mainteneur. `mockllm` n'est plus référencé par le
+  démarrage et n'a pas de test propre.

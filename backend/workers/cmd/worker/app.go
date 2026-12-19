@@ -13,7 +13,6 @@ import (
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/inference"
-	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/mockllm"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
 	openaiinfra "github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/openai"
 	promptinfra "github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/prompts"
@@ -42,7 +41,7 @@ func run(logger *slog.Logger) error {
 
 func runResultWorker(processCtx, signalCtx context.Context, cancel context.CancelFunc,
 	appConfig config.Config, logger *slog.Logger) error {
-	generator, err := newCourseAIGenerator(processCtx, appConfig)
+	generator, err := newCourseAIGenerator(appConfig)
 	if err != nil {
 		return observability.StartupError("llm_setup_failed", err)
 	}
@@ -59,25 +58,24 @@ func runResultWorker(processCtx, signalCtx context.Context, cancel context.Cance
 	return runProcesses(processCtx, signalCtx, cancel, server, worker, appConfig, logger)
 }
 
-func newCourseAIGenerator(ctx context.Context, cfg config.Config) (*courseai.Generator, error) {
+func newCourseAIGenerator(cfg config.Config) (*courseai.Generator, error) {
 	promptStore, err := promptinfra.Load(cfg.LLM.PromptsDirectory)
 	if err != nil {
 		return nil, fmt.Errorf("load worker prompts: %w", err)
 	}
-	var provider courseai.LLMProvider
-	var system, model string
-	switch cfg.LLM.Provider {
-	case config.LLMProviderOpenAI:
-		client := openaisdk.NewClient(option.WithAPIKey(cfg.OpenAI.APIKey), option.WithMaxRetries(cfg.OpenAI.MaxRetries))
-		provider = openaiinfra.NewProvider(&client, openaiinfra.Config{
-			Model: cfg.OpenAI.Model, MaxOutputTokens: int64(cfg.OpenAI.MaxOutputTokens),
-		})
-		system, model = "openai", cfg.OpenAI.Model
-	case config.LLMProviderMock:
-		provider = mockllm.Provider{}
-		system, model = "mock", "linux-fixture"
-	default:
-		return nil, fmt.Errorf("unsupported LLM provider %q", cfg.LLM.Provider)
-	}
+	provider, system, model := newLLMProvider(cfg.OpenAI)
 	return courseai.NewGenerator(inference.Observe(provider, system, model), promptStore), nil
+}
+
+// newLLMProvider wires the worker's single LLM provider. Generation code only
+// depends on courseai.LLMProvider, so another provider is swapped in here.
+// For example, the offline Linux fixtures from mockllm need no API call:
+//
+//	return mockllm.Provider{}, "mock", "linux-fixture"
+func newLLMProvider(cfg config.OpenAIConfig) (provider courseai.LLMProvider, system, model string) {
+	client := openaisdk.NewClient(option.WithAPIKey(cfg.APIKey), option.WithMaxRetries(cfg.MaxRetries))
+	provider = openaiinfra.NewProvider(&client, openaiinfra.Config{
+		Model: cfg.Model, MaxOutputTokens: int64(cfg.MaxOutputTokens),
+	})
+	return provider, "openai", cfg.Model
 }

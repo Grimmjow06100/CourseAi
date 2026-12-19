@@ -18,7 +18,6 @@ func TestLoadAPIPopulatesNestedConfiguration(t *testing.T) {
 	t.Setenv("GENERATION_MAX_PENDING_JOBS", "750")
 
 	// Worker-only settings must not be parsed by the API process.
-	t.Setenv("LLM_PROVIDER", "invalid-and-unused")
 	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
 	t.Setenv("GENERATION_WORKER_CONCURRENCY", "invalid-and-unused")
 	t.Setenv("GENERATION_QUEUE_TRANSPORT", "invalid-and-unused")
@@ -60,29 +59,8 @@ func TestLoadWorkerPopulatesNestedConfiguration(t *testing.T) {
 	if cfg.Worker.HealthAddress != ":9010" || cfg.Worker.Concurrency != 2 || cfg.Worker.PollInterval != 20*time.Millisecond {
 		t.Fatalf("unexpected worker config: %+v", cfg.Worker)
 	}
-	if cfg.LLM.Provider != LLMProviderOpenAI || cfg.OpenAI.Model != "test-model" || cfg.Generation.Queue.MaxPendingJobs != 500 {
-		t.Fatalf("unexpected worker provider or queue configuration: provider=%q model=%q", cfg.LLM.Provider, cfg.OpenAI.Model)
-	}
-}
-
-func TestLoadWorkerMockIgnoresRemoteProviderConfiguration(t *testing.T) {
-	setWorkerEnvironment(t)
-	t.Setenv("LLM_PROVIDER", " Mock ")
-	t.Setenv("PROMPTS_DIR", " ./fixture-prompts ")
-	t.Setenv("OPENAI_API_KEY", "")
-	t.Setenv("OPENAI_MODEL", "")
-	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
-	t.Setenv("OPENAI_MAX_RETRIES", "invalid-and-unused")
-
-	cfg, err := LoadWorker()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.LLM != (LLMConfig{Provider: LLMProviderMock, PromptsDirectory: "./fixture-prompts"}) {
-		t.Fatalf("LLM configuration = %+v", cfg.LLM)
-	}
-	if cfg.OpenAI != (OpenAIConfig{}) {
-		t.Fatal("mock mode loaded remote provider configuration")
+	if cfg.OpenAI.Model != "test-model" || cfg.Generation.Queue.MaxPendingJobs != 500 {
+		t.Fatalf("unexpected worker provider or queue configuration: model=%q", cfg.OpenAI.Model)
 	}
 }
 
@@ -166,7 +144,6 @@ func TestLoadWorkerRejectsInvalidExecutionConfiguration(t *testing.T) {
 		{"GENERATION_MAX_PENDING_JOBS", "0"},
 		{"GENERATION_WORKER_ENABLED", "false"},
 		{"GENERATION_WORKER_CONCURRENCY", "0"},
-		{"LLM_PROVIDER", "unsupported"},
 		{"OPENAI_API_KEY", ""},
 		{"OPENAI_MODEL", " "},
 		{"PROMPTS_DIR", " "},
@@ -263,7 +240,7 @@ func TestLoadDotEnvAcceptsMissingFileAndRejectsMalformedLines(t *testing.T) {
 func TestLoadWorkerUsesSelectedEnvironmentFile(t *testing.T) {
 	setWorkerEnvironment(t)
 	path := filepath.Join(t.TempDir(), "worker.env")
-	if err := os.WriteFile(path, []byte("LLM_PROVIDER=mock\nGENERATION_WORKER_CONCURRENCY=9\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("OPENAI_MODEL=file-model\nGENERATION_WORKER_CONCURRENCY=9\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("COURSE_AI_ENV_FILE", path)
@@ -273,8 +250,8 @@ func TestLoadWorkerUsesSelectedEnvironmentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.LLM.Provider != LLMProviderMock || cfg.Worker.Concurrency != 2 {
-		t.Fatalf("provider = %q, concurrency = %d", cfg.LLM.Provider, cfg.Worker.Concurrency)
+	if cfg.OpenAI.Model != "test-model" || cfg.Worker.Concurrency != 2 {
+		t.Fatalf("model = %q, concurrency = %d", cfg.OpenAI.Model, cfg.Worker.Concurrency)
 	}
 }
 
@@ -309,7 +286,6 @@ func setAPIEnvironment(t *testing.T) {
 
 func setWorkerEnvironment(t *testing.T) {
 	t.Helper()
-	unsetEnvironment(t, "LLM_PROVIDER")
 	t.Setenv("GENERATION_QUEUE_TRANSPORT", TransportPostgres)
 	t.Setenv("DATABASE_URL", "postgresql://course_ai:secret@localhost:5433/course_ai?sslmode=disable")
 	t.Setenv("OPENAI_API_KEY", "test-key")

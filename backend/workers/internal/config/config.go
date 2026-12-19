@@ -141,13 +141,10 @@ func loadWorker(loadDatabase bool) (Config, error) {
 		return Config{}, err
 	}
 	cfg.normalizeWorker()
-	switch cfg.LLM.Provider {
-	case LLMProviderOpenAI:
-		if err := env.Parse(&cfg.OpenAI); err != nil {
-			return Config{}, fmt.Errorf("parse OpenAI configuration: %w", err)
-		}
-		cfg.OpenAI.normalize()
+	if err := env.Parse(&cfg.OpenAI); err != nil {
+		return Config{}, fmt.Errorf("parse OpenAI configuration: %w", err)
 	}
+	cfg.OpenAI.normalize()
 	if err := cfg.validateWorker(loadDatabase); err != nil {
 		return Config{}, err
 	}
@@ -301,11 +298,8 @@ func (c Config) validateWorker(loadDatabase bool) error {
 	if err := c.LLM.Validate(); err != nil {
 		return err
 	}
-	switch c.LLM.Provider {
-	case LLMProviderOpenAI:
-		if err := c.OpenAI.Validate(); err != nil {
-			return err
-		}
+	if err := c.OpenAI.Validate(); err != nil {
+		return err
 	}
 	if !c.Worker.Enabled {
 		return errors.New("standalone worker requires GENERATION_WORKER_ENABLED=true")

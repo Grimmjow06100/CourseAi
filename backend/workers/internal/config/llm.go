@@ -5,27 +5,15 @@ import (
 	"strings"
 )
 
-const (
-	LLMProviderOpenAI = "openai"
-	LLMProviderMock   = "mock"
-)
-
 type LLMConfig struct {
-	Provider         string `env:"LLM_PROVIDER" envDefault:"openai"`
 	PromptsDirectory string `env:"PROMPTS_DIR" envDefault:"./prompts"`
 }
 
 func (c *LLMConfig) normalize() {
-	c.Provider = strings.ToLower(strings.TrimSpace(c.Provider))
 	c.PromptsDirectory = strings.TrimSpace(c.PromptsDirectory)
 }
 
 func (c LLMConfig) Validate() error {
-	switch c.Provider {
-	case LLMProviderOpenAI, LLMProviderMock:
-	default:
-		return errors.New("LLM_PROVIDER must be openai or mock")
-	}
 	if c.PromptsDirectory == "" {
 		return errors.New("PROMPTS_DIR must not be blank")
 	}
