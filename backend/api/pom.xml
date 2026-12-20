@@ -29,6 +29,7 @@
 	<properties>
 		<java.version>25</java.version>
 		<aws-sdk.version>2.55.0</aws-sdk.version>
+		<opentelemetry-logback-appender.version>2.34.0-alpha</opentelemetry-logback-appender.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -56,6 +57,11 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-opentelemetry</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.opentelemetry.instrumentation</groupId>
+			<artifactId>opentelemetry-logback-appender-1.0</artifactId>
+			<version>${opentelemetry-logback-appender.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

@@ -1629,3 +1629,16 @@ supplémentaire.
 - **Décisions.** La clé MDC `request_id` est celle posée par `common/http/RequestIdFilter` (en-tête `X-Request-ID` valide repris, sinon UUID). Aucun `logging.pattern` dans les `application*.yaml` n'entre en conflit.
 - **Vérifications.** Suite Maven complète (JDK 25, Testcontainers, copie hors OneDrive) : 22 tests verts, le motif est appliqué au démarrage. Test jetable non commité : un log émis dans `RequestIdFilter` sort avec `[check-abc-123]`, un log hors requête avec `[]`.
 - **Limites.** Seul l'appender console est déclaré. L'export OTLP des logs (`management.logging.export.otlp`) suppose un appender OpenTelemetry qui n'est pas configuré ici, ni avant ce fichier.
+
+## 2026-12-20T17:55:00+01:00 — Envoyer les logs de l'API au collecteur OpenTelemetry (Claude Opus 5.5)
+
+- **Raison.** L'export OTLP des logs était activé (`management.logging.export.otlp`) mais rien ne le recevait : Spring Boot crée l'exportateur, pas le pont depuis Logback.
+- **Fichiers.**
+  - `backend/api/pom.xml` : `io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0` en `2.34.0-alpha` (propriété `opentelemetry-logback-appender.version`, version non gérée par le BOM Spring Boot 4.2.0 ; elle cible l'API OpenTelemetry 1.68.0 que tire Spring Boot).
+  - `backend/api/src/main/resources/logback-spring.xml` : appender `OTEL` branché sur le root à côté de la console, `mdcAttributesIncluded=request_id`.
+  - `backend/api/src/main/java/com/courseai/api/common/observability/OpenTelemetryLogging.java` : installe l'appender avec le bean `OpenTelemetry` au démarrage.
+  - `backend/api/src/test/java/com/courseai/api/common/http/RequestIdLoggingTests.java` : un log émis dans `RequestIdFilter` sort en console avec `[req-123]` et arrive au SDK avec l'attribut `request_id`.
+  - `backend/README.md` : diagnostic local.
+- **Décisions.** `captureMdcAttributes` est déprécié dans cette version, d'où `mdcAttributesIncluded`. Les logs émis avant l'installation (démarrage de Spring) ne partent pas au collecteur, seulement en console.
+- **Vérifications.** Suite Maven complète (JDK 25, Testcontainers, copie hors OneDrive) : 23 tests verts, aucun avertissement Logback.
+- **Limites.** Pas de vérification de bout en bout contre un collecteur réel (profil Compose `telemetry`/`lgtm` non lancé). Aucun push.

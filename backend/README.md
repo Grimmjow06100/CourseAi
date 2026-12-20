@@ -134,3 +134,6 @@ go test ./...
 La CI GitHub reste à déclenchement manuel. Pour le diagnostic local,
 les profils Compose `telemetry` et `lgtm` démarrent les collecteurs.
 Les messages SQS transportent la corrélation W3C via `traceparent`.
+Les logs de l'API sortent sur la console avec le `request_id` et partent
+aussi au collecteur OTLP (appender Logback OpenTelemetry, attribut
+`request_id`) quand `OTLP_LOGS_ENABLED` est vrai, ce qui est le défaut.

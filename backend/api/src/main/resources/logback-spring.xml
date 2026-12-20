@@ -5,8 +5,14 @@
 
     <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
 
+    <!-- Sends log records to the OpenTelemetry SDK, installed by OpenTelemetryLogging at startup. -->
+    <appender name="OTEL" class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender">
+        <mdcAttributesIncluded>request_id</mdcAttributesIncluded>
+    </appender>
+
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="OTEL"/>
     </root>
 
 </configuration>
