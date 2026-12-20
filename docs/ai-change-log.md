@@ -1621,3 +1621,11 @@ supplémentaire.
 - **Limites.** Aucun commit ni push. Déployer la migration avant de servir
   un frontend qui filtrerait encore sur un ancien statut. Les `.env` locaux
   qui gardent des variables retirées restent valides.
+
+## 2026-12-20T17:40:00+01:00 — Ajouter le request-id aux logs de l'API (Claude)
+
+- **Raison.** Ajouter au suivi de version `backend/api/src/main/resources/logback-spring.xml`, resté hors du commit précédent, après avoir vérifié qu'il expose le request-id.
+- **Fichiers.** `backend/api/src/main/resources/logback-spring.xml` : motif console `%d %-5level [%X{request_id}] %logger{36} - %msg`.
+- **Décisions.** La clé MDC `request_id` est celle posée par `common/http/RequestIdFilter` (en-tête `X-Request-ID` valide repris, sinon UUID). Aucun `logging.pattern` dans les `application*.yaml` n'entre en conflit.
+- **Vérifications.** Suite Maven complète (JDK 25, Testcontainers, copie hors OneDrive) : 22 tests verts, le motif est appliqué au démarrage. Test jetable non commité : un log émis dans `RequestIdFilter` sort avec `[check-abc-123]`, un log hors requête avec `[]`.
+- **Limites.** Seul l'appender console est déclaré. L'export OTLP des logs (`management.logging.export.otlp`) suppose un appender OpenTelemetry qui n'est pas configuré ici, ni avant ce fichier.
