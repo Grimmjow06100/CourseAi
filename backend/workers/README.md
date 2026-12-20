@@ -22,5 +22,6 @@ files et l’émulateur SQS.
 go test ./...
 ```
 
-Les tests historiques de persistance Go utilisent le schéma Flyway.
-Le binaire de génération utilise le flux SQS.
+Le worker n’ouvre aucune connexion PostgreSQL et ne dépend d’aucun pilote
+de base de données. La persistance, le schéma Flyway et l’outbox
+appartiennent à l’API Spring.

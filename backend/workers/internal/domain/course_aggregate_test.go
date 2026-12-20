@@ -37,10 +37,6 @@ func TestCourseAggregateLifecycleAndDuration(t *testing.T) {
 	}
 
 	transitions := []func() error{
-		course.MarkArchitectureGenerating,
-		course.MarkArchitectureGenerated,
-		course.MarkLessonsGenerating,
-		course.MarkLessonsGenerated,
 		course.MarkContentGenerating,
 		course.MarkCompleted,
 	}

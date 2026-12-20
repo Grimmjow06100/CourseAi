@@ -17,9 +17,8 @@ public final class CatalogModels {
     public record CourseFilter(String search, String language, String status, String sortColumn,
                         String direction, Pagination pagination) {
 
-        private static final Set<String> STATUSES = Set.of("analysis_pending", "analysis_completed",
-                "architecture_generating", "structure_generated", "lessons_generating", "lessons_generated",
-                "content_generating", "completed", "failed", "partial");
+        private static final Set<String> STATUSES = Set.of("lessons_generating", "content_generating",
+                "completed", "failed", "partial");
 
         public static CourseFilter parse(String search, String language, String status, String orderBy,
                                   String direction, Pagination page) {

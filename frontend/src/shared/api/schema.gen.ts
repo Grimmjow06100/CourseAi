@@ -1133,7 +1133,7 @@ export interface components {
         /** @enum {string} */
         PipelineStatus: "queued" | "running" | "awaiting_clarification" | "completed" | "failed" | "partial";
         /** @enum {string} */
-        CourseStatus: "analysis_pending" | "analysis_completed" | "architecture_generating" | "structure_generated" | "lessons_generating" | "lessons_generated" | "content_generating" | "completed" | "failed" | "partial";
+        CourseStatus: "lessons_generating" | "content_generating" | "completed" | "failed" | "partial";
         /** @enum {string} */
         JobStatus: "queued" | "running" | "retry_scheduled" | "completed" | "failed" | "cancelled";
         /** @enum {string} */

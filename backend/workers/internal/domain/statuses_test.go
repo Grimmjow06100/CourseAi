@@ -44,11 +44,11 @@ func TestCourseGenerationStatusTransitions(t *testing.T) {
 		to   CourseGenerationStatus
 		want bool
 	}{
-		{name: "analysis can complete", from: CourseStatusAnalysisPending, to: CourseStatusAnalysisCompleted, want: true},
+		{name: "lessons lead to content", from: CourseStatusLessonsGenerating, to: CourseStatusContentGenerating, want: true},
 		{name: "content can complete", from: CourseStatusContentGenerating, to: CourseStatusCompleted, want: true},
-		{name: "same status is idempotent", from: CourseStatusStructureGenerated, to: CourseStatusStructureGenerated, want: true},
-		{name: "cannot skip stages", from: CourseStatusAnalysisCompleted, to: CourseStatusCompleted, want: false},
-		{name: "terminal cannot restart", from: CourseStatusFailed, to: CourseStatusAnalysisPending, want: false},
+		{name: "same status is idempotent", from: CourseStatusLessonsGenerating, to: CourseStatusLessonsGenerating, want: true},
+		{name: "cannot skip stages", from: CourseStatusLessonsGenerating, to: CourseStatusCompleted, want: false},
+		{name: "terminal cannot restart", from: CourseStatusFailed, to: CourseStatusLessonsGenerating, want: false},
 	}
 
 	for _, test := range tests {

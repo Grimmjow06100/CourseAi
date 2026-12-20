@@ -35,12 +35,15 @@ public class GenerationTrackingRepository {
         return GenerationJson.copy(json.readTree(source));
     }
 
-    public List<GenerationTrackingService.Event> events(UUID request, long cursor, int limit) {
+    public List<GenerationTrackingService.Event> events(String owner, UUID request, long cursor, int limit) {
         return jdbc.sql("""
-                select id, generation_attempt, job_id, kind, status, target_id, operation_version, attempt_count, occurred_at
-                from generation_events where request_id = :request and (:cursor = 0 or id < :cursor)
-                order by id desc limit :limit
-                """).param("request", request).param("cursor", cursor).param("limit", limit).query((r, n) ->
+                select e.id, e.generation_attempt, e.job_id, e.kind, e.status, e.target_id, e.operation_version,
+                  e.attempt_count, e.occurred_at
+                from generation_events e join generation_requests r on r.id = e.request_id and r.owner_id = :owner
+                where e.request_id = :request and (:cursor = 0 or e.id < :cursor)
+                order by e.id desc limit :limit
+                """).param("owner", owner).param("request", request).param("cursor", cursor).param("limit", limit)
+                .query((r, n) ->
                         new GenerationTrackingService.Event(Long.toString(r.getLong("id")), r.getInt("generation_attempt"),
                                 r.getObject("job_id", UUID.class), r.getString("kind"), r.getString("status"),
                                 r.getObject("target_id", UUID.class), r.getObject("operation_version", Integer.class),

@@ -1488,3 +1488,136 @@ supplémentaire.
   `OPENAI_MODEL`. Les deux sont renseignées dans `backend/workers/.env`
   sur le poste du mainteneur. `mockllm` n'est plus référencé par le
   démarrage et n'a pas de test propre.
+
+## 2026-12-20T16:25:00+01:00 — Appliquer l'audit des requêtes SQL de l'API
+
+- **Auteur et motif.** Claude, agent principal, à la demande du mainteneur :
+  appliquer les points de l'audit SQL du 2026-12-20 (requêtes de
+  `backend/api`, schéma et migrations).
+- **Fichiers.**
+  - `backend/api/src/main/java/com/courseai/api/common/jdbc/Rows.java`
+    ajouté : lecture des UUID, instants (`timestamptz`) et JSON, listes de
+    colonnes, échappement des jokers `LIKE`.
+  - `catalog/repository/CatalogRepository.java` : colonnes explicites en
+    constantes (plus de `select *` ni de sorties brutes du LLM), chargement
+    des leçons d'un cours en une requête, exercices et quiz chargés par lot
+    et filtrés sur le propriétaire, recherche échappée, filtres d'enum
+    castés côté paramètre, `markComplete` qui renvoie les dates stockées.
+  - `catalog/service/CatalogService.java` : détail de cours, module et
+    leçons construits en 4 à 5 requêtes au lieu d'une par module et deux
+    par leçon.
+  - `generation/repository/GenerationRepository.java` : colonnes explicites,
+    `summaries` remplace `list` (cours, session, état du contenu et premier
+    job échoué en une requête), `current` aligné sur l'index unique.
+  - `generation/repository/CourseMaterialRepository.java` : état du cours
+    lu dans la vue, modules, leçons, exercices et quiz insérés en une
+    instruction par `jsonb_to_recordset`, entrée de `lesson_plan` sans
+    jointure aux leçons.
+  - `generation/repository/GenerationTrackingRepository.java` et
+    `generation/service/GenerationTrackingService.java` : événements filtrés
+    sur le propriétaire.
+  - `generation/service/GenerationQueryService.java` : liste sans N+1.
+  - `generation/repository/RateLimitRepository.java` ajouté et
+    `generation/config/GenerationRateLimit.java` modifié : SQL déplacé dans
+    un repository, seules les méthodes POST, PUT, PATCH et DELETE consomment
+    le budget.
+  - `generation/repository/RetentionRepository.java`,
+    `generation/config/RetentionProperties.java` et
+    `generation/maintenance/GenerationRetention.java` ajoutés : purge
+    planifiée par lots (`skip locked`).
+  - `src/main/resources/sql/generation-tracking.sql` : utilise
+    `lesson_has_content`.
+  - `db/migration/V023__query_aligned_indexes.sql` ajouté : index des clés
+    étrangères, index de listes par `updated_at`, index des jobs actifs et
+    de l'inbox, suppression des index redondants ou inutilisés.
+  - `db/migration/V024__schema_consistency.sql` ajouté : fonction
+    `lesson_has_content` et vue réécrite, `timestamptz` pour les tables de
+    contenu, clé étrangère composite `(request_id, owner_id)`, contraintes
+    de vocabulaire, triggers de révision par instruction.
+  - `db/migration/V025__drop_unused_columns.sql` ajouté.
+  - `application.yaml`, `application-dev.yaml`, `application-test.yaml` :
+    configuration JPA retirée, verrou Flyway de session, section
+    `app.generation.retention` (coupée en test).
+  - `pom.xml` : `spring-boot-starter-data-jpa` remplacé par
+    `spring-boot-starter-jdbc` (aucune entité JPA).
+  - `src/test/java/com/courseai/api/catalog/CatalogQueryTests.java` ajouté.
+  - `backend/README.md` : migrations V023 à V025 et rétention.
+- **Décisions.**
+  - La purge vit dans l'API : le worker n'ouvre plus de connexion
+    PostgreSQL (recommandation de l'audit, retenue par le coordinateur).
+  - Les contraintes de vocabulaire restent `NOT VALID` avec un
+    avertissement si des lignes anciennes portent d'autres valeurs, pour ne
+    pas bloquer un déploiement.
+  - Non appliqués : suppression des valeurs d'enum inutilisées de
+    `course_generation_status` (reconstruction du type nécessaire), index
+    trigramme pour la recherche (inutile tant que le filtre propriétaire
+    est sélectif), verrou global de capacité conservé (il garantit la
+    limite de jobs en attente). La couche PostgreSQL du worker Go
+    (`internal/db`, `sqlc.yaml`, `infrastructure/postgres`, `jobs`) n'est
+    pas retirée ; elle ne suit plus le schéma.
+- **Vérifications.** `./mvnw test` avec JDK 25 et Testcontainers
+  (PostgreSQL 19) : 21 tests verts, dont les 14 existants et 7 nouveaux.
+  Migration testée aussi sur une base remplie jusqu'à V022 puis montée à
+  V025 : conversion UTC conservée, contrainte sur un statut inconnu laissée
+  `NOT VALID` avec avertissement, index valides.
+- **Limites.** Aucun commit ni push. L'OpenAPI déclare toujours un 429
+  possible sur quelques GET, qui ne sont plus limités. Les tests Go du
+  worker n'ont pas été lancés.
+
+## 2026-12-20T17:20:00+01:00 — Retirer les statuts de cours inutilisés et la couche PostgreSQL du worker
+
+- **Auteur.** Claude (Opus 5.5), session Claude Code du projet CourseAi.
+- **Motif et résultat.** Le demandeur a demandé de retirer les valeurs
+  d'enum inutilisées et la couche PostgreSQL du worker Go, laissées de côté
+  par l'entrée précédente. `course_generation_status` ne garde que les cinq
+  statuts écrits par l'API et le worker ne contient plus de code, de
+  configuration ni de dépendance PostgreSQL.
+- **Fichiers.**
+  - `backend/api/src/main/resources/db/migration/V026__drop_unused_course_statuses.sql`
+    ajouté : reconstruction du type sans `analysis_pending`,
+    `analysis_completed`, `architecture_generating`, `structure_generated`,
+    `lessons_generated` ; défaut de `courses.status` à `lessons_generating`.
+  - `V025__drop_unused_columns.sql` : commentaire renvoyant à V026 (V025
+    n'a pas encore été déployée).
+  - `CatalogModels.java`, `static/openapi.json`,
+    `frontend/src/shared/api/schema.gen.ts` : liste des statuts de cours
+    réduite.
+  - `CatalogQueryTests.java` : test du type, du défaut et du filtre.
+  - Worker supprimé : `internal/db/**`, `internal/infrastructure/postgres/**`,
+    `internal/infrastructure/jobs/**`, `internal/infrastructure/clock/**`,
+    `internal/application/services/**`, `internal/application/jobqueue/**`,
+    les fichiers `contract` de dépôts, jobs, livraison outbox, suivi,
+    historique, pagination et erreurs, `tests/integration/**`,
+    `tests/testkit/**`, `sqlc.yaml`, `internal/config/requirements*.go`.
+  - Worker modifié : `internal/config/config.go`, `sqs.go` et leurs tests
+    (configuration du seul worker SQS, `Load()` remplace `LoadAPI`,
+    `LoadWorker`, `LoadQueueWorker` et `LoadDatabase`) ;
+    `internal/infrastructure/sqs/broker.go` et son test (protocole de
+    livraison v1 `Publish`/`Receive` retiré) ;
+    `internal/shared/diagnostic/error.go` (code `postgres_*` retiré) ;
+    `cmd/worker/app.go`, `health.go`, `runtime_test.go` ;
+    `internal/domain/statuses.go`, `course.go` et leurs tests ;
+    `tests/architecture/dependencies_test.go` (interdit tout pilote de base) ;
+    `go.mod`/`go.sum` (`go mod tidy` retire pgx) ; `Makefile` (cibles sqlc
+    et intégration retirées) ; `.env.example` ; `README.md`.
+  - `scripts/start-sqs-worker.ps1` : `GENERATION_QUEUE_TRANSPORT` retiré.
+  - `backend/README.md` : V026 et absence de variables de base pour le worker.
+- **Décisions.**
+  - Les anciens statuts restants sont convertis vers l'étape courante la
+    plus proche (`lessons_generated` vers `content_generating`, les autres
+    vers `lessons_generating`) plutôt que de faire échouer la migration.
+  - Le worker n'accepte plus que le transport SQS : `GENERATION_QUEUE_TRANSPORT`,
+    `GENERATION_WORKER_ENABLED`, `DATABASE_URL`, `DB_*` et les réglages de
+    rétention, reprise et réconciliation du worker sont ignorés. Les deux
+    files sont validées au chargement.
+  - Le domaine Go garde ses agrégats (cours, demande, questionnaire), utilisés
+    comme modèles d'échange ; seule la machine d'états des cours suit les
+    statuts retirés. Le reste du code de domaine propre à l'ancien
+    orchestrateur n'est pas nettoyé dans ce lot.
+- **Vérifications.** `go vet ./...` et `go test -count=1 ./...` dans
+  `backend/workers` : verts. `./mvnw test` (JDK 25, Testcontainers) :
+  22 tests verts. Montée testée sur une base V025 contenant six cours aux
+  statuts anciens et actuels : conversion attendue, type et défaut corrects.
+- **Limites.** Aucun commit ni push. Déployer la migration avant de servir
+  un frontend qui filtrerait encore sur un ancien statut. Les `.env` locaux
+  qui gardent des variables retirées restent valides.

@@ -10,9 +10,7 @@ SELECT jsonb_build_object(
     'id', m.id, 'title', m.title, 'order', m.module_order,
     'lessons', COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'id', l.id, 'title', l.title, 'order', l.lesson_order,
-      'hasContent', (COALESCE(btrim(l.content_markdown), '') <> ''
-        OR EXISTS (SELECT 1 FROM lesson_exercises e WHERE e.lesson_id = l.id)
-        OR EXISTS (SELECT 1 FROM lesson_quizzes q WHERE q.lesson_id = l.id))
+      'hasContent', lesson_has_content(l.id, l.content_markdown)
     ) ORDER BY l.lesson_order) FROM lessons l WHERE l.module_id = m.id), '[]'::jsonb)
   ) ORDER BY m.module_order) FROM modules m WHERE m.course_id = c.id), '[]'::jsonb),
   'operations', COALESCE((SELECT jsonb_agg(jsonb_build_object(

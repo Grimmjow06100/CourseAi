@@ -149,7 +149,6 @@ if ($Service -eq 'api') {
 # SQS loads its emulator credentials explicitly from the files above.
 Invoke-WithProcessSettings @{
     COURSE_AI_ENV_FILE = Join-Path $root 'backend/workers/.env'
-    GENERATION_QUEUE_TRANSPORT = 'sqs'
     GENERATION_SQS_ENDPOINT = $endpoint
     GENERATION_SQS_REGION = $region
     GENERATION_SQS_CA_FILE = $caFile

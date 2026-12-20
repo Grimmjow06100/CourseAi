@@ -9,35 +9,7 @@ import (
 	"time"
 )
 
-func TestLoadAPIPopulatesNestedConfiguration(t *testing.T) {
-	setAPIEnvironment(t)
-	t.Setenv("APP_ENV", "production")
-	t.Setenv("PORT", "9090")
-	t.Setenv("HTTP_READ_TIMEOUT", "12s")
-	t.Setenv("CORS_ALLOWED_ORIGINS", " https://app.example.com,https://admin.example.com ")
-	t.Setenv("GENERATION_MAX_PENDING_JOBS", "750")
-
-	// Worker-only settings must not be parsed by the API process.
-	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "invalid-and-unused")
-	t.Setenv("GENERATION_WORKER_CONCURRENCY", "invalid-and-unused")
-	t.Setenv("GENERATION_QUEUE_TRANSPORT", "invalid-and-unused")
-
-	cfg, err := LoadAPI()
-	if err != nil {
-		t.Fatalf("LoadAPI() error = %v", err)
-	}
-	if cfg.HTTP.Address != ":9090" || cfg.HTTP.ReadTimeout != 12*time.Second {
-		t.Fatalf("unexpected HTTP config: %+v", cfg.HTTP)
-	}
-	if len(cfg.HTTP.AllowedOrigins) != 2 || cfg.Cognito.ClientID != "test-client" {
-		t.Fatalf("unexpected API security config: HTTP=%+v Cognito=%+v", cfg.HTTP, cfg.Cognito)
-	}
-	if cfg.Generation.Queue.MaxPendingJobs != 750 || cfg.Database.MaxConnections != 10 {
-		t.Fatalf("unexpected nested config: %+v", cfg)
-	}
-}
-
-func TestLoadWorkerPopulatesNestedConfiguration(t *testing.T) {
+func TestLoadPopulatesWorkerConfiguration(t *testing.T) {
 	setWorkerEnvironment(t)
 	t.Setenv("PORT", "9010")
 	t.Setenv("GENERATION_WORKER_CONCURRENCY", "2")
@@ -45,134 +17,90 @@ func TestLoadWorkerPopulatesNestedConfiguration(t *testing.T) {
 	t.Setenv("GENERATION_JOB_LEASE_DURATION", "2s")
 	t.Setenv("GENERATION_JOB_HEARTBEAT_INTERVAL", "200ms")
 	t.Setenv("GENERATION_JOB_DEFAULT_TIMEOUT", "4s")
-	t.Setenv("GENERATION_JOB_REAPER_INTERVAL", "500ms")
-	t.Setenv("GENERATION_JOB_RETRY_BASE_DELAY", "30ms")
-	t.Setenv("GENERATION_JOB_RETRY_MAX_DELAY", "1s")
 
-	// API-only settings must not be parsed by the worker process.
-	t.Setenv("HTTP_READ_TIMEOUT", "invalid-and-unused")
+	// Settings of the former PostgreSQL worker are ignored.
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("DB_MAX_CONNS", "invalid-and-unused")
 
-	cfg, err := LoadWorker()
+	cfg, err := Load()
 	if err != nil {
-		t.Fatalf("LoadWorker() error = %v", err)
+		t.Fatalf("Load() error = %v", err)
 	}
 	if cfg.Worker.HealthAddress != ":9010" || cfg.Worker.Concurrency != 2 || cfg.Worker.PollInterval != 20*time.Millisecond {
 		t.Fatalf("unexpected worker config: %+v", cfg.Worker)
 	}
-	if cfg.OpenAI.Model != "test-model" || cfg.Generation.Queue.MaxPendingJobs != 500 {
-		t.Fatalf("unexpected worker provider or queue configuration: model=%q", cfg.OpenAI.Model)
+	if cfg.OpenAI.Model != "test-model" || cfg.SQS.ResultQueueURL == "" {
+		t.Fatalf("unexpected provider or queue configuration: %+v", cfg)
 	}
 }
 
-func TestTelemetryConfigurationForBothServices(t *testing.T) {
-	setAPIEnvironment(t)
+func TestTelemetryConfiguration(t *testing.T) {
 	setWorkerEnvironment(t)
 	t.Setenv("TELEMETRY_ENABLED", "true")
 	t.Setenv("OTEL_LOGS_EXPORTER", "none")
 	t.Setenv("OTEL_TRACES_SAMPLER_ARG", "0.25")
-	for _, load := range []func() (Config, error){LoadAPI, LoadWorker} {
-		cfg, err := load()
-		if err != nil || cfg.Telemetry != (TelemetryConfig{Enabled: true, LogsExporter: "none", TraceSampleRatio: 0.25}) {
-			t.Fatalf("unexpected telemetry configuration: %+v, %v", cfg.Telemetry, err)
-		}
+	cfg, err := Load()
+	if err != nil || cfg.Telemetry != (TelemetryConfig{Enabled: true, LogsExporter: "none", TraceSampleRatio: 0.25}) {
+		t.Fatalf("unexpected telemetry configuration: %+v, %v", cfg.Telemetry, err)
 	}
 	t.Setenv("OTEL_TRACES_SAMPLER_ARG", "2")
-	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "OTEL_TRACES_SAMPLER_ARG") {
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OTEL_TRACES_SAMPLER_ARG") {
 		t.Fatalf("expected invalid trace sampling ratio: %v", err)
 	}
 }
 
-func TestExplicitAddressesOverridePort(t *testing.T) {
-	setAPIEnvironment(t)
-	t.Setenv("PORT", "9090")
-	t.Setenv("HTTP_ADDR", ":7070")
-	apiConfig, err := LoadAPI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if apiConfig.HTTP.Address != ":7070" {
-		t.Fatalf("API address = %q, want :7070", apiConfig.HTTP.Address)
-	}
-
+func TestExplicitHealthAddressOverridesPort(t *testing.T) {
 	setWorkerEnvironment(t)
 	t.Setenv("PORT", "9010")
 	t.Setenv("WORKER_HEALTH_ADDR", ":9011")
-	workerConfig, err := LoadWorker()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if workerConfig.Worker.HealthAddress != ":9011" {
-		t.Fatalf("worker health address = %q, want :9011", workerConfig.Worker.HealthAddress)
+	if cfg.Worker.HealthAddress != ":9011" {
+		t.Fatalf("worker health address = %q, want :9011", cfg.Worker.HealthAddress)
 	}
 }
 
-func TestLoadAPIRejectsUnsafeProductionOrigin(t *testing.T) {
-	setAPIEnvironment(t)
-	t.Setenv("APP_ENV", "production")
-	t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
-	if _, err := LoadAPI(); err == nil {
-		t.Fatal("expected an HTTP production origin to be rejected")
-	}
-}
-
-func TestLoadAPIValidatesCognitoIssuer(t *testing.T) {
-	for _, test := range []struct {
-		name, issuer, environment string
-		valid                     bool
-	}{
-		{"public issuer", "https://issuer.example/pool", "production", true},
-		{"development loopback", "http://127.0.0.1:9229/pool", "development", true},
-		{"production loopback", "http://localhost:9229/pool", "production", false},
-		{"remote cleartext", "http://issuer.example/pool", "development", false},
-		{"query", "https://issuer.example/pool?key=other", "development", false},
-		{"blank", "", "development", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			setAPIEnvironment(t)
-			t.Setenv("APP_ENV", test.environment)
-			t.Setenv("CORS_ALLOWED_ORIGINS", "https://app.example.com")
-			t.Setenv("COGNITO_ISSUER", test.issuer)
-			if _, err := LoadAPI(); (err == nil) != test.valid {
-				t.Fatalf("LoadAPI() error = %v, valid = %t", err, test.valid)
-			}
-		})
-	}
-}
-
-func TestLoadWorkerRejectsInvalidExecutionConfiguration(t *testing.T) {
+func TestLoadRejectsInvalidExecutionConfiguration(t *testing.T) {
 	tests := []struct{ key, value string }{
-		{"GENERATION_MAX_PENDING_JOBS", "0"},
-		{"GENERATION_WORKER_ENABLED", "false"},
 		{"GENERATION_WORKER_CONCURRENCY", "0"},
+		{"GENERATION_WORKER_CONCURRENCY", "many"},
 		{"OPENAI_API_KEY", ""},
 		{"OPENAI_MODEL", " "},
 		{"PROMPTS_DIR", " "},
 		{"OPENAI_MAX_OUTPUT_TOKENS", "255"},
 		{"OPENAI_MAX_RETRIES", "2"},
+		{"GENERATION_SQS_QUEUE_URL", ""},
+		{"SQS_RESULT_QUEUE_URL", ""},
+		{"SQS_RESULT_QUEUE_URL", "https://sqs.us-east-1.amazonaws.com/123456789012/jobs"},
 	}
 	for _, test := range tests {
 		t.Run(test.key+test.value, func(t *testing.T) {
 			setWorkerEnvironment(t)
 			t.Setenv(test.key, test.value)
-			if _, err := LoadWorker(); err == nil {
+			if _, err := Load(); err == nil {
 				t.Fatal("expected configuration rejection")
 			}
 		})
 	}
 }
 
-func TestLoadRejectsMalformedTaggedValue(t *testing.T) {
-	setAPIEnvironment(t)
-	t.Setenv("DB_MAX_CONNS", "many")
-	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "MaxConnections") {
-		t.Fatalf("error = %v, want tagged parse error", err)
+func TestLoadUsesSelectedEnvironmentFile(t *testing.T) {
+	setWorkerEnvironment(t)
+	path := filepath.Join(t.TempDir(), "worker.env")
+	if err := os.WriteFile(path, []byte("OPENAI_MODEL=file-model\nGENERATION_WORKER_CONCURRENCY=9\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-}
+	t.Setenv("COURSE_AI_ENV_FILE", path)
+	t.Setenv("GENERATION_WORKER_CONCURRENCY", "2")
 
-func TestLoadDatabaseRequiresURL(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
-	if _, err := LoadDatabase(); err == nil {
-		t.Fatal("expected DATABASE_URL to be required")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OpenAI.Model != "test-model" || cfg.Worker.Concurrency != 2 {
+		t.Fatalf("model = %q, concurrency = %d", cfg.OpenAI.Model, cfg.Worker.Concurrency)
 	}
 }
 
@@ -237,24 +165,6 @@ func TestLoadDotEnvAcceptsMissingFileAndRejectsMalformedLines(t *testing.T) {
 	}
 }
 
-func TestLoadWorkerUsesSelectedEnvironmentFile(t *testing.T) {
-	setWorkerEnvironment(t)
-	path := filepath.Join(t.TempDir(), "worker.env")
-	if err := os.WriteFile(path, []byte("OPENAI_MODEL=file-model\nGENERATION_WORKER_CONCURRENCY=9\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("COURSE_AI_ENV_FILE", path)
-	t.Setenv("GENERATION_WORKER_CONCURRENCY", "2")
-
-	cfg, err := LoadWorker()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.OpenAI.Model != "test-model" || cfg.Worker.Concurrency != 2 {
-		t.Fatalf("model = %q, concurrency = %d", cfg.OpenAI.Model, cfg.Worker.Concurrency)
-	}
-}
-
 func TestLoadSectionsUsesServiceFileWhenLocalFileIsAbsent(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -274,26 +184,16 @@ func TestLoadSectionsUsesServiceFileWhenLocalFileIsAbsent(t *testing.T) {
 	}
 }
 
-func setAPIEnvironment(t *testing.T) {
-	t.Helper()
-	t.Setenv("DATABASE_URL", "postgresql://course_ai:secret@localhost:5433/course_ai?sslmode=disable")
-	t.Setenv("COGNITO_ISSUER", "https://issuer.example/pool")
-	t.Setenv("COGNITO_CLIENT_ID", "test-client")
-	for _, key := range []string{"PORT", "HTTP_ADDR", "APP_ENV", "CORS_ALLOWED_ORIGINS"} {
-		t.Setenv(key, "")
-	}
-}
-
 func setWorkerEnvironment(t *testing.T) {
 	t.Helper()
-	t.Setenv("GENERATION_QUEUE_TRANSPORT", TransportPostgres)
-	t.Setenv("DATABASE_URL", "postgresql://course_ai:secret@localhost:5433/course_ai?sslmode=disable")
+	t.Setenv("GENERATION_SQS_REGION", "us-east-1")
+	t.Setenv("GENERATION_SQS_QUEUE_URL", "https://sqs.us-east-1.amazonaws.com/123456789012/jobs")
+	t.Setenv("SQS_RESULT_QUEUE_URL", "https://sqs.us-east-1.amazonaws.com/123456789012/results")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	t.Setenv("OPENAI_MODEL", "test-model")
 	t.Setenv("OPENAI_MAX_OUTPUT_TOKENS", "12000")
 	t.Setenv("PROMPTS_DIR", "./prompts")
-	t.Setenv("GENERATION_WORKER_ENABLED", "true")
-	for _, key := range []string{"PORT", "WORKER_HEALTH_ADDR"} {
+	for _, key := range []string{"PORT", "WORKER_HEALTH_ADDR", "GENERATION_SQS_ENDPOINT", "GENERATION_SQS_CA_FILE", "GENERATION_SQS_CREDENTIALS_FILE"} {
 		t.Setenv(key, "")
 	}
 }

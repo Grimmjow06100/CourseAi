@@ -3297,12 +3297,7 @@
       "CourseStatus": {
         "type": "string",
         "enum": [
-          "analysis_pending",
-          "analysis_completed",
-          "architecture_generating",
-          "structure_generated",
           "lessons_generating",
-          "lessons_generated",
           "content_generating",
           "completed",
           "failed",

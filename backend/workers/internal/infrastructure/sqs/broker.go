@@ -4,32 +4,21 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
-	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
-	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
-	"github.com/google/uuid"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
 
 const (
-	wireVersion     = 1
-	maxMessageBytes = 256
 	longPollSeconds = 20
 	receiveTimeout  = 25 * time.Second
 	maxVisibility   = 12 * time.Hour
@@ -48,18 +37,7 @@ type Broker struct {
 	visibility int32
 }
 
-var _ contract.JobBroker = (*Broker)(nil)
-
-type envelope struct {
-	Version     int       `json:"version"`
-	JobID       uuid.UUID `json:"jobId"`
-	DispatchSeq int64     `json:"dispatchSeq"`
-}
-
 func New(ctx context.Context, cfg config.SQSConfig, visibility time.Duration) (*Broker, error) {
-	if cfg.Transport != config.TransportSQS {
-		return nil, errors.New("SQS broker requires the sqs transport")
-	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -116,78 +94,6 @@ func emulatorConfig(ctx context.Context, cfg config.SQSConfig) (aws.Config, erro
 		Credentials: credentials.NewStaticCredentialsProvider(identity.AccessKeyID, identity.SecretAccessKey, identity.SessionToken),
 		HTTPClient:  httpClient,
 	}, nil
-}
-
-func (b *Broker) Publish(ctx context.Context, delivery contract.JobDelivery) (err error) {
-	if delivery.JobID == uuid.Nil || delivery.DispatchSeq <= 0 {
-		return errors.New("cannot publish an invalid generation delivery")
-	}
-	body, err := json.Marshal(envelope{Version: wireVersion, JobID: delivery.JobID, DispatchSeq: delivery.DispatchSeq})
-	if err != nil {
-		return err
-	}
-	ctx, finish := b.observe(ctx, "send", "send", trace.SpanKindProducer)
-	defer func() { finish(err) }()
-	input := &awssqs.SendMessageInput{QueueUrl: b.queueURL, MessageBody: aws.String(string(body))}
-	if parent := observability.TraceParent(ctx); parent != "" {
-		input.MessageAttributes = map[string]sqstypes.MessageAttributeValue{
-			observability.TraceParentKey: {DataType: aws.String("String"), StringValue: aws.String(parent)},
-		}
-	}
-	sent, err := b.client.SendMessage(ctx, input)
-	if sent != nil && sent.MessageId != nil {
-		trace.SpanFromContext(ctx).SetAttributes(attribute.String("messaging.message.id", *sent.MessageId))
-	}
-	return classifyRequestError(err)
-}
-
-func (b *Broker) Receive(ctx context.Context) (_ *contract.JobMessage, err error) {
-	ctx, cancel := context.WithTimeout(ctx, receiveTimeout)
-	defer cancel()
-	ctx, finish := b.observe(ctx, "receive", "receive", trace.SpanKindClient)
-	defer func() { finish(err) }()
-	result, err := b.client.ReceiveMessage(ctx, &awssqs.ReceiveMessageInput{
-		QueueUrl:                    b.queueURL,
-		MaxNumberOfMessages:         1,
-		VisibilityTimeout:           b.visibility,
-		WaitTimeSeconds:             longPollSeconds,
-		MessageAttributeNames:       []string{observability.TraceParentKey},
-		MessageSystemAttributeNames: []sqstypes.MessageSystemAttributeName{sqstypes.MessageSystemAttributeNameApproximateReceiveCount},
-	})
-	if err != nil || len(result.Messages) == 0 {
-		return nil, classifyRequestError(err)
-	}
-	message := result.Messages[0]
-	receipt := aws.ToString(message.ReceiptHandle)
-	if receipt == "" {
-		return nil, errors.New("SQS message has no receipt handle")
-	}
-	delivery, valid := decodeDelivery(aws.ToString(message.Body))
-	parent := aws.ToString(message.MessageAttributes[observability.TraceParentKey].StringValue)
-	if sc := observability.ParseTraceParent(parent); sc.IsValid() {
-		trace.SpanFromContext(ctx).AddLink(trace.Link{SpanContext: sc})
-	} else {
-		parent = ""
-	}
-	receiveCount, _ := strconv.Atoi(message.Attributes[string(sqstypes.MessageSystemAttributeNameApproximateReceiveCount)])
-	return &contract.JobMessage{Delivery: delivery, Receipt: receipt, Invalid: !valid, TraceParent: parent, ReceiveCount: receiveCount}, nil
-}
-
-func decodeDelivery(body string) (contract.JobDelivery, bool) {
-	if len(body) > maxMessageBytes {
-		return contract.JobDelivery{}, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(body))
-	decoder.DisallowUnknownFields()
-	var wire envelope
-	if err := decoder.Decode(&wire); err != nil || wire.Version != wireVersion ||
-		wire.JobID == uuid.Nil || wire.DispatchSeq <= 0 {
-		return contract.JobDelivery{}, false
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return contract.JobDelivery{}, false
-	}
-	return contract.JobDelivery{JobID: wire.JobID, DispatchSeq: wire.DispatchSeq}, true
 }
 
 func (b *Broker) Acknowledge(ctx context.Context, receipt string) (err error) {

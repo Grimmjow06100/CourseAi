@@ -3,6 +3,9 @@ spring:
     enabled: true
 
 app:
+  generation:
+    retention:
+      enabled: false
   security:
     cognito:
       issuer: https://cognito.example.test/pool

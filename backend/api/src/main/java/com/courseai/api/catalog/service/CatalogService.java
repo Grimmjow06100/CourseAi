@@ -2,8 +2,10 @@ package com.courseai.api.catalog.service;
 
 import com.courseai.api.catalog.repository.CatalogRepository;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 import com.courseai.api.common.http.ApiException;
@@ -34,7 +36,7 @@ public class CatalogService {
     public CourseDetail course(String owner, UUID id) {
         var course = requireCourse(owner, id);
         var summary = course.summary();
-        var modules = repository.modules(owner, id).stream().map(module -> moduleDetail(owner, module)).toList();
+        var modules = moduleDetails(owner, repository.modules(owner, id), repository.courseLessons(owner, id));
         var lessons = modules.stream().flatMap(module -> module.lessons().stream()).toList();
         long completed = lessons.stream().filter(LessonDetail::completed).count();
         int progress = lessons.isEmpty() ? 0 : (int) (completed * 100 / lessons.size());
@@ -56,20 +58,21 @@ public class CatalogService {
 
     public List<ModuleDetail> modules(String owner, UUID course) {
         requireCourse(owner, course);
-        return repository.modules(owner, course).stream().map(module -> moduleDetail(owner, module)).toList();
+        return moduleDetails(owner, repository.modules(owner, course), repository.courseLessons(owner, course));
     }
 
     public ModuleDetail module(String owner, UUID id) {
-        return moduleDetail(owner, requireModule(owner, id));
+        var module = requireModule(owner, id);
+        return moduleDetails(owner, List.of(module), repository.lessons(owner, id)).getFirst();
     }
 
     public List<LessonDetail> lessons(String owner, UUID module) {
         requireModule(owner, module);
-        return repository.lessons(owner, module).stream().map(this::lessonDetail).toList();
+        return lessonDetails(owner, repository.lessons(owner, module));
     }
 
     public LessonDetail lesson(String owner, UUID id) {
-        return lessonDetail(requireLesson(owner, id));
+        return lessonDetails(owner, List.of(requireLesson(owner, id))).getFirst();
     }
 
     @Transactional
@@ -81,13 +84,17 @@ public class CatalogService {
         if (!lesson.hasContent()) {
             throw ApiException.conflict("lesson_completion_not_ready", "lesson content must be generated before completion");
         }
-        repository.markComplete(owner, id);
-        return lesson(owner, id);
+        var stored = repository.markComplete(owner, id).orElseThrow(() -> ApiException.notFound("lesson"));
+        return new LessonDetail(lesson.id(), lesson.moduleId(), lesson.order(), lesson.title(), lesson.type(),
+                lesson.estimatedDurationMinutes(), lesson.learningGoal(), lesson.requiresDiagram(),
+                lesson.technicalKeywords(), lesson.contentMarkdown(), lesson.exercises(), lesson.quizzes(),
+                lesson.hasContent(), lesson.hasStructuredActivities(), true, stored.completedAt(), lesson.createdAt(),
+                stored.updatedAt());
     }
 
     public Solutions solutions(String owner, UUID lesson) {
         requireLesson(owner, lesson);
-        var quizzes = repository.quizzes(lesson).stream().map(quiz -> new QuizSolution(quiz.id(),
+        var quizzes = repository.quizzes(owner, List.of(lesson)).stream().map(quiz -> new QuizSolution(quiz.id(),
                 elements(quiz.questions()).map(q -> {
                     var answer = field(q, "answer", "Answer");
                     var answers = field(answer, "answers", "Answers");
@@ -96,7 +103,7 @@ public class CatalogService {
                                     answers.isArray() ? answers : JsonNodeFactory.instance.arrayNode()),
                             field(q, "correction", "Correction").asText(""));
                 }).toList())).toList();
-        return new Solutions(lesson, repository.exerciseSolutions(lesson), quizzes);
+        return new Solutions(lesson, repository.exerciseSolutions(owner, lesson), quizzes);
     }
 
     private Course requireCourse(String owner, UUID id) {
@@ -111,17 +118,33 @@ public class CatalogService {
         return repository.lesson(owner, id).orElseThrow(() -> ApiException.notFound("lesson"));
     }
 
-    private ModuleDetail moduleDetail(String owner, Module module) {
-        var lessons = repository.lessons(owner, module.id()).stream().map(this::lessonDetail).toList();
-        int duration = lessons.stream().mapToInt(LessonDetail::estimatedDurationMinutes).sum();
-        return new ModuleDetail(module.id(), module.courseId(), module.order(), module.title(), module.description(),
-                module.keyLearningPoints(), module.createdAt(), module.updatedAt(), duration, lessons,
-                !lessons.isEmpty() && lessons.stream().allMatch(LessonDetail::completed));
+    /** Builds module details from lessons already loaded for those modules, with two activity queries in total. */
+    private List<ModuleDetail> moduleDetails(String owner, List<Module> modules, List<Lesson> lessons) {
+        var byModule = lessonDetails(owner, lessons).stream()
+                .collect(Collectors.groupingBy(LessonDetail::moduleId, LinkedHashMap::new, Collectors.toList()));
+        return modules.stream().map(module -> {
+            var moduleLessons = byModule.getOrDefault(module.id(), List.of());
+            int duration = moduleLessons.stream().mapToInt(LessonDetail::estimatedDurationMinutes).sum();
+            return new ModuleDetail(module.id(), module.courseId(), module.order(), module.title(),
+                    module.description(), module.keyLearningPoints(), module.createdAt(), module.updatedAt(), duration,
+                    moduleLessons, !moduleLessons.isEmpty() && moduleLessons.stream().allMatch(LessonDetail::completed));
+        }).toList();
     }
 
-    private LessonDetail lessonDetail(Lesson lesson) {
-        var exercises = repository.exercises(lesson.id());
-        var quizzes = repository.quizzes(lesson.id()).stream().map(quiz -> new Quiz(quiz.id(), quiz.lessonId(),
+    /** Loads the exercises and quizzes of all the lessons at once and keeps the lessons' order. */
+    private List<LessonDetail> lessonDetails(String owner, List<Lesson> lessons) {
+        var ids = lessons.stream().map(Lesson::id).toList();
+        var exercises = repository.exercises(owner, ids).stream()
+                .collect(Collectors.groupingBy(Exercise::lessonId));
+        var quizzes = repository.quizzes(owner, ids).stream()
+                .collect(Collectors.groupingBy(CatalogRepository.QuizRow::lessonId));
+        return lessons.stream().map(lesson -> lessonDetail(lesson, exercises.getOrDefault(lesson.id(), List.of()),
+                quizzes.getOrDefault(lesson.id(), List.of()))).toList();
+    }
+
+    private static LessonDetail lessonDetail(Lesson lesson, List<Exercise> exercises,
+                                             List<CatalogRepository.QuizRow> rows) {
+        var quizzes = rows.stream().map(quiz -> new Quiz(quiz.id(), quiz.lessonId(),
                 quiz.type(), quiz.difficulty(), quiz.title(), quiz.objective(), elements(quiz.questions())
                 .map(question -> new Question(field(question, "order", "Order").asInt(),
                         field(question, "type", "Type").asText(), field(question, "question", "Question").asText(),

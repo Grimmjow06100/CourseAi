@@ -8,10 +8,6 @@ spring:
       arguments:
         - --env-file=../infrastructure/.env
       lifecycle-management: start-only
-  jpa:
-    properties:
-      hibernate:
-        "[format_sql]": true
   flyway:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
 

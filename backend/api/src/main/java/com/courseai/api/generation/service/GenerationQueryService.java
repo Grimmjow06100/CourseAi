@@ -77,7 +77,7 @@ public class GenerationQueryService {
         if (!PIPELINE.contains(filter)) {
             throw ApiException.badRequest("invalid status query parameter");
         }
-        var items = store.list(owner, filter, page).stream().map(this::summary).toList();
+        var items = store.summaries(owner, filter, page).stream().map(GenerationQueryService::summary).toList();
         return page.result(items, store.count(owner, filter));
     }
 
@@ -113,14 +113,17 @@ public class GenerationQueryService {
         return JobView.of(store.ownedJob(owner, id));
     }
 
-    private Summary summary(Request request) {
-        var course = courses.course(request.id()).orElse(null);
-        var session = requirementView(store.session(request.id()));
+    private static Summary summary(GenerationRepository.SummaryRow row) {
+        var request = row.request();
+        var session = requirementView(row.session());
         var title = value(session.draftBrief(), "Title");
-        return new Summary(request.attempt(), course != null && course.complete(), failure(request), request.id(),
-                course == null ? null : course.id(), request.prompt(), title, request.status(), session.status(),
-                course == null ? null : course.status(), request.step(), "out_of_scope".equals(session.status()),
-                action(request, session) != null, failureMessage(request), request.createdAt(), request.updatedAt());
+        var failure = row.failedJobStatus() == null || !Set.of("failed", "partial").contains(request.status()) ? null
+                : publicFailure(row.failedJobStatus(), row.failedJobErrorCode(), row.failedJobAttempts(),
+                        row.failedJobMaxAttempts());
+        return new Summary(request.attempt(), row.courseId() != null && row.contentComplete(), failure, request.id(),
+                row.courseId(), request.prompt(), title, request.status(), session.status(), row.courseStatus(),
+                request.step(), "out_of_scope".equals(session.status()), action(request, session) != null,
+                failureMessage(request), request.createdAt(), request.updatedAt());
     }
 
     private static RequirementsView requirementView(Session session) {
@@ -165,18 +168,22 @@ public class GenerationQueryService {
     }
 
     public static String publicFailure(Job job) {
-        if ("cancelled".equals(job.status())) {
+        return publicFailure(job.status(), job.lastErrorCode(), job.attemptCount(), job.maxAttempts());
+    }
+
+    private static String publicFailure(String status, String errorCode, int attempts, int maxAttempts) {
+        if ("cancelled".equals(status)) {
             return "cancelled";
         }
-        if (!Set.of("failed", "retry_scheduled").contains(job.status())) {
+        if (!Set.of("failed", "retry_scheduled").contains(status)) {
             return null;
         }
-        if (job.lastErrorCode() != null && Set.of("invalid_command", "invalid_api_key", "insufficient_quota", "model_not_found",
+        if (errorCode != null && Set.of("invalid_command", "invalid_api_key", "insufficient_quota", "model_not_found",
                 "invalid_request_error", "openai_http_400", "openai_http_401", "openai_http_403",
-                "openai_http_404").contains(job.lastErrorCode())) {
+                "openai_http_404").contains(errorCode)) {
             return "operator_action_required";
         }
-        return job.attemptCount() >= job.maxAttempts() ? "retry_exhausted" : "generation_failed";
+        return attempts >= maxAttempts ? "retry_exhausted" : "generation_failed";
     }
 
     private String failure(Request request) {

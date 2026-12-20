@@ -66,7 +66,7 @@ func NewCourseAt(params NewCourseParams, now time.Time) (Course, error) {
 		RequestID:               params.RequestID,
 		OwnerID:                 strings.TrimSpace(params.OwnerID),
 		Language:                params.Language,
-		Status:                  CourseStatusAnalysisCompleted,
+		Status:                  CourseStatusLessonsGenerating,
 		InitialUserPrompt:       normalizeText(params.InitialUserPrompt),
 		Title:                   normalizeText(params.Title),
 		Synopsis:                normalizeText(params.Synopsis),
@@ -176,22 +176,6 @@ func (c *Course) TransitionTo(next CourseGenerationStatus) error {
 	return nil
 }
 
-func (c *Course) MarkArchitectureGenerating() error {
-	return c.TransitionTo(CourseStatusArchitectureGenerating)
-}
-
-func (c *Course) MarkArchitectureGenerated() error {
-	return c.TransitionTo(CourseStatusStructureGenerated)
-}
-
-func (c *Course) MarkLessonsGenerating() error {
-	return c.TransitionTo(CourseStatusLessonsGenerating)
-}
-
-func (c *Course) MarkLessonsGenerated() error {
-	return c.TransitionTo(CourseStatusLessonsGenerated)
-}
-
 func (c *Course) MarkContentGenerating() error {
 	return c.TransitionTo(CourseStatusContentGenerating)
 }
@@ -225,7 +209,7 @@ func (c *Course) RestartGenerationFromFailure(next CourseGenerationStatus) error
 		return fmt.Errorf("%w: course is not failed", ErrInvalidStatusTransition)
 	}
 	switch next {
-	case CourseStatusStructureGenerated, CourseStatusLessonsGenerating, CourseStatusLessonsGenerated, CourseStatusContentGenerating:
+	case CourseStatusLessonsGenerating, CourseStatusContentGenerating:
 		c.Status = next
 		c.UpdatedAt = time.Now()
 		return nil

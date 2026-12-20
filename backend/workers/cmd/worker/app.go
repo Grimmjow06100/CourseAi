@@ -22,7 +22,7 @@ import (
 )
 
 func run(logger *slog.Logger) error {
-	appConfig, err := config.LoadQueueWorker()
+	appConfig, err := config.Load()
 	if err != nil {
 		return observability.StartupError("configuration_failed", err)
 	}

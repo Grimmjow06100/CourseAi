@@ -98,7 +98,7 @@ public class GenerationTrackingService {
             throw ApiException.badRequest("invalid event cursor or limit");
         }
         store.owned(owner, id, false);
-        var rows = tracking.events(id, cursor, limit + 1);
+        var rows = tracking.events(owner, id, cursor, limit + 1);
         var items = rows.subList(0, Math.min(rows.size(), limit));
         return new EventPage(items, rows.size() > limit ? items.getLast().id() : null);
     }

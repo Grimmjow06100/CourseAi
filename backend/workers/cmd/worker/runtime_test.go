@@ -55,8 +55,8 @@ func TestWorkerStopsOnSignalAndUnexpectedExit(t *testing.T) {
 func TestWorkerHealthDoesNotExposeDetailsOrBusinessRoutes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var databaseErr error
-	h := healthHandler(ctx, func(context.Context) error { return databaseErr })
+	var dependencyErr error
+	h := healthHandler(ctx, func(context.Context) error { return dependencyErr })
 	check := func(path string, want int) {
 		t.Helper()
 		recorder := httptest.NewRecorder()
@@ -67,10 +67,10 @@ func TestWorkerHealthDoesNotExposeDetailsOrBusinessRoutes(t *testing.T) {
 	}
 	check("/health/ready", 200)
 	check("/api/courses", 404)
-	databaseErr = errors.New("secret database error")
+	dependencyErr = errors.New("secret dependency error")
 	check("/health/ready", 503)
 	check("/health/live", 200)
-	databaseErr = nil
+	dependencyErr = nil
 	cancel()
 	check("/health/ready", 503)
 }

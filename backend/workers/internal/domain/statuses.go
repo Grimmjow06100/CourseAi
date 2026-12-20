@@ -200,16 +200,11 @@ func (t QuizQuestionType) Validate() error {
 type CourseGenerationStatus string
 
 const (
-	CourseStatusAnalysisPending        CourseGenerationStatus = "analysis_pending"
-	CourseStatusAnalysisCompleted      CourseGenerationStatus = "analysis_completed"
-	CourseStatusArchitectureGenerating CourseGenerationStatus = "architecture_generating"
-	CourseStatusStructureGenerated     CourseGenerationStatus = "structure_generated"
-	CourseStatusLessonsGenerating      CourseGenerationStatus = "lessons_generating"
-	CourseStatusLessonsGenerated       CourseGenerationStatus = "lessons_generated"
-	CourseStatusContentGenerating      CourseGenerationStatus = "content_generating"
-	CourseStatusCompleted              CourseGenerationStatus = "completed"
-	CourseStatusFailed                 CourseGenerationStatus = "failed"
-	CourseStatusPartial                CourseGenerationStatus = "partial"
+	CourseStatusLessonsGenerating CourseGenerationStatus = "lessons_generating"
+	CourseStatusContentGenerating CourseGenerationStatus = "content_generating"
+	CourseStatusCompleted         CourseGenerationStatus = "completed"
+	CourseStatusFailed            CourseGenerationStatus = "failed"
+	CourseStatusPartial           CourseGenerationStatus = "partial"
 )
 
 func ParseCourseGenerationStatus(value string) (CourseGenerationStatus, error) {
@@ -222,12 +217,7 @@ func ParseCourseGenerationStatus(value string) (CourseGenerationStatus, error) {
 
 func (s CourseGenerationStatus) Validate() error {
 	switch s {
-	case CourseStatusAnalysisPending,
-		CourseStatusAnalysisCompleted,
-		CourseStatusArchitectureGenerating,
-		CourseStatusStructureGenerated,
-		CourseStatusLessonsGenerating,
-		CourseStatusLessonsGenerated,
+	case CourseStatusLessonsGenerating,
 		CourseStatusContentGenerating,
 		CourseStatusCompleted,
 		CourseStatusFailed, CourseStatusPartial:
@@ -250,27 +240,7 @@ func (s CourseGenerationStatus) CanTransitionTo(next CourseGenerationStatus) boo
 	}
 
 	allowedTransitions := map[CourseGenerationStatus][]CourseGenerationStatus{
-		CourseStatusAnalysisPending: {
-			CourseStatusAnalysisCompleted,
-			CourseStatusFailed,
-		},
-		CourseStatusAnalysisCompleted: {
-			CourseStatusArchitectureGenerating,
-			CourseStatusFailed,
-		},
-		CourseStatusArchitectureGenerating: {
-			CourseStatusStructureGenerated,
-			CourseStatusFailed,
-		},
-		CourseStatusStructureGenerated: {
-			CourseStatusLessonsGenerating,
-			CourseStatusFailed,
-		},
 		CourseStatusLessonsGenerating: {
-			CourseStatusLessonsGenerated,
-			CourseStatusFailed,
-		},
-		CourseStatusLessonsGenerated: {
 			CourseStatusContentGenerating,
 			CourseStatusFailed,
 		},

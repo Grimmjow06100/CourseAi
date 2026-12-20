@@ -8,13 +8,7 @@ import (
 	"strings"
 )
 
-const (
-	TransportPostgres = "postgres"
-	TransportSQS      = "sqs"
-)
-
 type SQSConfig struct {
-	Transport       string `env:"GENERATION_QUEUE_TRANSPORT" envDefault:"postgres"`
 	Region          string `env:"GENERATION_SQS_REGION" envDefault:"us-east-1"`
 	QueueURL        string `env:"GENERATION_SQS_QUEUE_URL"`
 	ResultQueueURL  string `env:"SQS_RESULT_QUEUE_URL"`
@@ -24,7 +18,6 @@ type SQSConfig struct {
 }
 
 func (c *SQSConfig) normalize() {
-	c.Transport = strings.ToLower(strings.TrimSpace(c.Transport))
 	c.Region = strings.TrimSpace(c.Region)
 	c.QueueURL = strings.TrimSpace(c.QueueURL)
 	c.ResultQueueURL = strings.TrimSpace(c.ResultQueueURL)
@@ -36,17 +29,11 @@ func (c *SQSConfig) normalize() {
 var awsRegionPattern = regexp.MustCompile(`^[a-z][a-z0-9-]+[0-9]$`)
 
 func (c SQSConfig) Validate() error {
-	switch c.Transport {
-	case TransportPostgres:
-		return nil
-	case TransportSQS:
-	default:
-		return errors.New("GENERATION_QUEUE_TRANSPORT must be postgres or sqs")
-	}
 	if !awsRegionPattern.MatchString(c.Region) {
 		return errors.New("GENERATION_SQS_REGION must be an AWS region identifier")
 	}
 	queue := sqsHTTPSURL(c.QueueURL)
+
 	if queue == nil || strings.Trim(queue.Path, "/") == "" || strings.HasSuffix(strings.TrimRight(queue.Path, "/"), ".fifo") {
 		return errors.New("GENERATION_SQS_QUEUE_URL must be an HTTPS URL for a Standard queue")
 	}
@@ -81,4 +68,20 @@ func sqsHTTPSURL(value string) *url.URL {
 		return nil
 	}
 	return u
+}
+
+// ValidateWorker checks the command queue and the distinct result queue the worker publishes to.
+func (c SQSConfig) ValidateWorker() error {
+	if c.ResultQueueURL == "" || c.ResultQueueURL == c.QueueURL {
+		return errors.New("SQS_RESULT_QUEUE_URL must be set and distinct from GENERATION_SQS_QUEUE_URL")
+	}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	result := c
+	result.QueueURL = c.ResultQueueURL
+	if err := result.Validate(); err != nil {
+		return errors.New("SQS_RESULT_QUEUE_URL: " + err.Error())
+	}
+	return nil
 }

@@ -87,7 +87,7 @@ autre environnement local.
 Fournir `DB_URL` au format JDBC, `DB_USERNAME`, `DB_PASSWORD`,
 `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, `CORS_ALLOWED_ORIGINS`, les deux URL
 SQS et la région. La configuration du worker précise les deux files et
-son fournisseur LLM. Les variables locales de certificat et d’identifiants
+son fournisseur LLM ; il ne reçoit aucune variable de base de données. Les variables locales de certificat et d’identifiants
 SQS ne sont utiles qu’avec l’émulateur HTTPS sur loopback.
 
 Utiliser une base vide pour une première installation. Pour reprendre
@@ -98,6 +98,24 @@ base à jour avant ce portage correspond à la version 20. L’activation
 automatique d’une baseline reste désactivée. Planifier le drainage des
 anciens jobs et des messages au format précédent avant le changement
 de files. Les anciennes commandes ne contiennent pas le contexte de calcul.
+
+La migration V023 construit ses index avec `CONCURRENTLY` : Flyway
+l’exécute hors transaction et utilise un verrou de session
+(`spring.flyway.postgresql.transactional-lock=false`). Si elle échoue,
+supprimer l’index `INVALID` restant avant de relancer. V025 supprime
+des colonnes inutilisées et leurs données. V026 reconstruit
+`course_generation_status` avec les seuls statuts écrits par l’API
+(`lessons_generating`, `content_generating`, `completed`, `failed`,
+`partial`) ; les cours restés sur un ancien statut passent à l’étape
+courante la plus proche.
+
+L’API purge elle-même l’historique de génération, toutes les heures et
+par lots : événements publics (90 jours), outbox publiée (7 jours), inbox
+des résultats (30 jours), commandes de reprise (7 jours) et budgets de
+limitation (1 jour). Les variables `GENERATION_RETENTION_*` ajustent ces
+durées et `GENERATION_RETENTION_ENABLED=false` coupe la purge. Une
+demande dont des événements ont été purgés passe `historyComplete` à
+`false`.
 
 En production, prévoir une DLQ par flux, les politiques IAM minimales
 pour chaque sens et des alarmes sur les files et les expirations de jobs.

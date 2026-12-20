@@ -24,12 +24,6 @@ func Code(err error) string {
 			return code
 		}
 	}
-	var database interface{ SQLState() string }
-	if errors.As(err, &database) {
-		if state := strings.ToLower(database.SQLState()); len(state) == 5 && validCode(state) {
-			return "postgres_" + state
-		}
-	}
 	var network net.Error
 	if errors.As(err, &network) && network.Timeout() {
 		return "network_timeout"

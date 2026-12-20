@@ -24,14 +24,11 @@ func testProductionDependencyDirection(t *testing.T, root, internalPrefix, legac
 	allowed := map[string][]string{
 		"domain":                  {"domain", "shared"},
 		"application/contract":    {"application/contract", "domain", "shared"},
-		"application/services":    {"application/services", "application/contract", "application/jobqueue", "domain", "shared"},
-		"application/jobqueue":    {"application/contract", "domain"},
-		"delivery":                {"delivery", "application/contract", "domain", "shared"},
-		"infrastructure":          {"infrastructure", "infrastructure/courseai", "application/contract", "domain", "shared", "config", "db"},
+		"infrastructure":          {"infrastructure", "infrastructure/courseai", "application/contract", "domain", "shared", "config"},
 		"infrastructure/courseai": {"infrastructure/courseai", "application/contract", "domain", "shared"},
 		"shared":                  {"shared"},
 	}
-	standardAndUUID := []string{"domain", "application/contract", "application/services", "application/jobqueue", "infrastructure/courseai", "shared"}
+	standardAndUUID := []string{"domain", "application/contract", "infrastructure/courseai", "shared"}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -53,8 +50,9 @@ func testProductionDependencyDirection(t *testing.T, root, internalPrefix, legac
 			if err != nil {
 				return err
 			}
-			if layer == "delivery" && strings.HasPrefix(importPath, "github.com/lestrrat-go/jwx/") {
-				t.Errorf("%s imports %s; verification belongs to infrastructure/cognito", relative, importPath)
+			// The API owns PostgreSQL; the worker only exchanges SQS messages.
+			if importPath == "database/sql" || strings.HasPrefix(importPath, "github.com/jackc/") {
+				t.Errorf("%s imports a database driver: %s", relative, importPath)
 			}
 			internalPath, internal := strings.CutPrefix(importPath, internalPrefix)
 			if strings.HasPrefix(importPath, legacyInternalPrefix) {
