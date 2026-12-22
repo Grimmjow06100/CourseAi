@@ -78,7 +78,7 @@ func RequirementsPromptInput(input contract.RequirementsAnalysisInput) (map[stri
 		PreviousAnalysis:             input.PreviousAnalysis,
 		RemainingQuestionnaireBudget: input.Session.RemainingQuestionnaireBudget(),
 	}
-	result, err := lowerCamelObject(payload)
+	result, err := jsonObject(payload)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func RequirementsPromptInput(input contract.RequirementsAnalysisInput) (map[stri
 	return result, nil
 }
 
-func lowerCamelObject(value any) (map[string]any, error) {
+func jsonObject(value any) (map[string]any, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil, fmt.Errorf("marshal prompt input: %w", err)
@@ -102,33 +102,7 @@ func lowerCamelObject(value any) (map[string]any, error) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return nil, fmt.Errorf("decode prompt input: %w", err)
 	}
-	return lowerCamelMap(decoded), nil
-}
-
-func lowerCamelMap(value map[string]any) map[string]any {
-	result := make(map[string]any, len(value))
-	for key, item := range value {
-		if key != "" && key[0] >= 'A' && key[0] <= 'Z' {
-			key = string(key[0]-'A'+'a') + key[1:]
-		}
-		result[key] = lowerCamelValue(item)
-	}
-	return result
-}
-
-func lowerCamelValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		return lowerCamelMap(typed)
-	case []any:
-		items := make([]any, len(typed))
-		for index, item := range typed {
-			items[index] = lowerCamelValue(item)
-		}
-		return items
-	default:
-		return value
-	}
+	return decoded, nil
 }
 
 // A field explicitly selected for clarification is unresolved, even when the

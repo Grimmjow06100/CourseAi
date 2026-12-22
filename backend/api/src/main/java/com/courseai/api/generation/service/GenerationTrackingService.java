@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import com.courseai.api.common.http.ApiException;
@@ -17,14 +16,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static com.courseai.api.generation.model.GenerationJson.*;
+import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Service
 @Transactional(readOnly = true)
 public class GenerationTrackingService {
 
-    private static final Set<String> ACTIVE = Set.of("queued", "running", "retry_scheduled");
     private static final List<String> PHASES = List.of("analysis", "architecture", "lesson_plan", "lesson_content", "finalize_course");
-    private static final List<String> PRIORITY = List.of("pending", "completed", "cancelled", "failed", "queued", "retry_scheduled", "running");
+    private static final List<JobStatus> PRIORITY = List.of(JobStatus.completed, JobStatus.cancelled, JobStatus.failed,
+            JobStatus.queued, JobStatus.retry_scheduled, JobStatus.running);
 
     public record Event(String id, int generationAttempt, UUID jobId, String kind, String status, UUID targetId,
                  Integer operationVersion, Integer attemptCount, Instant occurredAt) {}
@@ -54,20 +54,21 @@ public class GenerationTrackingService {
         boolean allPlans = !modules.isEmpty() && plans == modules.size();
         boolean contentComplete = result.path("contentComplete").asBoolean();
         boolean outOfScope = result.path("isOutOfScope").asBoolean();
-        String pipeline = result.path("pipelineStatus").asString();
+        var pipeline = PipelineStatus.valueOf(result.path("pipelineStatus").asString());
         int active = 0;
         int failed = 0;
         int completed = 0;
-        var stages = new HashMap<String, String>();
+        var stages = new HashMap<String, JobStatus>();
         for (var item : result.withArray("operations")) {
             var operation = (ObjectNode) item;
-            String state = operation.path("status").asString();
+            var state = JobStatus.valueOf(operation.path("status").asString());
             String kind = operation.path("kind").asString();
-            active += ACTIVE.contains(state) ? 1 : 0;
-            boolean terminalFailure = Set.of("failed", "cancelled").contains(state);
+            active += state.active() ? 1 : 0;
+            boolean terminalFailure = state == JobStatus.failed || state == JobStatus.cancelled;
             failed += terminalFailure ? 1 : 0;
-            completed += "completed".equals(state) ? 1 : 0;
-            boolean retryable = terminalFailure && !outOfScope && !Set.of("completed", "awaiting_clarification").contains(pipeline)
+            completed += state == JobStatus.completed ? 1 : 0;
+            boolean retryable = terminalFailure && !outOfScope && pipeline != PipelineStatus.completed
+                    && pipeline != PipelineStatus.awaiting_clarification
                     && !"operator_action_required".equals(operation.path("failureCode").asString());
             if ("lesson_content".equals(kind)) {
                 retryable &= allPlans && !availability.getOrDefault(operation.path("targetId").asString(), false);
@@ -103,23 +104,24 @@ public class GenerationTrackingService {
         return new EventPage(items, rows.size() > limit ? items.getLast().id() : null);
     }
 
-    private static String reconciliation(boolean complete, String pipeline, int active) {
-        if (complete && !"completed".equals(pipeline)) {
+    private static String reconciliation(boolean complete, PipelineStatus pipeline, int active) {
+        if (complete && pipeline != PipelineStatus.completed) {
             return "pending";
         }
-        return !complete && active == 0 && Set.of("queued", "running").contains(pipeline) ? "attention_required" : "none";
+        return !complete && active == 0 && (pipeline == PipelineStatus.queued || pipeline == PipelineStatus.running)
+                ? "attention_required" : "none";
     }
 
-    private static String phase(ObjectNode result, String kind, Map<String, String> states, boolean allPlans,
-                                boolean complete, String pipeline) {
-        String fallback = states.getOrDefault(kind, "pending");
+    private static String phase(ObjectNode result, String kind, Map<String, JobStatus> states, boolean allPlans,
+                                boolean complete, PipelineStatus pipeline) {
+        String fallback = states.containsKey(kind) ? states.get(kind).name() : "pending";
         return switch (kind) {
-            case "analysis" -> "awaiting_clarification".equals(pipeline) ? pipeline
+            case "analysis" -> pipeline == PipelineStatus.awaiting_clarification ? pipeline.name()
                     : !result.path("courseId").isNull() ? "completed" : fallback;
             case "architecture" -> result.path("modules").isEmpty() ? fallback : "completed";
             case "lesson_plan" -> allPlans ? "completed" : fallback;
             case "lesson_content" -> !allPlans ? "blocked" : complete ? "completed" : fallback;
-            case "finalize_course" -> "completed".equals(pipeline) ? "completed" : fallback;
+            case "finalize_course" -> pipeline == PipelineStatus.completed ? "completed" : fallback;
             default -> fallback;
         };
     }

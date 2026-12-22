@@ -1673,3 +1673,43 @@ supplémentaire.
 - **Décisions.** Code commité tel quel. Les fichiers `.env` restent ignorés par git.
 - **Vérifications.** `go build`, `go vet` et `go test ./...` dans `backend/workers` : verts. Suite Maven (JDK 25, Testcontainers, copie hors OneDrive) : 31 tests verts.
 - **Limites.** Frontend non testé (aucun changement). Aucun push.
+
+## 2026-12-22T18:13:23+01:00 — Confier la conversion de casse de GenerationJson à Apache Commons (Claude)
+
+- **Raison.** Demande du mainteneur : utiliser une bibliothèque externe pour convertir les noms d'une casse à l'autre dans `GenerationJson`.
+- **Fichiers** (sous `backend/api/`).
+  - `pom.xml` : `org.apache.commons:commons-text` 1.15.0 (propriété `commons-text.version`), qui apporte `commons-lang3`.
+  - `src/main/java/com/courseai/api/generation/model/GenerationJson.java` : `publicKey` découpe le nom avec `StringUtils.splitByCharacterTypeCamelCase` puis l'assemble avec `CaseUtils.toCamelCase`.
+  - `src/main/java/com/courseai/api/generation/model/TargetBriefJson.java` : cas particulier `referenceURL` retiré, la conversion générale donne déjà `referenceUrl`.
+  - `src/test/java/com/courseai/api/generation/GenerationJsonTests.java` (nouveau, 13 cas).
+- **Décisions.** Guava `CaseFormat` écarté : il découpe les sigles lettre par lettre (`ID` donne `iD`), et `SnakeCaseStrategy.translate` de Jackson 3, qui aurait pu les préparer, est protégé. Tous les sigles sont désormais normalisés, pas seulement `ID` en fin de nom, et le snake_case est accepté en entrée.
+- **Vérifications.** Suite Maven (JDK 25, Testcontainers, copie hors OneDrive) : 44 tests verts. Comparaison jetable de l'ancienne et de la nouvelle conversion sur 801 identifiants relevés dans le worker et l'API : hors snake_case, `ReferenceURL` est le seul nom de champ lu par l'API dont le résultat change, vers le nom du contrat.
+- **Limites.** Rien n'est commité.
+
+## 2026-12-22T18:45:32+01:00 — Typer les statuts de génération et refermer la validation des listes (Claude)
+
+- **Raison.** Le mainteneur a demandé de vérifier les DTO de `GenerationModels`, puis d'appliquer les quatre améliorations proposées.
+- **Fichiers** (sous `backend/api/` sauf mention contraire).
+  - `generation/model/GenerationModels.java` : enums `PipelineStatus`, `JobStatus`, `RequirementsStatus` et `ResultStatus` ; `@NotNull` sur les éléments de `Answers.answers`. `catalog/model/CatalogModels.java` : enum `CourseStatus`.
+  - `generation/service/GenerationService.java` : `@NotNull` sur les éléments de `RetryOperations.operations`.
+  - Chaînes de statut remplacées par ces enums dans les services `Generation{Service,Execution,QueryService,TrackingService}` et `RequirementsWorkflow`, les repositories `Generation`, `Dispatch`, `CourseMaterial` et `Catalog`, et `SqsGenerationTransport`.
+  - `application.yaml` : `spring.jackson.datatype.enum.fail-on-numbers-for-enums`. Sans lui, `0` était lu comme `analysis`.
+  - `static/openapi.json` : `cancelled` retiré du statut du questionnaire ; `frontend/src/shared/api/schema.gen.ts` régénéré.
+  - Tests : `StatusVocabularyTests` (nouveau), trois cas ajoutés à `GenerationFlowTests`, adaptation de `SqsGenerationTransportTests`, `WorkerResultJsonTests` et `CatalogQueryTests`.
+- **Décisions.** Constantes en minuscules comme `Kind` : le nom est la valeur JSON et SQL, donc aucune valeur échangée ne change. `CourseStatus` est dans `catalog`, dont `generation` dépend déjà. Les événements de suivi gardent des chaînes, car leur vocabulaire est plus large (`pipeline`, `superseded`). `StatusVocabularyTests` lit les sources Go voisines et demande donc le dépôt complet. Les annotations Jackson restent dans `com.fasterxml.jackson.annotation`, le paquet prévu par Jackson 3.
+- **Vérifications.** Suite Maven (JDK 25, Testcontainers, copie hors OneDrive, trois lots) : 49 tests verts. Frontend : `typecheck` et 8 tests verts. Worker non modifié.
+- **Limites.** Rien n'est commité. Une session stockée avec un statut inconnu, possible seulement si la contrainte de V024 est restée `NOT VALID`, ferait désormais échouer sa lecture ; la base de développement n'en contient pas. Constaté sans être corrigé : les erreurs 400 de validation ou de JSON illisible renvoient `{title, status, detail}` au lieu du `{code, message}` d'OpenAPI ; `ApiErrorAdvice` n'est pas utilisé pour elles, probablement à cause de `spring.mvc.problemdetails.enabled`. Le worker Go déclare encore `cancelled` pour le questionnaire.
+
+## 2026-12-22T18:57:00+01:00 — Un seul format de nom JSON, titre du suivi et corps des erreurs (Claude)
+
+- **Raison.** Demande du mainteneur : fixer une convention de nommage pour retirer les conversions de clés, puis corriger le titre vide du suivi et le format des erreurs 400.
+- **Fichiers.**
+  - Worker : tags `json` lowerCamelCase sur les types échangés de `internal/domain/` et `internal/contract/ai_generator.go` ; fonctions `lowerCamel*` retirées de `infrastructure/courseai/dto/analysis.go` et `architecture.go`.
+  - API : clés camelCase dans `RequirementsWorkflow`, `GenerationExecution`, `GenerationQueryService`, `CourseMaterialRepository` et `TargetBriefJson` ; `GenerationJson` lit le nom tel quel (`publicShape` et `publicKey` retirés) ; double lecture des quiz retirée de `CatalogService` ; `commons-text` retiré de `pom.xml`.
+  - `sql/generation-tracking.sql` : le titre se lit dans `confirmed_brief->>'title'`.
+  - `common/http/ApiErrorAdvice.java` étend `ResponseEntityExceptionHandler` et `spring.mvc.problemdetails` est retiré d'`application.yaml` : les erreurs levées par Spring MVC ont le corps `{code, message}` d'OpenAPI.
+  - Tests : `WorkerJsonNames` et `internal/contract/json_names_test.go` (nouveaux), `GenerationFlowTests`, `SqsGenerationTransportTests`, `TargetBriefJsonTests`, `WorkerResultJsonTests`, `result_worker_test.go`, `requirements_unlimited_test.go`. `GenerationJsonTests` supprimé avec la conversion qu'il testait.
+  - `backend/README.md` : convention de nommage.
+- **Décisions.** camelCase pour tout le JSON, sigles compris (`requestId`), snake_case pour SQL, valeurs d'enum inchangées. Cette entrée remplace celle de 18:13 sur Commons Text. Aucune migration : le mainteneur confirme que Course AI n'est pas déployé, la base de l'API n'est pas encore créée et l'émulateur SQS, arrêté, ne garde rien. Une base déjà remplie par l'API Java devrait convertir `requirements_sessions.payload`, `generation_analyses.payload` et `lesson_quizzes.questions`.
+- **Vérifications.** `go vet ./...` et `go test -count=1 ./...` dans `backend/workers` : verts. Suite Maven (JDK 25, Testcontainers, copie hors OneDrive) : 37 tests verts, soit 49 moins les 13 de `GenerationJsonTests`, plus un. Le titre du suivi avant la création du cours et les erreurs 400 et 415 sont testés.
+- **Limites.** L'API et le worker doivent être mis à jour ensemble. Les clés du prompt d'analyse changent pour les sigles (`iD` devient `id`) ; pas d'essai avec le fournisseur OpenAI réel. Frontend non relancé : ni OpenAPI ni les types générés ne changent dans ce lot. Aucun push.

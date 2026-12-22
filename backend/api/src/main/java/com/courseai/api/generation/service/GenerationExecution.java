@@ -1,11 +1,11 @@
 package com.courseai.api.generation.service;
 
+import com.courseai.api.catalog.model.CatalogModels.CourseStatus;
 import com.courseai.api.generation.repository.CourseMaterialRepository;
 import com.courseai.api.generation.repository.DispatchRepository;
 import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.time.Instant;
-import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -18,8 +18,6 @@ import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Service
 public class GenerationExecution {
-
-    private static final Set<String> ACTIVE = Set.of("queued", "running", "retry_scheduled");
 
     public record Reservation(DispatchRepository.Candidate candidate, UUID token, Command command, String traceParent) {}
 
@@ -49,22 +47,22 @@ public class GenerationExecution {
             return null;
         }
         var job = store.lockJob(candidate.job()).orElse(null);
-        if (!matches(request, job, candidate.sequence()) || !ACTIVE.contains(job.status())) {
+        if (!matches(request, job, candidate.sequence()) || !job.status().active()) {
             return null;
         }
         var token = UUID.randomUUID();
         if (!dispatch.reserve(candidate, token)) {
             return null;
         }
-        if (!"running".equals(job.status())) {
+        if (job.status() != JobStatus.running) {
             if (job.attemptCount() >= job.maxAttempts()) {
                 dispatch.markPublished(candidate, token);
                 return null;
             }
             dispatch.running(job, resultTimeoutSeconds);
         }
-        if ("queued".equals(request.status())) {
-            store.transition(request.id(), "running", job.kind().name(), null);
+        if (request.status() == PipelineStatus.queued) {
+            store.transition(request.id(), PipelineStatus.running, job.kind().name(), null);
         }
         if (job.kind() == Kind.module_content || job.kind() == Kind.finalize_course) {
             applyLocal(request, job);
@@ -88,10 +86,10 @@ public class GenerationExecution {
         if (job == null || !job.requestId().equals(request.id()) || job.kind() != result.kind()) {
             throw new IllegalArgumentException("result has an unknown job or kind");
         }
-        if (!matches(request, job, result.dispatchSeq()) || !"running".equals(job.status()) || !dispatch.receive(job)) {
+        if (!matches(request, job, result.dispatchSeq()) || job.status() != JobStatus.running || !dispatch.receive(job)) {
             return;
         }
-        if ("failed".equals(result.status())) {
+        if (result.status() == ResultStatus.failed) {
             fail(request, job, result.errorCode(), Boolean.TRUE.equals(result.retryable()));
             return;
         }
@@ -101,14 +99,14 @@ public class GenerationExecution {
                 for (var module : courses.createArchitecture(request, result.output())) {
                     enqueue(request, Kind.lesson_plan, module, job);
                 }
-                store.transition(request.id(), "running", "lesson_plan", null);
+                store.transition(request.id(), PipelineStatus.running, "lesson_plan", null);
             }
             case lesson_plan -> {
                 for (var lesson : courses.createLessonPlan(job.targetId(), result.output())) {
                     enqueue(request, Kind.lesson_content, lesson, job);
                 }
-                courses.updateStatus(request.id(), "content_generating");
-                store.transition(request.id(), "running", "lesson_content", null);
+                courses.updateStatus(request.id(), CourseStatus.content_generating);
+                store.transition(request.id(), PipelineStatus.running, "lesson_content", null);
             }
             case lesson_content -> courses.saveLessonContent(job.targetId(), result.output());
             default -> throw new IllegalArgumentException("non-compute job in worker result");
@@ -126,7 +124,7 @@ public class GenerationExecution {
             return;
         }
         var job = store.lockJob(candidate.job()).orElse(null);
-        if (matches(request, job, candidate.sequence()) && "running".equals(job.status())
+        if (matches(request, job, candidate.sequence()) && job.status() == JobStatus.running
                 && job.lockedUntil() != null && job.lockedUntil().isBefore(Instant.now())) {
             fail(request, job, "worker_result_timeout", true);
         }
@@ -135,9 +133,9 @@ public class GenerationExecution {
     private void applyAnalysis(Request request, JsonNode output) {
         var state = requirements.apply(request, requirements.current(request.id()), output);
         switch (state) {
-            case "out_of_scope" -> store.transition(request.id(), "failed", "analysis", "request is outside the course scope");
-            case "exhausted" -> store.transition(request.id(), "failed", "analysis", "requirements collection exhausted");
-            default -> store.transition(request.id(), "awaiting_clarification", "requirements", null);
+            case out_of_scope -> store.transition(request.id(), PipelineStatus.failed, "analysis", "request is outside the course scope");
+            case exhausted -> store.transition(request.id(), PipelineStatus.failed, "analysis", "requirements collection exhausted");
+            default -> store.transition(request.id(), PipelineStatus.awaiting_clarification, "requirements", null);
         }
     }
 
@@ -155,15 +153,15 @@ public class GenerationExecution {
             return;
         }
         var jobs = store.jobs(request).stream().filter(j -> j.isCurrent() && j.generationAttempt() == request.attempt()).toList();
-        if (jobs.stream().anyMatch(j -> ACTIVE.contains(j.status()))) {
+        if (jobs.stream().anyMatch(j -> j.status().active())) {
             return;
         }
         if (course.complete()) {
-            courses.updateStatus(request.id(), "completed");
-            store.transition(request.id(), "completed", "completed", null);
+            courses.updateStatus(request.id(), CourseStatus.completed);
+            store.transition(request.id(), PipelineStatus.completed, "completed", null);
         } else {
-            courses.updateStatus(request.id(), "partial");
-            store.transition(request.id(), "partial", "content", "some course operations failed");
+            courses.updateStatus(request.id(), CourseStatus.partial);
+            store.transition(request.id(), PipelineStatus.partial, "content", "some course operations failed");
         }
     }
 
@@ -178,7 +176,7 @@ public class GenerationExecution {
             if (job.kind() == Kind.analysis) {
                 requirements.fail(requirements.current(request.id()));
             }
-            store.transition(request.id(), "failed", job.kind().name(), "generation operation failed");
+            store.transition(request.id(), PipelineStatus.failed, job.kind().name(), "generation operation failed");
         } else {
             advanceCourse(request);
         }
@@ -188,14 +186,14 @@ public class GenerationExecution {
         var input = NODES.objectNode();
         return switch (job.kind()) {
             case analysis -> {
-                input.put("InitialUserPrompt", request.prompt());
-                input.set("Session", requirements.current(request.id()).payload());
-                store.latestAnalysis(request.id()).ifPresent(analysis -> input.set("PreviousAnalysis", analysis.payload()));
+                input.put("initialUserPrompt", request.prompt());
+                input.set("session", requirements.current(request.id()).payload());
+                store.latestAnalysis(request.id()).ifPresent(analysis -> input.set("previousAnalysis", analysis.payload()));
                 yield input;
             }
             case architecture -> {
-                input.put("RequestID", request.id().toString());
-                input.set("Brief", request.confirmedBrief());
+                input.put("requestId", request.id().toString());
+                input.set("brief", request.confirmedBrief());
                 yield input;
             }
             default -> courses.input(request, job);
@@ -217,8 +215,7 @@ public class GenerationExecution {
     private static void validate(WorkerResult result) {
         if (result == null || result.version() != 2 || result.jobId() == null || result.requestId() == null
                 || result.kind() == null || result.dispatchSeq() < 1 || result.status() == null
-                || !Set.of("success", "failed").contains(result.status())
-                || ("success".equals(result.status()) && (result.output() == null || !result.output().isObject()))) {
+                || (result.status() == ResultStatus.success && (result.output() == null || !result.output().isObject()))) {
             throw new IllegalArgumentException("invalid generation result envelope");
         }
     }

@@ -112,7 +112,7 @@ func analysisCommand(t *testing.T) (command, sqstypes.Message) {
 	t.Helper()
 	cmd := command{Version: resultProtocolVersion, JobID: uuid.New(), RequestID: uuid.New(),
 		Kind: domain.GenerationJobKindAnalysis, DispatchSeq: 3,
-		Input: json.RawMessage(`{"InitialUserPrompt":"Apprendre Go"}`)}
+		Input: json.RawMessage(`{"initialUserPrompt":"Apprendre Go"}`)}
 	body, err := json.Marshal(cmd)
 	if err != nil {
 		t.Fatalf("marshal command: %v", err)
@@ -205,7 +205,7 @@ func TestSuccessPublishesTheResultThenAcknowledges(t *testing.T) {
 		t.Fatalf("result = %+v, want a success for dispatch %d", result, cmd.DispatchSeq)
 	}
 	output, ok := result.Output.(map[string]any)
-	if !ok || output["Decision"] != "out_of_scope" || output["PromptVersion"] != "test" {
+	if !ok || output["decision"] != "out_of_scope" || output["promptVersion"] != "test" {
 		t.Fatalf("output = %#v, want the generator output", result.Output)
 	}
 	if want := []string{"send", "delete"}; !equal(client.calls, want) {

@@ -61,7 +61,7 @@ func TestLegacyPoliciesKeepTheirLimits(t *testing.T) {
 	raw, _ := json.Marshal(p)
 	var legacy map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &legacy)
-	delete(legacy, "UnlimitedCollection")
+	delete(legacy, "unlimitedCollection")
 	raw, _ = json.Marshal(legacy)
 	var restored QuestionnairePolicy
 	if err := json.Unmarshal(raw, &restored); err != nil {

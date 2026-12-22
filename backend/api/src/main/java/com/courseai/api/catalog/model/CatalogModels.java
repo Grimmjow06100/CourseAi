@@ -1,6 +1,7 @@
 package com.courseai.api.catalog.model;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -14,18 +15,20 @@ public final class CatalogModels {
 
     private CatalogModels() {}
 
+    /** Constant names are the wire and database values. */
+    public enum CourseStatus {
+        lessons_generating, content_generating, completed, failed, partial
+    }
+
     public record CourseFilter(String search, String language, String status, String sortColumn,
                         String direction, Pagination pagination) {
-
-        private static final Set<String> STATUSES = Set.of("lessons_generating", "content_generating",
-                "completed", "failed", "partial");
 
         public static CourseFilter parse(String search, String language, String status, String orderBy,
                                   String direction, Pagination page) {
             var lang = language.strip().toLowerCase(Locale.ROOT);
             var state = status.strip().toLowerCase(Locale.ROOT);
             if ((!lang.isEmpty() && !Set.of("fr", "en").contains(lang))
-                    || (!state.isEmpty() && !STATUSES.contains(state))) {
+                    || (!state.isEmpty() && Arrays.stream(CourseStatus.values()).noneMatch(s -> s.name().equals(state)))) {
                 throw ApiException.badRequest("invalid course status or language");
             }
             String column = switch (orderBy.strip().toLowerCase(Locale.ROOT)) {
@@ -43,14 +46,14 @@ public final class CatalogModels {
         }
     }
 
-    public record Summary(UUID id, UUID requestId, String language, String status, String title, String synopsis,
+    public record Summary(UUID id, UUID requestId, String language, CourseStatus status, String title, String synopsis,
                    String currentLevel, String targetLevel, Instant createdAt, Instant updatedAt) {}
 
     public record Course(Summary summary, String initialUserPrompt, String targetAudience, JsonNode prerequisites,
                   JsonNode goals, JsonNode acquiredSkills, String finalProjectTitle, String finalProjectDescription,
                   JsonNode finalProjectConstraints) {}
 
-    public record CourseDetail(UUID id, UUID requestId, String language, String status, String title, String synopsis,
+    public record CourseDetail(UUID id, UUID requestId, String language, CourseStatus status, String title, String synopsis,
                         String currentLevel, String targetLevel, Instant createdAt, Instant updatedAt,
                         String initialUserPrompt, String targetAudience, JsonNode prerequisites, JsonNode goals,
                         JsonNode acquiredSkills, String finalProjectTitle, String finalProjectDescription,

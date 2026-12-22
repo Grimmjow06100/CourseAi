@@ -18,17 +18,17 @@ const (
 )
 
 type QuestionnaireRound struct {
-	ID               uuid.UUID
-	RequestID        uuid.UUID
-	SourceAnalysisID uuid.UUID
-	Sequence         int
-	Version          int
-	Status           QuestionnaireRoundStatus
-	Questions        []QuestionnaireQuestion
-	RawOutput        []byte
-	PromptVersion    string
-	CreatedAt        time.Time
-	AnsweredAt       *time.Time
+	ID               uuid.UUID                `json:"id"`
+	RequestID        uuid.UUID                `json:"requestId"`
+	SourceAnalysisID uuid.UUID                `json:"sourceAnalysisId"`
+	Sequence         int                      `json:"sequence"`
+	Version          int                      `json:"version"`
+	Status           QuestionnaireRoundStatus `json:"status"`
+	Questions        []QuestionnaireQuestion  `json:"questions"`
+	RawOutput        []byte                   `json:"rawOutput"`
+	PromptVersion    string                   `json:"promptVersion"`
+	CreatedAt        time.Time                `json:"createdAt"`
+	AnsweredAt       *time.Time               `json:"answeredAt"`
 }
 
 func (r QuestionnaireRound) Validate(policy QuestionnairePolicy, previouslyAsked []string) error {

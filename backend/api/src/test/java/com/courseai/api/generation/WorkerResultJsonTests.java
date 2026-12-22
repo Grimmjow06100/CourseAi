@@ -18,9 +18,9 @@ class WorkerResultJsonTests {
                 .<GenerationModels.WorkerResult>readValue("""
                         {"version":2,"jobId":"14da2186-8c14-4bda-9879-25b8c95043b5",
                          "requestId":"0754de32-12c6-40cd-897c-3a1c6de2b214","kind":"analysis",
-                         "dispatchSeq":1,"status":"success","output":{"Decision":"ask_questions"}}
+                         "dispatchSeq":1,"status":"success","output":{"decision":"ask_questions"}}
                         """);
-        assertThat(result.status()).isEqualTo("success");
+        assertThat(result.status()).isEqualTo(GenerationModels.ResultStatus.success);
         assertThat(result.retryable()).isNull();
         assertThat(result.errorCode()).isNull();
     }

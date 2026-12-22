@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.courseai.api.catalog.model.CatalogModels.CourseStatus;
 import com.courseai.api.common.jdbc.Rows;
 
 import com.courseai.api.common.http.ApiException;
@@ -63,8 +64,8 @@ public class GenerationRepository {
     }
 
     /** One page of the owner's requests with their course, content state, session and first failed job. */
-    public record SummaryRow(Request request, UUID courseId, String courseStatus, boolean contentComplete,
-                             Session session, String failedJobStatus, String failedJobErrorCode,
+    public record SummaryRow(Request request, UUID courseId, CourseStatus courseStatus, boolean contentComplete,
+                             Session session, JobStatus failedJobStatus, String failedJobErrorCode,
                              int failedJobAttempts, int failedJobMaxAttempts) {}
 
     public List<SummaryRow> summaries(String owner, String status, Pagination page) {
@@ -87,11 +88,13 @@ public class GenerationRepository {
                 order by r.updated_at desc, r.id desc limit :size offset :offset
                 """.formatted(columns, STATUS_FILTER)).param("owner", owner).param("status", status)
                 .param("size", page.size()).param("offset", page.offset()).query((r, n) -> new SummaryRow(
-                        requestRow(r, n), uuid(r, "course_id"), r.getString("course_status"),
+                        requestRow(r, n), uuid(r, "course_id"), r.getString("course_status") == null ? null
+                        : CourseStatus.valueOf(r.getString("course_status")),
                         r.getBoolean("content_complete"), r.getObject("session_id") == null ? null
                         : new Session(uuid(r, "session_id"), uuid(r, "id"), r.getInt("session_version"),
-                                r.getString("session_status"), json(r, "session_payload")),
-                        r.getString("failed_status"), r.getString("failed_code"), r.getInt("failed_attempts"),
+                                RequirementsStatus.valueOf(r.getString("session_status")), json(r, "session_payload")),
+                        r.getString("failed_status") == null ? null
+                        : JobStatus.valueOf(r.getString("failed_status")), r.getString("failed_code"), r.getInt("failed_attempts"),
                         r.getInt("failed_max_attempts"))).list();
     }
 
@@ -135,7 +138,7 @@ public class GenerationRepository {
                 """.formatted(REQUEST_COLUMNS)).param("id", id).param("owner", owner).param("prompt", prompt).query(this::requestRow).single();
     }
 
-    public Request transition(UUID id, String status, String step, String failure) {
+    public Request transition(UUID id, PipelineStatus status, String step, String failure) {
         return jdbc.sql("""
                 update generation_requests set pipeline_status = cast(:status as generation_pipeline_status),
                   current_step = :step, failure_message = :failure,
@@ -143,7 +146,7 @@ public class GenerationRepository {
                   completed_at = case when :status in ('completed', 'failed', 'partial') then current_timestamp end,
                   updated_at = current_timestamp
                 where id = :id returning %s
-                """.formatted(REQUEST_COLUMNS)).param("id", id).param("status", status).param("step", step).param("failure", failure)
+                """.formatted(REQUEST_COLUMNS)).param("id", id).param("status", status.name()).param("step", step).param("failure", failure)
                 .query(this::requestRow).single();
     }
 
@@ -252,7 +255,7 @@ public class GenerationRepository {
         return jdbc.sql("select id, version, status, payload from requirements_sessions where request_id = :id")
                 .param("id", request)
                 .query((row, n) -> new Session(row.getObject("id", UUID.class), request, row.getInt("version"),
-                        row.getString("status"), json(row, "payload"))).optional().orElse(null);
+                        RequirementsStatus.valueOf(row.getString("status")), json(row, "payload"))).optional().orElse(null);
     }
 
     public void saveSession(Session session) {
@@ -262,7 +265,7 @@ public class GenerationRepository {
                 on conflict(request_id) do update set version = excluded.version, status = excluded.status,
                   payload = excluded.payload, updated_at = current_timestamp
                 """).param("id", session.id()).param("request", session.requestId()).param("version", session.version())
-                .param("status", session.status()).param("payload", session.payload().toString()).update();
+                .param("status", session.status().name()).param("payload", session.payload().toString()).update();
     }
 
     public Optional<Analysis> latestAnalysis(UUID id) {
@@ -303,14 +306,14 @@ public class GenerationRepository {
 
     private Request requestRow(ResultSet r, int n) throws SQLException {
         return new Request(r.getObject("id", UUID.class), r.getString("owner_id"), r.getString("initial_user_prompt"),
-                r.getString("pipeline_status"), r.getString("current_step"), r.getInt("generation_attempt"),
+                PipelineStatus.valueOf(r.getString("pipeline_status")), r.getString("current_step"), r.getInt("generation_attempt"),
                 json(r, "confirmed_brief"), instant(r, "created_at"), instant(r, "updated_at"), instant(r, "started_at"),
                 instant(r, "completed_at"), r.getLong("tracking_revision"), r.getBoolean("history_complete"));
     }
 
     private Job jobRow(ResultSet r, int n) throws SQLException {
         return new Job(r.getObject("id", UUID.class), r.getObject("request_id", UUID.class),
-                r.getObject("parent_job_id", UUID.class), Kind.valueOf(r.getString("kind")), r.getString("status"),
+                r.getObject("parent_job_id", UUID.class), Kind.valueOf(r.getString("kind")), JobStatus.valueOf(r.getString("status")),
                 r.getObject("target_id", UUID.class), r.getInt("priority"), r.getInt("attempt_count"),
                 r.getInt("max_attempts"), instant(r, "available_at"), instant(r, "locked_until"),
                 instant(r, "started_at"), instant(r, "completed_at"), r.getString("last_error_code"),

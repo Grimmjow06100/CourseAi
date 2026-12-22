@@ -19,35 +19,35 @@ type NewQuizParams struct {
 }
 
 type Quiz struct {
-	ID          uuid.UUID
-	LessonID    uuid.UUID
-	Type        QuizType
-	Difficulty  Difficulty
-	Title       string
-	Objective   string
-	Questions   []QuizQuestion
-	RawAIOutput json.RawMessage
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID          uuid.UUID       `json:"id"`
+	LessonID    uuid.UUID       `json:"lessonId"`
+	Type        QuizType        `json:"type"`
+	Difficulty  Difficulty      `json:"difficulty"`
+	Title       string          `json:"title"`
+	Objective   string          `json:"objective"`
+	Questions   []QuizQuestion  `json:"questions"`
+	RawAIOutput json.RawMessage `json:"rawAiOutput"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
 type QuizQuestion struct {
-	Order      int
-	Type       QuizQuestionType
-	Question   string
-	Options    []QuizOption
-	Answer     QuizAnswer
-	Correction string
+	Order      int              `json:"order"`
+	Type       QuizQuestionType `json:"type"`
+	Question   string           `json:"question"`
+	Options    []QuizOption     `json:"options"`
+	Answer     QuizAnswer       `json:"answer"`
+	Correction string           `json:"correction"`
 }
 
 type QuizOption struct {
-	Order int
-	Text  string
+	Order int    `json:"order"`
+	Text  string `json:"text"`
 }
 
 type QuizAnswer struct {
-	Answer  *string
-	Answers []string
+	Answer  *string  `json:"answer"`
+	Answers []string `json:"answers"`
 }
 
 func NewQuiz(params NewQuizParams) (Quiz, error) {

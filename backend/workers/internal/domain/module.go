@@ -17,16 +17,16 @@ type NewModuleParams struct {
 }
 
 type Module struct {
-	ID                   uuid.UUID
-	CourseID             uuid.UUID
-	Order                int
-	Title                string
-	Description          string
-	KeyLearningPoints    []string
-	RawLessonsPlanOutput json.RawMessage
-	Lessons              []Lesson
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	ID                   uuid.UUID       `json:"id"`
+	CourseID             uuid.UUID       `json:"courseId"`
+	Order                int             `json:"order"`
+	Title                string          `json:"title"`
+	Description          string          `json:"description"`
+	KeyLearningPoints    []string        `json:"keyLearningPoints"`
+	RawLessonsPlanOutput json.RawMessage `json:"rawLessonsPlanOutput"`
+	Lessons              []Lesson        `json:"lessons"`
+	CreatedAt            time.Time       `json:"createdAt"`
+	UpdatedAt            time.Time       `json:"updatedAt"`
 }
 
 func NewModule(params NewModuleParams) (Module, error) {

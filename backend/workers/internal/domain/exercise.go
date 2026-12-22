@@ -23,19 +23,19 @@ type NewExerciseParams struct {
 }
 
 type Exercise struct {
-	ID                   uuid.UUID
-	LessonID             uuid.UUID
-	Type                 ExerciseType
-	Difficulty           Difficulty
-	Title                string
-	Objective            string
-	InstructionsMarkdown string
-	ContentMarkdown      string
-	CorrectionMarkdown   string
-	Payload              ExercisePayload
-	RawAIOutput          json.RawMessage
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	ID                   uuid.UUID       `json:"id"`
+	LessonID             uuid.UUID       `json:"lessonId"`
+	Type                 ExerciseType    `json:"type"`
+	Difficulty           Difficulty      `json:"difficulty"`
+	Title                string          `json:"title"`
+	Objective            string          `json:"objective"`
+	InstructionsMarkdown string          `json:"instructionsMarkdown"`
+	ContentMarkdown      string          `json:"contentMarkdown"`
+	CorrectionMarkdown   string          `json:"correctionMarkdown"`
+	Payload              ExercisePayload `json:"payload"`
+	RawAIOutput          json.RawMessage `json:"rawAiOutput"`
+	CreatedAt            time.Time       `json:"createdAt"`
+	UpdatedAt            time.Time       `json:"updatedAt"`
 }
 
 func NewExercise(params NewExerciseParams) (Exercise, error) {

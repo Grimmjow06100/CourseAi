@@ -28,27 +28,27 @@ type NewCourseParams struct {
 }
 
 type Course struct {
-	ID                      uuid.UUID
-	RequestID               uuid.UUID
-	OwnerID                 string
-	Language                CourseLanguage
-	Status                  CourseGenerationStatus
-	InitialUserPrompt       string
-	Title                   string
-	Synopsis                string
-	TargetAudience          *string
-	CurrentLevel            Level
-	TargetLevel             Level
-	Prerequisites           []string
-	Goals                   []string
-	AcquiredSkills          []string
-	FinalProjectTitle       *string
-	FinalProjectDescription *string
-	FinalProjectConstraints []string
-	RawArchitectureOutput   json.RawMessage
-	Modules                 []Module
-	CreatedAt               time.Time
-	UpdatedAt               time.Time
+	ID                      uuid.UUID              `json:"id"`
+	RequestID               uuid.UUID              `json:"requestId"`
+	OwnerID                 string                 `json:"ownerId"`
+	Language                CourseLanguage         `json:"language"`
+	Status                  CourseGenerationStatus `json:"status"`
+	InitialUserPrompt       string                 `json:"initialUserPrompt"`
+	Title                   string                 `json:"title"`
+	Synopsis                string                 `json:"synopsis"`
+	TargetAudience          *string                `json:"targetAudience"`
+	CurrentLevel            Level                  `json:"currentLevel"`
+	TargetLevel             Level                  `json:"targetLevel"`
+	Prerequisites           []string               `json:"prerequisites"`
+	Goals                   []string               `json:"goals"`
+	AcquiredSkills          []string               `json:"acquiredSkills"`
+	FinalProjectTitle       *string                `json:"finalProjectTitle"`
+	FinalProjectDescription *string                `json:"finalProjectDescription"`
+	FinalProjectConstraints []string               `json:"finalProjectConstraints"`
+	RawArchitectureOutput   json.RawMessage        `json:"rawArchitectureOutput"`
+	Modules                 []Module               `json:"modules"`
+	CreatedAt               time.Time              `json:"createdAt"`
+	UpdatedAt               time.Time              `json:"updatedAt"`
 }
 
 func NewCourse(params NewCourseParams) (Course, error) {

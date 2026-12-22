@@ -644,7 +644,7 @@ export interface components {
             title: string;
             pipelineStatus: components["schemas"]["PipelineStatus"];
             /** @enum {string} */
-            requirementsStatus: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "cancelled" | "failed";
+            requirementsStatus: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "failed";
             courseStatus: components["schemas"]["CourseStatus"] | null;
             currentStep: string | null;
             isOutOfScope: boolean;
@@ -729,7 +729,7 @@ export interface components {
             stopReason: "brief_complete" | "user_confirmed" | "out_of_scope" | "max_forms_reached" | "max_questions_reached" | "max_agent_turns_reached" | "timeout" | "unresolved_conflict" | "user_cancelled" | null;
             version: number;
             /** @enum {string} */
-            status: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "cancelled" | "failed";
+            status: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "failed";
             draftBrief: components["schemas"]["TargetBriefResponse"];
             missingRequiredFields: string[];
             assumptions: components["schemas"]["BriefAssumptionResponse"][];

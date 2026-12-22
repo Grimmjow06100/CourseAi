@@ -22,13 +22,13 @@ spring:
     init:
       mode: never
 
-  mvc:
-    problemdetails:
-      enabled: true
-
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+    datatype:
+      enum:
+        # Otherwise a JSON number is read as the position of a constant.
+        fail-on-numbers-for-enums: true
 
   lifecycle:
     timeout-per-shutdown-phase: ${HTTP_SHUTDOWN_TIMEOUT:30s}

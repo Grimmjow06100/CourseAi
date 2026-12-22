@@ -1883,7 +1883,7 @@
           },
           "requirementsStatus": {
             "type": "string",
-            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "cancelled", "failed"]
+            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "failed"]
           },
           "courseStatus": {
             "allOf": [
@@ -2161,7 +2161,7 @@
           "version": { "type": "integer", "minimum": 1 },
           "status": {
             "type": "string",
-            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "cancelled", "failed"]
+            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "failed"]
           },
           "draftBrief": { "$ref": "#/components/schemas/TargetBriefResponse" },
           "missingRequiredFields": {

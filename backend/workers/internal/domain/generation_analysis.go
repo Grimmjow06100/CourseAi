@@ -54,12 +54,12 @@ func (s BriefFieldAssessmentStatus) Validate() error {
 // BriefFieldProposal is an immutable observation produced by one analysis.
 // The value is a delta, not another owner of the session draft.
 type BriefFieldProposal struct {
-	FieldPath  BriefFieldPath
-	Value      json.RawMessage
-	Source     BriefFieldSource
-	Confidence BriefConfidence
-	Status     BriefFieldAssessmentStatus
-	Reason     *string
+	FieldPath  BriefFieldPath             `json:"fieldPath"`
+	Value      json.RawMessage            `json:"value"`
+	Source     BriefFieldSource           `json:"source"`
+	Confidence BriefConfidence            `json:"confidence"`
+	Status     BriefFieldAssessmentStatus `json:"status"`
+	Reason     *string                    `json:"reason"`
 }
 
 func (p BriefFieldProposal) Validate() error {
@@ -89,18 +89,18 @@ func (p BriefFieldProposal) Validate() error {
 // requirements state. The mutable draft and questionnaires belong to the
 // RequirementsSession.
 type GenerationAnalysis struct {
-	ID                         uuid.UUID
-	RequestID                  uuid.UUID
-	Version                    int
-	BasedOnRequirementsVersion int
-	Decision                   AnalysisDecision
-	ProposedChanges            []BriefFieldProposal
-	FieldsToClarify            []BriefFieldPath
-	OutOfScopeReason           *string
-	WarningMessage             *string
-	RawOutput                  json.RawMessage
-	PromptVersion              string
-	CompletedAt                time.Time
+	ID                         uuid.UUID            `json:"id"`
+	RequestID                  uuid.UUID            `json:"requestId"`
+	Version                    int                  `json:"version"`
+	BasedOnRequirementsVersion int                  `json:"basedOnRequirementsVersion"`
+	Decision                   AnalysisDecision     `json:"decision"`
+	ProposedChanges            []BriefFieldProposal `json:"proposedChanges"`
+	FieldsToClarify            []BriefFieldPath     `json:"fieldsToClarify"`
+	OutOfScopeReason           *string              `json:"outOfScopeReason"`
+	WarningMessage             *string              `json:"warningMessage"`
+	RawOutput                  json.RawMessage      `json:"rawOutput"`
+	PromptVersion              string               `json:"promptVersion"`
+	CompletedAt                time.Time            `json:"completedAt"`
 }
 
 func (a GenerationAnalysis) Validate() error {
@@ -193,10 +193,10 @@ func (a GenerationAnalysis) Clone() GenerationAnalysis {
 // RequirementsUpdate is the mutable projection applied to the session after
 // an immutable analysis has been validated.
 type RequirementsUpdate struct {
-	DraftBrief            TargetBrief
-	MissingRequiredFields []BriefFieldPath
-	Assumptions           []BriefAssumption
-	Conflicts             []BriefConflict
+	DraftBrief            TargetBrief       `json:"draftBrief"`
+	MissingRequiredFields []BriefFieldPath  `json:"missingRequiredFields"`
+	Assumptions           []BriefAssumption `json:"assumptions"`
+	Conflicts             []BriefConflict   `json:"conflicts"`
 }
 
 func (u RequirementsUpdate) Validate(decision AnalysisDecision) error {

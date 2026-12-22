@@ -49,25 +49,25 @@ func (r RequirementsStopReason) Validate() error {
 // RequirementsSession owns the mutable requirements state. Questionnaire
 // rounds are optional children used only when the analysis needs user input.
 type RequirementsSession struct {
-	ID                    uuid.UUID
-	RequestID             uuid.UUID
-	Version               int
-	Policy                QuestionnairePolicy
-	Usage                 QuestionnaireUsage
-	Status                RequirementsSessionStatus
-	DraftBrief            TargetBrief
-	Rounds                []QuestionnaireRound
-	CurrentRound          *QuestionnaireRound
-	Answers               []QuestionnaireAnswer
-	AskedQuestionIDs      []string
-	MissingRequiredFields []BriefFieldPath
-	Assumptions           []BriefAssumption
-	Conflicts             []BriefConflict
-	LatestAnalysisID      *uuid.UUID
-	StopReason            *RequirementsStopReason
-	LastAnswerSubmittedAt *time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	ID                    uuid.UUID                 `json:"id"`
+	RequestID             uuid.UUID                 `json:"requestId"`
+	Version               int                       `json:"version"`
+	Policy                QuestionnairePolicy       `json:"policy"`
+	Usage                 QuestionnaireUsage        `json:"usage"`
+	Status                RequirementsSessionStatus `json:"status"`
+	DraftBrief            TargetBrief               `json:"draftBrief"`
+	Rounds                []QuestionnaireRound      `json:"rounds"`
+	CurrentRound          *QuestionnaireRound       `json:"currentRound"`
+	Answers               []QuestionnaireAnswer     `json:"answers"`
+	AskedQuestionIDs      []string                  `json:"askedQuestionIds"`
+	MissingRequiredFields []BriefFieldPath          `json:"missingRequiredFields"`
+	Assumptions           []BriefAssumption         `json:"assumptions"`
+	Conflicts             []BriefConflict           `json:"conflicts"`
+	LatestAnalysisID      *uuid.UUID                `json:"latestAnalysisId"`
+	StopReason            *RequirementsStopReason   `json:"stopReason"`
+	LastAnswerSubmittedAt *time.Time                `json:"lastAnswerSubmittedAt"`
+	CreatedAt             time.Time                 `json:"createdAt"`
+	UpdatedAt             time.Time                 `json:"updatedAt"`
 }
 
 func NewRequirementsSession(id, requestID uuid.UUID, policy QuestionnairePolicy, now time.Time) (RequirementsSession, error) {

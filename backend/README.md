@@ -31,11 +31,13 @@ ces valeurs et ajoute `status` avec `output` en cas de succès, ou
 de ses ressources et applique les transitions après vérification de
 l’enveloppe. Les étapes locales de coordination restent dans Spring.
 
-Le brief cible (`TargetBrief`) a un seul format JSON, en lowerCamelCase
-comme `TargetBriefResponse` dans OpenAPI : en base (`confirmed_brief`,
-`DraftBrief` de la session), dans les commandes, dans les résultats du
-worker et dans les réponses HTTP. Les clés des enveloppes (`Input`,
-`Update`, `Session`…) gardent leurs noms Go actuels. Le worker refuse une
+Tout le JSON utilise les noms lowerCamelCase du contrat OpenAPI : réponses
+HTTP, commandes et résultats SQS, documents `jsonb` en base. Les sigles
+s’écrivent comme des mots (`requestId`, `referenceUrl`). Les types Go échangés
+déclarent ces noms par un tag `json`, et l’API les lit sans conversion. Les
+tables et colonnes SQL restent en snake_case. Des tests Go et Java vérifient
+ces noms des deux côtés. L’API et le worker se déploient ensemble quand un nom
+change. Le worker refuse une
 analyse dont le brouillon ne respecte pas les règles du domaine. Il refuse
 aussi un brief proposé à la confirmation s’il est incomplet, puis une
 architecture sans brief confirmé et complet. Spring possède `version`,

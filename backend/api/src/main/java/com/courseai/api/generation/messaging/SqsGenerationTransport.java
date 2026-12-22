@@ -68,7 +68,7 @@ public class SqsGenerationTransport {
                 if (body.getBytes(StandardCharsets.UTF_8).length > MESSAGE_BYTES) {
                     execution.apply(new WorkerResult(2, reservation.command().jobId(), reservation.command().requestId(),
                             reservation.command().kind(), reservation.command().dispatchSeq(),
-                            "failed", null, "command_too_large", false));
+                            ResultStatus.failed, null, "command_too_large", false));
                 } else {
                     var trace = reservation.traceParent();
                     sqs.sendMessage(request -> {

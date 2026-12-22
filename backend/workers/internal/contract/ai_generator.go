@@ -12,60 +12,60 @@ import (
 // analysis turn. Authentication and persistence metadata are deliberately
 // excluded from the provider boundary.
 type RequirementsAnalysisInput struct {
-	InitialUserPrompt string
-	Session           domain.RequirementsSession
-	PreviousAnalysis  *domain.GenerationAnalysis
+	InitialUserPrompt string                     `json:"initialUserPrompt"`
+	Session           domain.RequirementsSession `json:"session"`
+	PreviousAnalysis  *domain.GenerationAnalysis `json:"previousAnalysis"`
 }
 
 // RequirementsAnalysisOutput is a provider-neutral analysis draft. The
 // application service assigns identity, sequence and timestamps before creating
 // the immutable domain.GenerationAnalysis.
 type RequirementsAnalysisOutput struct {
-	Decision         domain.AnalysisDecision
-	ProposedChanges  []domain.BriefFieldProposal
-	FieldsToClarify  []domain.BriefFieldPath
-	OutOfScopeReason *string
-	WarningMessage   *string
-	Update           domain.RequirementsUpdate
-	Questionnaire    *domain.QuestionnaireDraft
-	Raw              json.RawMessage
-	PromptVersion    string
+	Decision         domain.AnalysisDecision     `json:"decision"`
+	ProposedChanges  []domain.BriefFieldProposal `json:"proposedChanges"`
+	FieldsToClarify  []domain.BriefFieldPath     `json:"fieldsToClarify"`
+	OutOfScopeReason *string                     `json:"outOfScopeReason"`
+	WarningMessage   *string                     `json:"warningMessage"`
+	Update           domain.RequirementsUpdate   `json:"update"`
+	Questionnaire    *domain.QuestionnaireDraft  `json:"questionnaire"`
+	Raw              json.RawMessage             `json:"raw"`
+	PromptVersion    string                      `json:"promptVersion"`
 }
 
 // ArchitectureInput requires a user-confirmed brief. The AI adapter must not
 // rebuild requirements from the original prompt or provisional analysis.
 type ArchitectureInput struct {
-	RequestID uuid.UUID
-	Brief     domain.TargetBrief
+	RequestID uuid.UUID          `json:"requestId"`
+	Brief     domain.TargetBrief `json:"brief"`
 }
 
 type ArchitectureOutput struct {
-	Course domain.Course
-	Raw    json.RawMessage
+	Course domain.Course   `json:"course"`
+	Raw    json.RawMessage `json:"raw"`
 }
 
 type LessonPlanInput struct {
-	Course domain.Course
-	Module domain.Module
+	Course domain.Course `json:"course"`
+	Module domain.Module `json:"module"`
 }
 
 type LessonPlanOutput struct {
-	Lessons []domain.Lesson
-	Raw     json.RawMessage
+	Lessons []domain.Lesson `json:"lessons"`
+	Raw     json.RawMessage `json:"raw"`
 }
 
 type LessonContentInput struct {
-	Course domain.Course
-	Module domain.Module
-	Lesson domain.Lesson
+	Course domain.Course `json:"course"`
+	Module domain.Module `json:"module"`
+	Lesson domain.Lesson `json:"lesson"`
 }
 
 type LessonContentOutput struct {
-	Lesson          domain.Lesson
-	ContentMarkdown string
-	Exercises       []domain.Exercise
-	Quizzes         []domain.Quiz
-	Raw             json.RawMessage
+	Lesson          domain.Lesson     `json:"lesson"`
+	ContentMarkdown string            `json:"contentMarkdown"`
+	Exercises       []domain.Exercise `json:"exercises"`
+	Quizzes         []domain.Quiz     `json:"quizzes"`
+	Raw             json.RawMessage   `json:"raw"`
 }
 
 type CourseAIGenerator interface {

@@ -98,12 +98,12 @@ public class CatalogService {
         requireLesson(owner, lesson);
         var quizzes = repository.quizzes(owner, List.of(lesson)).stream().map(quiz -> new QuizSolution(quiz.id(),
                 elements(quiz.questions()).map(q -> {
-                    var answer = field(q, "answer", "Answer");
-                    var answers = field(answer, "answers", "Answers");
-                    return new QuestionSolution(field(q, "order", "Order").asInt(),
-                            new Answer(field(answer, "answer", "Answer").asString(null),
+                    var answer = q.path("answer");
+                    var answers = answer.path("answers");
+                    return new QuestionSolution(q.path("order").asInt(),
+                            new Answer(answer.path("answer").asString(null),
                                     answers.isArray() ? answers : JsonNodeFactory.instance.arrayNode()),
-                            field(q, "correction", "Correction").asString(""));
+                            q.path("correction").asString(""));
                 }).toList())).toList();
         return new Solutions(lesson, repository.exerciseSolutions(owner, lesson), quizzes);
     }
@@ -148,10 +148,10 @@ public class CatalogService {
                                              List<CatalogRepository.QuizRow> rows) {
         var quizzes = rows.stream().map(quiz -> new Quiz(quiz.id(), quiz.lessonId(),
                 quiz.type(), quiz.difficulty(), quiz.title(), quiz.objective(), elements(quiz.questions())
-                .map(question -> new Question(field(question, "order", "Order").asInt(),
-                        field(question, "type", "Type").asString(), field(question, "question", "Question").asString(),
-                        elements(field(question, "options", "Options")).map(option -> new Option(
-                                field(option, "order", "Order").asInt(), field(option, "text", "Text").asString()))
+                .map(question -> new Question(question.path("order").asInt(),
+                        question.path("type").asString(), question.path("question").asString(),
+                        elements(question.path("options")).map(option -> new Option(
+                                option.path("order").asInt(), option.path("text").asString()))
                                 .toList())).toList(), quiz.createdAt(), quiz.updatedAt())).toList();
         boolean structured = !exercises.isEmpty() || !quizzes.isEmpty();
         boolean hasContent = structured || (lesson.contentMarkdown() != null && !lesson.contentMarkdown().isBlank());
@@ -163,9 +163,5 @@ public class CatalogService {
 
     private static java.util.stream.Stream<JsonNode> elements(JsonNode node) {
         return StreamSupport.stream(node.spliterator(), false);
-    }
-
-    private static JsonNode field(JsonNode object, String canonical, String historical) {
-        return object.has(canonical) ? object.path(canonical) : object.path(historical);
     }
 }

@@ -94,7 +94,7 @@ public class DispatchRepository {
                     dispatch_seq = dispatch_seq + case when :retry then 1 else 0 end,
                     updated_at = current_timestamp
                 where id = :id and status = 'running'
-                """).param("id", job.id()).param("state", retry ? "retry_scheduled" : "failed")
+                """).param("id", job.id()).param("state", (retry ? JobStatus.retry_scheduled : JobStatus.failed).name())
                 .param("code", code).param("retry", retry).param("delay", delay).update();
     }
 

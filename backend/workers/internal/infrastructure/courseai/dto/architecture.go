@@ -7,17 +7,16 @@ import (
 )
 
 type ArchitecturePromptInput struct {
-	Title        string         `json:"title"`
-	Synopsis     string         `json:"synopsis"`
-	CurrentLevel string         `json:"currentLevel"`
-	TargetLevel  string         `json:"targetLevel"`
-	Goals        []string       `json:"goals"`
-	Language     string         `json:"language"`
-	Brief        map[string]any `json:"brief"`
+	Title        string             `json:"title"`
+	Synopsis     string             `json:"synopsis"`
+	CurrentLevel string             `json:"currentLevel"`
+	TargetLevel  string             `json:"targetLevel"`
+	Goals        []string           `json:"goals"`
+	Language     string             `json:"language"`
+	Brief        domain.TargetBrief `json:"brief"`
 }
 
 func ArchitecturePromptInputFromContract(input contract.ArchitectureInput) ArchitecturePromptInput {
-	brief, _ := lowerCamelObject(input.Brief)
 	return ArchitecturePromptInput{
 		Title:        input.Brief.Title,
 		Synopsis:     input.Brief.Synopsis,
@@ -25,7 +24,7 @@ func ArchitecturePromptInputFromContract(input contract.ArchitectureInput) Archi
 		TargetLevel:  string(input.Brief.TargetLevel),
 		Goals:        input.Brief.Goals,
 		Language:     string(input.Brief.Language),
-		Brief:        brief,
+		Brief:        input.Brief,
 	}
 }
 

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.courseai.api.catalog.model.CatalogModels.CourseStatus;
 import com.courseai.api.common.http.ApiException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -28,14 +29,14 @@ public class CourseMaterialRepository {
         this.json = json;
     }
 
-    public record CourseRef(UUID id, String status, boolean complete) {}
+    public record CourseRef(UUID id, CourseStatus status, boolean complete) {}
 
     public Optional<CourseRef> course(UUID request) {
         return jdbc.sql("""
                 select c.id, c.status, s.content_complete as complete
                 from courses c join course_content_states s on s.course_id = c.id where c.request_id = :request
                 """).param("request", request).query((r, n) -> new CourseRef(
-                        r.getObject("id", UUID.class), r.getString("status"), r.getBoolean("complete"))).optional();
+                        r.getObject("id", UUID.class), CourseStatus.valueOf(r.getString("status")), r.getBoolean("complete"))).optional();
     }
 
     public UUID requestFor(String owner, Kind kind, UUID id) {
@@ -72,18 +73,18 @@ public class CourseMaterialRepository {
         // A lesson plan reads its module only; a lesson job reads exactly its lesson.
         String select = """
                 select jsonb_build_object(
-                    'Course', jsonb_build_object('ID', c.id, 'RequestID', c.request_id, 'Language', c.language,
-                        'Status', c.status, 'Title', c.title, 'Synopsis', c.synopsis, 'TargetAudience', c.target_audience,
-                        'CurrentLevel', c.current_level, 'TargetLevel', c.target_level, 'Prerequisites', c.prerequisites,
-                        'Goals', c.goals, 'AcquiredSkills', c.acquired_skills, 'FinalProjectTitle', c.final_project_title,
-                        'FinalProjectDescription', c.final_project_description,
-                        'FinalProjectConstraints', c.final_project_constraints),
-                    'Module', jsonb_build_object('ID', m.id, 'CourseID', m.course_id, 'Order', m.module_order,
-                        'Title', m.title, 'Description', m.description, 'KeyLearningPoints', m.key_learning_points),
-                    'Lesson', case when l.id is not null then jsonb_build_object('ID', l.id, 'ModuleID', l.module_id,
-                        'Order', l.lesson_order, 'Title', l.title, 'Type', l.type, 'LearningGoal', l.learning_goal,
-                        'EstimatedDurationMinutes', l.estimated_duration_minutes,
-                        'RequiresDiagram', l.requires_diagram, 'TechnicalKeywords', l.technical_keywords) end)::text
+                    'course', jsonb_build_object('id', c.id, 'requestId', c.request_id, 'language', c.language,
+                        'status', c.status, 'title', c.title, 'synopsis', c.synopsis, 'targetAudience', c.target_audience,
+                        'currentLevel', c.current_level, 'targetLevel', c.target_level, 'prerequisites', c.prerequisites,
+                        'goals', c.goals, 'acquiredSkills', c.acquired_skills, 'finalProjectTitle', c.final_project_title,
+                        'finalProjectDescription', c.final_project_description,
+                        'finalProjectConstraints', c.final_project_constraints),
+                    'module', jsonb_build_object('id', m.id, 'courseId', m.course_id, 'order', m.module_order,
+                        'title', m.title, 'description', m.description, 'keyLearningPoints', m.key_learning_points),
+                    'lesson', case when l.id is not null then jsonb_build_object('id', l.id, 'moduleId', l.module_id,
+                        'order', l.lesson_order, 'title', l.title, 'type', l.type, 'learningGoal', l.learning_goal,
+                        'estimatedDurationMinutes', l.estimated_duration_minutes,
+                        'requiresDiagram', l.requires_diagram, 'technicalKeywords', l.technical_keywords) end)::text
                 from courses c join modules m on m.course_id = c.id
                 %s
                 where c.request_id = :request and %s
@@ -94,8 +95,8 @@ public class CourseMaterialRepository {
     }
 
     public List<UUID> createArchitecture(Request request, JsonNode result) {
-        var course = field(result, "Course");
-        var modules = array(course, "Modules");
+        var course = field(result, "course");
+        var modules = array(course, "modules");
         if (modules.isEmpty()) {
             throw new IllegalArgumentException("worker did not produce modules");
         }
@@ -109,23 +110,23 @@ public class CourseMaterialRepository {
                     cast(:goals as jsonb), cast(:skills as jsonb), :projectTitle, :projectDescription,
                     cast(:constraints as jsonb), cast(:raw as jsonb))
                 """).param("id", id).param("request", request.id()).param("owner", request.owner())
-                .param("language", required(course, "Language")).param("prompt", request.prompt())
-                .param("title", required(course, "Title")).param("synopsis", required(course, "Synopsis"))
-                .param("audience", field(course, "TargetAudience").asString(null))
-                .param("current", required(course, "CurrentLevel")).param("target", required(course, "TargetLevel"))
-                .param("prereq", array(course, "Prerequisites").toString()).param("goals", array(course, "Goals").toString())
-                .param("skills", array(course, "AcquiredSkills").toString())
-                .param("projectTitle", field(course, "FinalProjectTitle").asString(null))
-                .param("projectDescription", field(course, "FinalProjectDescription").asString(null))
-                .param("constraints", array(course, "FinalProjectConstraints").toString())
-                .param("raw", field(result, "Raw").toString()).update();
+                .param("language", required(course, "language")).param("prompt", request.prompt())
+                .param("title", required(course, "title")).param("synopsis", required(course, "synopsis"))
+                .param("audience", field(course, "targetAudience").asString(null))
+                .param("current", required(course, "currentLevel")).param("target", required(course, "targetLevel"))
+                .param("prereq", array(course, "prerequisites").toString()).param("goals", array(course, "goals").toString())
+                .param("skills", array(course, "acquiredSkills").toString())
+                .param("projectTitle", field(course, "finalProjectTitle").asString(null))
+                .param("projectDescription", field(course, "finalProjectDescription").asString(null))
+                .param("constraints", array(course, "finalProjectConstraints").toString())
+                .param("raw", field(result, "raw").toString()).update();
         var rows = json.createArrayNode();
         var ids = new ArrayList<UUID>();
         for (var module : modules) {
             var moduleId = UUID.randomUUID();
-            rows.addObject().put("id", moduleId.toString()).put("module_order", field(module, "Order").asInt())
-                    .put("title", required(module, "Title")).put("description", required(module, "Description"))
-                    .set("key_learning_points", array(module, "KeyLearningPoints"));
+            rows.addObject().put("id", moduleId.toString()).put("module_order", field(module, "order").asInt())
+                    .put("title", required(module, "title")).put("description", required(module, "description"))
+                    .set("key_learning_points", array(module, "keyLearningPoints"));
             ids.add(moduleId);
         }
         // One statement for all modules: the revision trigger runs once.
@@ -139,7 +140,7 @@ public class CourseMaterialRepository {
     }
 
     public List<UUID> createLessonPlan(UUID module, JsonNode result) {
-        var lessons = array(result, "Lessons");
+        var lessons = array(result, "lessons");
         if (lessons.isEmpty()) {
             throw new IllegalArgumentException("worker did not produce lessons");
         }
@@ -147,12 +148,12 @@ public class CourseMaterialRepository {
         var ids = new ArrayList<UUID>();
         for (var lesson : lessons) {
             var id = UUID.randomUUID();
-            rows.addObject().put("id", id.toString()).put("lesson_order", field(lesson, "Order").asInt())
-                    .put("title", required(lesson, "Title")).put("type", required(lesson, "Type"))
-                    .put("estimated_duration_minutes", field(lesson, "EstimatedDurationMinutes").asInt())
-                    .put("learning_goal", required(lesson, "LearningGoal"))
-                    .put("requires_diagram", field(lesson, "RequiresDiagram").asBoolean())
-                    .set("technical_keywords", array(lesson, "TechnicalKeywords"));
+            rows.addObject().put("id", id.toString()).put("lesson_order", field(lesson, "order").asInt())
+                    .put("title", required(lesson, "title")).put("type", required(lesson, "type"))
+                    .put("estimated_duration_minutes", field(lesson, "estimatedDurationMinutes").asInt())
+                    .put("learning_goal", required(lesson, "learningGoal"))
+                    .put("requires_diagram", field(lesson, "requiresDiagram").asBoolean())
+                    .set("technical_keywords", array(lesson, "technicalKeywords"));
             ids.add(id);
         }
         jdbc.sql("""
@@ -164,7 +165,7 @@ public class CourseMaterialRepository {
                     estimated_duration_minutes int, learning_goal text, requires_diagram boolean, technical_keywords jsonb)
                 """).param("module", module).param("rows", rows.toString()).update();
         jdbc.sql("update modules set raw_lessons_plan_output = cast(:raw as jsonb), updated_at = current_timestamp where id = :id")
-                .param("id", module).param("raw", field(result, "Raw").toString()).update();
+                .param("id", module).param("raw", field(result, "raw").toString()).update();
         return ids;
     }
 
@@ -172,19 +173,19 @@ public class CourseMaterialRepository {
         jdbc.sql("""
                 update lessons set content_markdown = :content, raw_content_output = cast(:raw as jsonb),
                   completed_at = null, updated_at = current_timestamp where id = :id
-                """).param("id", lesson).param("content", required(result, "ContentMarkdown"))
-                .param("raw", field(result, "Raw").toString()).update();
+                """).param("id", lesson).param("content", required(result, "contentMarkdown"))
+                .param("raw", field(result, "raw").toString()).update();
         jdbc.sql("delete from lesson_exercises where lesson_id = :id").param("id", lesson).update();
         jdbc.sql("delete from lesson_quizzes where lesson_id = :id").param("id", lesson).update();
         var exercises = json.createArrayNode();
-        for (var exercise : array(result, "Exercises")) {
-            exercises.addObject().put("type", required(exercise, "Type"))
-                    .put("difficulty", required(exercise, "Difficulty")).put("title", required(exercise, "Title"))
-                    .put("objective", required(exercise, "Objective"))
-                    .put("instructions_markdown", required(exercise, "InstructionsMarkdown"))
-                    .put("content_markdown", value(exercise, "ContentMarkdown"))
-                    .put("correction_markdown", required(exercise, "CorrectionMarkdown"))
-                    .set("payload", copy(field(exercise, "Payload")));
+        for (var exercise : array(result, "exercises")) {
+            exercises.addObject().put("type", required(exercise, "type"))
+                    .put("difficulty", required(exercise, "difficulty")).put("title", required(exercise, "title"))
+                    .put("objective", required(exercise, "objective"))
+                    .put("instructions_markdown", required(exercise, "instructionsMarkdown"))
+                    .put("content_markdown", value(exercise, "contentMarkdown"))
+                    .put("correction_markdown", required(exercise, "correctionMarkdown"))
+                    .set("payload", copy(field(exercise, "payload")));
         }
         if (!exercises.isEmpty()) {
             jdbc.sql("""
@@ -198,10 +199,10 @@ public class CourseMaterialRepository {
                     """).param("id", lesson).param("rows", exercises.toString()).update();
         }
         var quizzes = json.createArrayNode();
-        for (var quiz : array(result, "Quizzes")) {
-            quizzes.addObject().put("type", required(quiz, "Type"))
-                    .put("difficulty", required(quiz, "Difficulty")).put("title", required(quiz, "Title"))
-                    .put("objective", required(quiz, "Objective")).set("questions", array(quiz, "Questions"));
+        for (var quiz : array(result, "quizzes")) {
+            quizzes.addObject().put("type", required(quiz, "type"))
+                    .put("difficulty", required(quiz, "difficulty")).put("title", required(quiz, "title"))
+                    .put("objective", required(quiz, "objective")).set("questions", array(quiz, "questions"));
         }
         if (!quizzes.isEmpty()) {
             jdbc.sql("""
@@ -214,11 +215,11 @@ public class CourseMaterialRepository {
         }
     }
 
-    public void updateStatus(UUID request, String state) {
+    public void updateStatus(UUID request, CourseStatus state) {
         jdbc.sql("""
                 update courses set status = cast(:state as course_generation_status), updated_at = current_timestamp
                 where request_id = :request and status <> cast(:state as course_generation_status)
-                """).param("request", request).param("state", state).update();
+                """).param("request", request).param("state", state.name()).update();
     }
 
     private static String required(JsonNode object, String field) {

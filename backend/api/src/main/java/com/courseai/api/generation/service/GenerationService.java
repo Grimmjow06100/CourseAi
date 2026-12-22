@@ -7,9 +7,9 @@ import com.courseai.api.generation.repository.GenerationRepository;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
+import com.courseai.api.catalog.model.CatalogModels.CourseStatus;
 import com.courseai.api.common.http.ApiException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
@@ -28,7 +28,7 @@ import static com.courseai.api.generation.model.GenerationModels.*;
 public class GenerationService {
 
     public record Operation(@NotNull UUID jobId, @Positive int operationVersion) {}
-    public record RetryOperations(@NotEmpty @Size(max = 500) List<@Valid Operation> operations) {}
+    public record RetryOperations(@NotEmpty @Size(max = 500) List<@NotNull @Valid Operation> operations) {}
     public record OperationVersion(@Positive int operationVersion) {}
     public record Replacement(UUID previousJobId, UUID jobId, int operationVersion) {}
     public record RetryOutcome(UUID requestId, List<Replacement> replacements, String revision, int generationAttempt) {}
@@ -75,7 +75,7 @@ public class GenerationService {
     @Transactional(noRollbackFor = RequirementsWorkflow.Expired.class)
     public Started submit(String owner, UUID id, Answers input) {
         var request = store.owned(owner, id, true);
-        if (!"awaiting_clarification".equals(request.status())) {
+        if (request.status() != PipelineStatus.awaiting_clarification) {
             throw ApiException.conflict("generation_not_awaiting_requirements", "generation is not awaiting questionnaire answers");
         }
         checkCapacity();
@@ -84,7 +84,7 @@ public class GenerationService {
         if (previous != null) {
             store.supersede(previous);
         }
-        request = store.transition(id, "queued", "analysis", null);
+        request = store.transition(id, PipelineStatus.queued, "analysis", null);
         return Started.of(request, queue(request, Kind.analysis, null, previous));
     }
 
@@ -109,13 +109,13 @@ public class GenerationService {
         var request = store.owned(owner, id, true);
         requireBrief(request);
         var current = store.current(request, Kind.architecture, null).orElse(null);
-        if (retry && current != null && "failed".equals(current.status()) && courses.course(id).isEmpty()) {
+        if (retry && current != null && current.status() == JobStatus.failed && courses.course(id).isEmpty()) {
             checkCapacity();
             store.supersede(current);
-            request = store.transition(id, "queued", "architecture", null);
+            request = store.transition(id, PipelineStatus.queued, "architecture", null);
             return Started.of(request, queue(request, Kind.architecture, null, current));
         }
-        if (retry || "failed".equals(request.status())) {
+        if (retry || request.status() == PipelineStatus.failed) {
             throw ApiException.conflict("generation_structure_retry_not_allowed", "course structure cannot be retried");
         }
         if (current != null) {
@@ -136,14 +136,14 @@ public class GenerationService {
             throw ApiException.conflict("generation_not_completed", "module lessons are not available");
         }
         checkCapacity();
-        request = store.transition(request.id(), "running", kind.name(), null);
+        request = store.transition(request.id(), PipelineStatus.running, kind.name(), null);
         return Started.of(request, queue(request, kind, target, null));
     }
 
     public Started retry(String owner, UUID id) {
         var request = store.owned(owner, id, true);
         var session = requirements.current(id);
-        if ("out_of_scope".equals(session.status()) || !Set.of("failed", "partial").contains(request.status())) {
+        if (session.status() == RequirementsStatus.out_of_scope || !request.status().stopped()) {
             throw ApiException.conflict("generation_retry_not_allowed", "generation is not eligible for retry");
         }
         checkCapacity();
@@ -166,7 +166,7 @@ public class GenerationService {
         if (jobs.isEmpty()) {
             jobs.add(queue(restarted, Kind.finalize_course, course.id(), null));
         }
-        courses.updateStatus(id, first == Kind.lesson_plan ? "lessons_generating" : "content_generating");
+        courses.updateStatus(id, first == Kind.lesson_plan ? CourseStatus.lessons_generating : CourseStatus.content_generating);
         return Started.of(restarted, jobs.getFirst());
     }
 
@@ -181,8 +181,8 @@ public class GenerationService {
             }
             return json.treeToValue(cached.result(), RetryOutcome.class);
         }
-        if (Set.of("completed", "awaiting_clarification").contains(request.status())
-                || "out_of_scope".equals(requirements.current(id).status())) {
+        if (request.status() == PipelineStatus.completed || request.status() == PipelineStatus.awaiting_clarification
+                || requirements.current(id).status() == RequirementsStatus.out_of_scope) {
             throw ApiException.conflict("generation_operation_conflict", "generation operation is no longer retryable");
         }
         var unique = new HashSet<UUID>();
@@ -197,7 +197,7 @@ public class GenerationService {
             }
             if (!job.isCurrent() || job.generationAttempt() != request.attempt()
                     || job.operationVersion() != operation.operationVersion()
-                    || !Set.of("failed", "cancelled").contains(job.status())
+                    || job.status() != JobStatus.failed && job.status() != JobStatus.cancelled
                     || "operator_action_required".equals(GenerationQueryService.publicFailure(job))) {
                 throw ApiException.conflict("generation_operation_conflict", "generation operation is no longer retryable");
             }
@@ -227,7 +227,7 @@ public class GenerationService {
             requirements.reopen(requirements.current(request.id()));
         }
         store.supersede(previous);
-        store.transition(request.id(), "queued", previous.kind().name(), null);
+        store.transition(request.id(), PipelineStatus.queued, previous.kind().name(), null);
         return queue(request, previous.kind(), previous.targetId(), previous);
     }
 
@@ -238,7 +238,7 @@ public class GenerationService {
 
     private void requireBrief(Request request) {
         var session = requirements.current(request.id());
-        if ("out_of_scope".equals(session.status())) {
+        if (session.status() == RequirementsStatus.out_of_scope) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "generation_out_of_scope", "request is outside the course scope");
         }
         if (request.confirmedBrief() == null) {

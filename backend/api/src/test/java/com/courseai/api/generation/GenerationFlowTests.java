@@ -6,13 +6,16 @@ import com.courseai.api.generation.service.GenerationQueryService;
 import com.courseai.api.generation.service.GenerationService;
 import com.courseai.api.generation.service.GenerationTrackingService;
 
+import java.util.Arrays;
 import java.util.UUID;
 
+import com.courseai.api.catalog.model.CatalogModels.CourseStatus;
 import com.courseai.api.common.http.ApiException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -21,6 +24,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -29,6 +33,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -85,6 +90,60 @@ class GenerationFlowTests {
     }
 
     @Test
+    void nullListElementsAreRejectedAsBadRequests() throws Exception {
+        String owner = "null-elements-" + UUID.randomUUID();
+        var id = commands.start(owner, new Start("Apprendre Java"), "").requestId();
+        var mvc = MockMvcBuilders.webAppContextSetup(web).apply(springSecurity()).build();
+        var user = jwt().jwt(token -> token.subject(owner));
+
+        mvc.perform(post("/api/generations/{id}/requirements/answers", id).with(user)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roundId\":\"" + id + "\",\"requirementsVersion\":1,\"answers\":[null]}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"))
+                .andExpect(jsonPath("$.message").value("invalid request")).andExpect(jsonPath("$.detail").doesNotExist());
+        mvc.perform(post("/api/generations/{id}/retry-failed", id).with(user)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"operations\":[null]}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void frameworkErrorsUseTheContractErrorBody() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(web).apply(springSecurity()).build();
+        var user = jwt().jwt(token -> token.subject("framework-errors"));
+
+        mvc.perform(post("/api/generations").with(user).contentType(MediaType.APPLICATION_JSON).content("{not json"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"))
+                .andExpect(jsonPath("$.message").value("invalid request"));
+        mvc.perform(get("/api/generations/not-a-uuid/status").with(user))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"));
+        mvc.perform(post("/api/generations").with(user).contentType(MediaType.TEXT_PLAIN).content("x"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("unsupported_media_type"))
+                .andExpect(jsonPath("$.message").isNotEmpty()).andExpect(jsonPath("$.detail").doesNotExist());
+    }
+
+    @Test
+    void theConfiguredMapperRefusesNumbersForEnums() {
+        assertThat(json.readValue("\"analysis\"", Kind.class)).isEqualTo(Kind.analysis);
+        for (var value : new String[] {"0", "\"0\"", "\"LESSON_PLAN\""}) {
+            assertThatThrownBy(() -> json.readValue(value, Kind.class)).isInstanceOf(JacksonException.class);
+        }
+    }
+
+    @Test
+    void enumsMatchTheDatabaseVocabulary() {
+        assertThat(names(Kind.values())).containsExactlyInAnyOrder(databaseEnum("generation_job_kind"));
+        assertThat(names(JobStatus.values())).containsExactlyInAnyOrder(databaseEnum("generation_job_status"));
+        assertThat(names(PipelineStatus.values())).containsExactlyInAnyOrder(databaseEnum("generation_pipeline_status"));
+        assertThat(names(CourseStatus.values())).containsExactlyInAnyOrder(databaseEnum("course_generation_status"));
+        // This column is text with a CHECK constraint.
+        assertThat(names(RequirementsStatus.values())).containsExactlyInAnyOrder(jdbc.sql("""
+                select m[1] from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') m
+                where c.conname = 'requirements_sessions_status_check'
+                """).query(String.class).list().toArray(String[]::new));
+    }
+
+    @Test
     void commitsWorkerResultsOnceAndBuildsTheCourseThroughVersionedConfirmation() {
         String owner = "generation-flow-" + UUID.randomUUID();
         var started = commands.start(owner, new Start("Apprendre Linux"), "request-key");
@@ -94,13 +153,13 @@ class GenerationFlowTests {
         assertThatThrownBy(() -> commands.start(owner, new Start("Autre demande"), "request-key")).isInstanceOf(ApiException.class);
 
         var analysis = reserve(started.jobId());
-        assertThat(analysis.command().input().path("InitialUserPrompt").asString()).isEqualTo("Apprendre Linux");
+        assertThat(analysis.command().input().path("initialUserPrompt").asString()).isEqualTo("Apprendre Linux");
         var question = successful(analysis, """
-                {"Decision":"ask_questions","PromptVersion":"test","Update":{"DraftBrief":{"Title":"Linux"},
-                  "MissingRequiredFields":["currentLevel"],"Assumptions":[],"Conflicts":[]},
-                  "Questionnaire":{"Version":1,"PromptVersion":"test","RawOutput":"e30=","Questions":[{
-                     "ID":"level","TargetFields":["currentLevel"],"Type":"single_choice","Question":"Ton niveau ?",
-                     "Required":true,"Options":[{"Value":"beginner","Label":"Débutant"}],"MaxAnswers":1}]},"Raw":{}}
+                {"decision":"ask_questions","promptVersion":"test","update":{"draftBrief":{"title":"Linux"},
+                  "missingRequiredFields":["currentLevel"],"assumptions":[],"conflicts":[]},
+                  "questionnaire":{"version":1,"promptVersion":"test","rawOutput":"e30=","questions":[{
+                     "id":"level","targetFields":["currentLevel"],"type":"single_choice","question":"Ton niveau ?",
+                     "required":true,"options":[{"value":"beginner","label":"Débutant"}],"maxAnswers":1}]},"raw":{}}
                 """);
         execution.apply(question);
         execution.apply(question);
@@ -111,20 +170,20 @@ class GenerationFlowTests {
         var next = commands.submit(owner, request, new Answers(round, 2,
                 java.util.List.of(new Answer("level", java.util.List.of("beginner"), null, null, null, null))));
         execution.apply(successful(reserve(next.jobId()), """
-                {"Decision":"ready_for_confirmation","PromptVersion":"test",
-                   "ProposedChanges":[{"FieldPath":"currentLevel","Source":"clarification",
-                     "Confidence":"high","Status":"known"}],"Update":{"DraftBrief":{
-                   "Title":"Linux","Synopsis":"Les bases","Subject":"Linux","CurrentLevel":"beginner",
-                   "TargetLevel":"intermediate","Goals":["Utiliser Linux"],"Language":"fr"},
-                   "MissingRequiredFields":[],"Assumptions":[],"Conflicts":[]},"Raw":{}}
+                {"decision":"ready_for_confirmation","promptVersion":"test",
+                   "proposedChanges":[{"fieldPath":"currentLevel","source":"clarification",
+                     "confidence":"high","status":"known"}],"update":{"draftBrief":{
+                   "title":"Linux","synopsis":"Les bases","subject":"Linux","currentLevel":"beginner",
+                   "targetLevel":"intermediate","goals":["Utiliser Linux"],"language":"fr"},
+                   "missingRequiredFields":[],"assumptions":[],"conflicts":[]},"raw":{}}
                 """));
         int version = queries.status(owner, request).requirements().version();
         assertThatThrownBy(() -> commands.confirm(owner, request, new Confirmation(version - 1)))
                 .isInstanceOf(ApiException.class);
         var architecture = commands.confirm(owner, request, new Confirmation(version));
         assertThat(commands.confirm(owner, request, new Confirmation(version)).jobId()).isEqualTo(architecture.jobId());
+        assertThat(tracking.snapshot(owner, request).path("title").asString()).isEqualTo("Linux");
         var confirmed = queries.status(owner, request).confirmedBrief();
-        assertThat(confirmed.has("CurrentLevel")).isFalse();
         assertThat(confirmed.path("currentLevel").asString()).isEqualTo("beginner");
         assertThat(confirmed.path("version").asInt()).isEqualTo(2);
         assertThat(confirmed.path("confirmedAt").asString()).isNotBlank();
@@ -134,25 +193,30 @@ class GenerationFlowTests {
         assertThat(evidence.get(0).path("fieldPath").asString()).isEqualTo("currentLevel");
         assertThat(evidence.get(0).path("confirmed").asBoolean()).isTrue();
         var architectureCommand = reserve(architecture.jobId());
-        var sentBrief = architectureCommand.command().input().path("Brief");
+        var sentBrief = architectureCommand.command().input().path("brief");
         assertThat(sentBrief.path("resolution").path("confirmedByUser").asBoolean()).isTrue();
         assertThat(sentBrief.path("targetLevel").asString()).isEqualTo("intermediate");
         execution.apply(successful(architectureCommand, """
-                {"Course":{"Language":"fr","Title":"Linux","Synopsis":"Les bases","CurrentLevel":"beginner",
-                   "TargetLevel":"intermediate","Modules":[{"Order":1,"Title":"Terminal","Description":"Commandes"}]},"Raw":{}}
+                {"course":{"language":"fr","title":"Linux","synopsis":"Les bases","currentLevel":"beginner",
+                   "targetLevel":"intermediate","modules":[{"order":1,"title":"Terminal","description":"Commandes"}]},"raw":{}}
                 """));
         var plan = dispatch.pending().stream().filter(c -> c.request().equals(request)).findFirst().orElseThrow();
         execution.apply(successful(reserve(plan.job()), """
-                {"Lessons":[{"Order":1,"Title":"ls","Type":"theory","EstimatedDurationMinutes":10,
-                   "LearningGoal":"Lister les fichiers","RequiresDiagram":false}],"Raw":{}}
+                {"lessons":[{"order":1,"title":"ls","type":"theory","estimatedDurationMinutes":10,
+                   "learningGoal":"Lister les fichiers","requiresDiagram":false}],"raw":{}}
                 """));
         var lesson = dispatch.pending().stream().filter(c -> c.request().equals(request)).findFirst().orElseThrow();
         execution.apply(successful(reserve(lesson.job()), """
-                {"ContentMarkdown":"# Lister les fichiers","Raw":{},"Exercises":[],"Quizzes":[]}
+                {"contentMarkdown":"# Lister les fichiers","raw":{},"exercises":[],"quizzes":[{
+                   "type":"single_choice","difficulty":"beginner","title":"Quiz","objective":"Verifier","questions":[{"order":1,
+                     "type":"single_choice","question":"Que fait ls ?","options":[{"order":1,"text":"Lister"}],
+                     "answer":{"answer":"Lister","answers":[]},"correction":"ls liste"}]}]}
                 """));
 
-        assertThat(queries.status(owner, request).pipelineStatus()).isEqualTo("completed");
-        assertThat(queries.result(owner, request).course()).isNotNull();
+        assertThat(queries.status(owner, request).pipelineStatus()).isEqualTo(PipelineStatus.completed);
+        var course = json.<JsonNode>valueToTree(queries.result(owner, request).course());
+        assertThat(course.findValue("quizzes").get(0).path("questions").get(0).path("question").asString())
+                .isEqualTo("Que fait ls ?");
         assertThat(tracking.snapshot(owner, request).path("contentComplete").asBoolean()).isTrue();
         assertThat(tracking.events(owner, request, 0, 10).items()).isNotEmpty();
         assertThat(jdbc.sql("""
@@ -167,12 +231,12 @@ class GenerationFlowTests {
         var started = commands.start(owner, new Start("Apprendre Java"), "");
         var attempt = reserve(started.jobId());
         execution.apply(new WorkerResult(2, started.jobId(), started.requestId(), Kind.analysis,
-                attempt.command().dispatchSeq(), "failed", null, "provider_unavailable", true));
+                attempt.command().dispatchSeq(), ResultStatus.failed, null, "provider_unavailable", true));
         execution.apply(successful(attempt, """
-                {"Decision":"out_of_scope","PromptVersion":"test","Update":{},"Raw":{}}
+                {"decision":"out_of_scope","promptVersion":"test","update":{},"raw":{}}
                 """));
         var job = queries.job(owner, started.jobId());
-        assertThat(job.status()).isEqualTo("retry_scheduled");
+        assertThat(job.status()).isEqualTo(JobStatus.retry_scheduled);
         assertThat(job.attemptCount()).isEqualTo(1);
     }
 
@@ -182,16 +246,26 @@ class GenerationFlowTests {
         var started = commands.start(owner, new Start("Apprendre Java"), "");
         var attempt = reserve(started.jobId());
         execution.apply(new WorkerResult(2, started.jobId(), started.requestId(), Kind.analysis,
-                attempt.command().dispatchSeq(), "failed", null, "provider_unavailable", null));
+                attempt.command().dispatchSeq(), ResultStatus.failed, null, "provider_unavailable", null));
         var job = queries.job(owner, started.jobId());
-        assertThat(job.status()).isEqualTo("failed");
+        assertThat(job.status()).isEqualTo(JobStatus.failed);
         assertThat(job.attemptCount()).isEqualTo(1);
+    }
+
+    private String[] databaseEnum(String type) {
+        return jdbc.sql("select unnest(enum_range(null::" + type + "))::text").query(String.class).list()
+                .toArray(String[]::new);
+    }
+
+    private static String[] names(Enum<?>[] values) {
+        return Arrays.stream(values).map(Enum::name).toArray(String[]::new);
     }
 
     private GenerationExecution.Reservation reserve(UUID jobId) {
         var candidate = dispatch.pending().stream().filter(c -> c.job().equals(jobId)).findFirst().orElseThrow();
         var reservation = execution.reserve(candidate);
         assertThat(reservation).isNotNull();
+        WorkerJsonNames.assertDeclaredByTheWorker(reservation.command().input());
         dispatch.markPublished(candidate, reservation.token());
         return reservation;
     }
@@ -199,7 +273,8 @@ class GenerationFlowTests {
     private WorkerResult successful(GenerationExecution.Reservation reservation, String output) {
         var command = reservation.command();
         JsonNode payload = json.readTree(output);
+        WorkerJsonNames.assertDeclaredByTheWorker(payload);
         return new WorkerResult(2, command.jobId(), command.requestId(), command.kind(), command.dispatchSeq(),
-                "success", payload, null, false);
+                ResultStatus.success, payload, null, false);
     }
 }

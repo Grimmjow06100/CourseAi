@@ -129,8 +129,8 @@ class SqsGenerationTransportTests {
     void consumeDeletesTheMessageAfterASuccessfulApply() {
         var started = commands.start(owner("consume"), new Start("Apprendre Java"), "");
         var attempt = reserve(started.jobId());
-        sqs.inbox.add(message(result(attempt, "success", """
-                {"Decision":"out_of_scope","PromptVersion":"test","Update":{},"Raw":{}}
+        sqs.inbox.add(message(result(attempt, ResultStatus.success, """
+                {"decision":"out_of_scope","promptVersion":"test","update":{},"raw":{}}
                 """)));
 
         transport.consume();
@@ -144,7 +144,7 @@ class SqsGenerationTransportTests {
     void aDuplicatedResultIsAppliedOnceAndBothCopiesAreDeleted() {
         var started = commands.start(owner("duplicate"), new Start("Apprendre Java"), "");
         var attempt = reserve(started.jobId());
-        var body = result(attempt, "failed", null);
+        var body = result(attempt, ResultStatus.failed, null);
         sqs.inbox.add(message(body));
         sqs.inbox.add(message(body));
 
@@ -168,8 +168,8 @@ class SqsGenerationTransportTests {
     void aPoisonedResultIsNotDeletedAndLeavesTheJobRunning() {
         var started = commands.start(owner("poison"), new Start("Apprendre Java"), "");
         var attempt = reserve(started.jobId());
-        sqs.inbox.add(message(result(attempt, "success", """
-                {"Decision":"not_a_decision","PromptVersion":"test","Update":{},"Raw":{}}
+        sqs.inbox.add(message(result(attempt, ResultStatus.success, """
+                {"decision":"not_a_decision","promptVersion":"test","update":{},"raw":{}}
                 """)));
 
         transport.consume();
@@ -230,8 +230,8 @@ class SqsGenerationTransportTests {
         var attempt = reserve(started.jobId());
         expireLock(started.jobId());
         transport.recover();
-        sqs.inbox.add(message(result(attempt, "success", """
-                {"Decision":"out_of_scope","PromptVersion":"test","Update":{},"Raw":{}}
+        sqs.inbox.add(message(result(attempt, ResultStatus.success, """
+                {"decision":"out_of_scope","promptVersion":"test","update":{},"raw":{}}
                 """)));
 
         transport.consume();
@@ -253,11 +253,11 @@ class SqsGenerationTransportTests {
         return reservation;
     }
 
-    private String result(GenerationExecution.Reservation reservation, String status, String output) {
+    private String result(GenerationExecution.Reservation reservation, ResultStatus status, String output) {
         var command = reservation.command();
         var payload = output == null ? null : json.readTree(output);
         return json.writeValueAsString(new WorkerResult(2, command.jobId(), command.requestId(), command.kind(),
-                command.dispatchSeq(), status, payload, "failed".equals(status) ? "provider_unavailable" : null,
+                command.dispatchSeq(), status, payload, status == ResultStatus.failed ? "provider_unavailable" : null,
                 false));
     }
 

@@ -6,22 +6,22 @@ import (
 )
 
 type QuestionnairePolicy struct {
-	Version string
+	Version string `json:"version"`
 	// UnlimitedCollection disables collection quotas and the overall collection deadline.
 	// Missing in legacy persisted policies means false, preserving their original limits.
-	UnlimitedCollection       bool
-	MaxForms                  int
-	MaxQuestionsPerForm       int
-	MaxQuestionsTotal         int
-	MaxRequiredQuestionsTotal int
-	MaxOptionalQuestionsTotal int
-	MaxAgentTurns             int
-	MaxCollectionTime         time.Duration
-	MaxDependencyDepth        int
-	MaxOptionsPerQuestion     int
-	MaxQuestionLength         int
-	MaxOptionLength           int
-	MaxAnswerLength           int
+	UnlimitedCollection       bool          `json:"unlimitedCollection"`
+	MaxForms                  int           `json:"maxForms"`
+	MaxQuestionsPerForm       int           `json:"maxQuestionsPerForm"`
+	MaxQuestionsTotal         int           `json:"maxQuestionsTotal"`
+	MaxRequiredQuestionsTotal int           `json:"maxRequiredQuestionsTotal"`
+	MaxOptionalQuestionsTotal int           `json:"maxOptionalQuestionsTotal"`
+	MaxAgentTurns             int           `json:"maxAgentTurns"`
+	MaxCollectionTime         time.Duration `json:"maxCollectionTime"`
+	MaxDependencyDepth        int           `json:"maxDependencyDepth"`
+	MaxOptionsPerQuestion     int           `json:"maxOptionsPerQuestion"`
+	MaxQuestionLength         int           `json:"maxQuestionLength"`
+	MaxOptionLength           int           `json:"maxOptionLength"`
+	MaxAnswerLength           int           `json:"maxAnswerLength"`
 }
 
 func DefaultQuestionnairePolicy() QuestionnairePolicy {
@@ -80,27 +80,27 @@ func (p QuestionnairePolicy) Validate() error {
 }
 
 type QuestionnaireUsage struct {
-	FormsGenerated     int
-	QuestionsGenerated int
-	RequiredGenerated  int
-	OptionalGenerated  int
-	QuestionsAnswered  int
-	AgentTurns         int
-	InputTokens        int
-	OutputTokens       int
-	StartedAt          time.Time
-	LastActivityAt     time.Time
-	CompletedAt        *time.Time
+	FormsGenerated     int        `json:"formsGenerated"`
+	QuestionsGenerated int        `json:"questionsGenerated"`
+	RequiredGenerated  int        `json:"requiredGenerated"`
+	OptionalGenerated  int        `json:"optionalGenerated"`
+	QuestionsAnswered  int        `json:"questionsAnswered"`
+	AgentTurns         int        `json:"agentTurns"`
+	InputTokens        int        `json:"inputTokens"`
+	OutputTokens       int        `json:"outputTokens"`
+	StartedAt          time.Time  `json:"startedAt"`
+	LastActivityAt     time.Time  `json:"lastActivityAt"`
+	CompletedAt        *time.Time `json:"completedAt"`
 }
 
 // QuestionnaireBudget describes how many additional questions may be proposed.
 // It does not grant permission to ask them: session state and deadlines still apply.
 type QuestionnaireBudget struct {
-	Forms             int
-	QuestionsPerRound int
-	QuestionsTotal    int
-	RequiredQuestions int
-	OptionalQuestions int
+	Forms             int `json:"forms"`
+	QuestionsPerRound int `json:"questionsPerRound"`
+	QuestionsTotal    int `json:"questionsTotal"`
+	RequiredQuestions int `json:"requiredQuestions"`
+	OptionalQuestions int `json:"optionalQuestions"`
 }
 
 // RemainingQuestionnaireBudget returns nil for unlimited collection; a non-nil

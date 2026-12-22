@@ -1,7 +1,7 @@
 SELECT jsonb_build_object(
   'requestId', r.id, 'generationAttempt', r.generation_attempt,
   'revision', r.tracking_revision::text, 'observedAt', clock_timestamp(),
-  'pipelineStatus', r.pipeline_status, 'title', COALESCE(c.title, r.confirmed_brief->>'Title', ''),
+  'pipelineStatus', r.pipeline_status, 'title', COALESCE(c.title, r.confirmed_brief->>'title', ''),
   'courseId', c.id, 'createdAt', r.created_at,
   'completedAt', r.completed_at,
   'isOutOfScope', (COALESCE(rs.status, 'collecting') = 'out_of_scope'), 'historyComplete', r.history_complete,

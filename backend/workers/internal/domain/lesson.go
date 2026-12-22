@@ -21,22 +21,22 @@ type NewLessonParams struct {
 }
 
 type Lesson struct {
-	ID                       uuid.UUID
-	ModuleID                 uuid.UUID
-	Order                    int
-	Title                    string
-	Type                     LessonType
-	EstimatedDurationMinutes int
-	LearningGoal             string
-	RequiresDiagram          bool
-	TechnicalKeywords        []string
-	ContentMarkdown          *string
-	RawContentOutput         json.RawMessage
-	CompletedAt              *time.Time
-	Exercises                []Exercise
-	Quizzes                  []Quiz
-	CreatedAt                time.Time
-	UpdatedAt                time.Time
+	ID                       uuid.UUID       `json:"id"`
+	ModuleID                 uuid.UUID       `json:"moduleId"`
+	Order                    int             `json:"order"`
+	Title                    string          `json:"title"`
+	Type                     LessonType      `json:"type"`
+	EstimatedDurationMinutes int             `json:"estimatedDurationMinutes"`
+	LearningGoal             string          `json:"learningGoal"`
+	RequiresDiagram          bool            `json:"requiresDiagram"`
+	TechnicalKeywords        []string        `json:"technicalKeywords"`
+	ContentMarkdown          *string         `json:"contentMarkdown"`
+	RawContentOutput         json.RawMessage `json:"rawContentOutput"`
+	CompletedAt              *time.Time      `json:"completedAt"`
+	Exercises                []Exercise      `json:"exercises"`
+	Quizzes                  []Quiz          `json:"quizzes"`
+	CreatedAt                time.Time       `json:"createdAt"`
+	UpdatedAt                time.Time       `json:"updatedAt"`
 }
 
 func NewLesson(params NewLessonParams) (Lesson, error) {

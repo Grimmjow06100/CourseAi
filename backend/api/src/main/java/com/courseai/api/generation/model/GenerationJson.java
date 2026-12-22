@@ -8,6 +8,10 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+/**
+ * Readers for the JSON documents exchanged with the worker and stored in PostgreSQL. Every document uses the
+ * lowerCamelCase names of the OpenAPI contract: a name is read as written, without conversion.
+ */
 public final class GenerationJson {
 
     public static final JsonNodeFactory NODES = JsonNodeFactory.instance;
@@ -18,10 +22,7 @@ public final class GenerationJson {
         if (object == null) {
             return NODES.missingNode();
         }
-        if (object.has(name)) {
-            return object.path(name);
-        }
-        return object.path(publicKey(name));
+        return object.path(name);
     }
 
     public static String value(JsonNode node, String name) {
@@ -43,28 +44,8 @@ public final class GenerationJson {
         return node instanceof ObjectNode object ? object.deepCopy() : NODES.objectNode();
     }
 
-    public static JsonNode publicShape(JsonNode value) {
-        if (value == null || value.isMissingNode()) {
-            return NODES.nullNode();
-        }
-        if (value instanceof ObjectNode object) {
-            var converted = NODES.objectNode();
-            object.properties().forEach(entry -> converted.set(publicKey(entry.getKey()), publicShape(entry.getValue())));
-            return converted;
-        }
-        if (value instanceof ArrayNode array) {
-            var converted = NODES.arrayNode();
-            array.forEach(element -> converted.add(publicShape(element)));
-            return converted;
-        }
-        return value;
-    }
-
-    private static String publicKey(String name) {
-        if ("ID".equals(name)) {
-            return "id";
-        }
-        String lower = Character.toLowerCase(name.charAt(0)) + name.substring(1);
-        return lower.endsWith("ID") ? lower.substring(0, lower.length() - 2) + "Id" : lower;
+    /** Replaces an absent field with an explicit JSON null, ready to be stored in another document. */
+    public static JsonNode orNull(JsonNode value) {
+        return value == null || value.isMissingNode() ? NODES.nullNode() : value;
     }
 }

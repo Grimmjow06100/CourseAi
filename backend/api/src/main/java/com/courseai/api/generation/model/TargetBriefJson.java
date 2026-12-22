@@ -4,7 +4,6 @@ import static com.courseai.api.generation.model.GenerationJson.NODES;
 import static com.courseai.api.generation.model.GenerationJson.array;
 import static com.courseai.api.generation.model.GenerationJson.copy;
 import static com.courseai.api.generation.model.GenerationJson.field;
-import static com.courseai.api.generation.model.GenerationJson.publicShape;
 import static com.courseai.api.generation.model.GenerationJson.value;
 
 import java.util.LinkedHashMap;
@@ -24,14 +23,9 @@ public final class TargetBriefJson {
 
     private TargetBriefJson() {}
 
-    /** Converts a brief, including a legacy PascalCase one, to its canonical names. */
+    /** Copies a brief and guarantees its resolution object. */
     public static ObjectNode normalize(JsonNode source) {
-        var brief = copy(publicShape(source));
-        var certification = field(field(brief, "assessment"), "certification");
-        if (certification instanceof ObjectNode legacy && legacy.has("referenceURL")) {
-            legacy.set("referenceUrl", legacy.get("referenceURL"));
-            legacy.remove("referenceURL");
-        }
+        var brief = copy(source);
         if (!(brief.get("resolution") instanceof ObjectNode)) {
             brief.putObject("resolution");
         }
@@ -85,16 +79,16 @@ public final class TargetBriefJson {
         }
         if (proposals instanceof ArrayNode changes) {
             for (var change : changes) {
-                String path = value(change, "FieldPath");
+                String path = value(change, "fieldPath");
                 if (path.isBlank()) {
                     continue;
                 }
-                if (!"known".equals(value(change, "Status"))) {
+                if (!"known".equals(value(change, "status"))) {
                     byField.remove(path);
                     continue;
                 }
-                byField.put(path, NODES.objectNode().put("fieldPath", path).put("source", value(change, "Source"))
-                        .put("confidence", value(change, "Confidence")).put("confirmed", false).put("updatedAt", now));
+                byField.put(path, NODES.objectNode().put("fieldPath", path).put("source", value(change, "source"))
+                        .put("confidence", value(change, "confidence")).put("confirmed", false).put("updatedAt", now));
             }
         }
         var result = NODES.arrayNode();
@@ -103,7 +97,6 @@ public final class TargetBriefJson {
     }
 
     private static ArrayNode items(JsonNode source) {
-        var shaped = publicShape(source);
-        return shaped instanceof ArrayNode elements ? elements : NODES.arrayNode();
+        return source instanceof ArrayNode elements ? elements : NODES.arrayNode();
     }
 }

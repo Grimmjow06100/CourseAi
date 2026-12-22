@@ -27,8 +27,8 @@ func (t QuestionnaireQuestionType) Validate() error {
 }
 
 type QuestionCondition struct {
-	QuestionID    string
-	AllowedValues []string
+	QuestionID    string   `json:"questionId"`
+	AllowedValues []string `json:"allowedValues"`
 }
 
 func (c QuestionCondition) Validate() error {
@@ -42,30 +42,30 @@ func (c QuestionCondition) Validate() error {
 }
 
 type QuestionnaireOption struct {
-	Value string
-	Label string
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 type QuestionnaireQuestion struct {
-	ID           string
-	TargetFields []BriefFieldPath
-	Type         QuestionnaireQuestionType
-	Question     string
-	Required     bool
-	Priority     int
-	Options      []QuestionnaireOption
-	DependsOn    *QuestionCondition
-	MaxAnswers   int
-	MaxLength    int
+	ID           string                    `json:"id"`
+	TargetFields []BriefFieldPath          `json:"targetFields"`
+	Type         QuestionnaireQuestionType `json:"type"`
+	Question     string                    `json:"question"`
+	Required     bool                      `json:"required"`
+	Priority     int                       `json:"priority"`
+	Options      []QuestionnaireOption     `json:"options"`
+	DependsOn    *QuestionCondition        `json:"dependsOn"`
+	MaxAnswers   int                       `json:"maxAnswers"`
+	MaxLength    int                       `json:"maxLength"`
 }
 
 // QuestionnaireDraft is an AI-produced set of questions that has not yet
 // been assigned a persisted round identity.
 type QuestionnaireDraft struct {
-	Version       int
-	Questions     []QuestionnaireQuestion
-	RawOutput     []byte
-	PromptVersion string
+	Version       int                     `json:"version"`
+	Questions     []QuestionnaireQuestion `json:"questions"`
+	RawOutput     []byte                  `json:"rawOutput"`
+	PromptVersion string                  `json:"promptVersion"`
 }
 
 func (d QuestionnaireDraft) Validate(policy QuestionnairePolicy, previouslyAsked []string) error {
@@ -203,13 +203,13 @@ func (q QuestionnaireQuestion) IsApplicable(answers map[string]QuestionnaireAnsw
 }
 
 type QuestionnaireAnswer struct {
-	RoundID         uuid.UUID
-	QuestionID      string
-	SelectedValues  []string
-	Text            *string
-	Number          *int64
-	DurationMinutes *int
-	Boolean         *bool
+	RoundID         uuid.UUID `json:"roundId"`
+	QuestionID      string    `json:"questionId"`
+	SelectedValues  []string  `json:"selectedValues"`
+	Text            *string   `json:"text"`
+	Number          *int64    `json:"number"`
+	DurationMinutes *int      `json:"durationMinutes"`
+	Boolean         *bool     `json:"boolean"`
 }
 
 func (a QuestionnaireAnswer) Values() []string {

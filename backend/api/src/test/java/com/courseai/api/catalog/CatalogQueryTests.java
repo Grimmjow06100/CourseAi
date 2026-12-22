@@ -3,6 +3,7 @@ package com.courseai.api.catalog;
 import com.courseai.api.catalog.service.CatalogService;
 import com.courseai.api.common.http.ApiException;
 import com.courseai.api.common.http.PageResponse.Pagination;
+import com.courseai.api.generation.model.GenerationModels.RequirementsStatus;
 import com.courseai.api.generation.repository.RetentionRepository;
 import com.courseai.api.generation.service.GenerationQueryService;
 
@@ -21,6 +22,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import static com.courseai.api.catalog.model.CatalogModels.CourseFilter;
+import static com.courseai.api.catalog.model.CatalogModels.CourseStatus;
 import static org.assertj.core.api.Assertions.*;
 
 @SpringBootTest
@@ -185,9 +187,9 @@ class CatalogQueryTests {
         assertThat(page.items()).singleElement().satisfies(summary -> {
             assertThat(summary.requestId()).isEqualTo(seed.request());
             assertThat(summary.courseId()).isEqualTo(seed.course());
-            assertThat(summary.courseStatus()).isEqualTo("content_generating");
+            assertThat(summary.courseStatus()).isEqualTo(CourseStatus.content_generating);
             assertThat(summary.contentComplete()).isFalse();
-            assertThat(summary.requirementsStatus()).isEqualTo("collecting");
+            assertThat(summary.requirementsStatus()).isEqualTo(RequirementsStatus.collecting);
         });
         assertThat(generations.list(owner, "completed", new Pagination(1, 20)).totalItems()).isZero();
         assertThatThrownBy(() -> generations.list(owner, "unknown", new Pagination(1, 20)))

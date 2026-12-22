@@ -200,7 +200,7 @@ public class CatalogRepository {
 
     private Summary summary(ResultSet row) throws SQLException {
         return new Summary(uuid(row, "id"), uuid(row, "request_id"), row.getString("language"),
-                row.getString("status"), row.getString("title"), row.getString("synopsis"),
+                CourseStatus.valueOf(row.getString("status")), row.getString("title"), row.getString("synopsis"),
                 row.getString("current_level"), row.getString("target_level"), instant(row, "created_at"),
                 instant(row, "updated_at"));
     }
