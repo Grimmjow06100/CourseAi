@@ -47,7 +47,7 @@ class GenerationFlowTests {
             properties.add("spring.datasource.password", () -> "");
             return;
         }
-        postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:latest"));
+        postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:18.3"));
         postgres.start();
         properties.add("spring.datasource.url", postgres::getJdbcUrl);
         properties.add("spring.datasource.username", postgres::getUsername);
@@ -94,7 +94,7 @@ class GenerationFlowTests {
         assertThatThrownBy(() -> commands.start(owner, new Start("Autre demande"), "request-key")).isInstanceOf(ApiException.class);
 
         var analysis = reserve(started.jobId());
-        assertThat(analysis.command().input().path("InitialUserPrompt").asText()).isEqualTo("Apprendre Linux");
+        assertThat(analysis.command().input().path("InitialUserPrompt").asString()).isEqualTo("Apprendre Linux");
         var question = successful(analysis, """
                 {"Decision":"ask_questions","PromptVersion":"test","Update":{"DraftBrief":{"Title":"Linux"},
                   "MissingRequiredFields":["currentLevel"],"Assumptions":[],"Conflicts":[]},
@@ -125,18 +125,18 @@ class GenerationFlowTests {
         assertThat(commands.confirm(owner, request, new Confirmation(version)).jobId()).isEqualTo(architecture.jobId());
         var confirmed = queries.status(owner, request).confirmedBrief();
         assertThat(confirmed.has("CurrentLevel")).isFalse();
-        assertThat(confirmed.path("currentLevel").asText()).isEqualTo("beginner");
+        assertThat(confirmed.path("currentLevel").asString()).isEqualTo("beginner");
         assertThat(confirmed.path("version").asInt()).isEqualTo(2);
-        assertThat(confirmed.path("confirmedAt").asText()).isNotBlank();
+        assertThat(confirmed.path("confirmedAt").asString()).isNotBlank();
         assertThat(confirmed.path("resolution").path("confirmedByUser").asBoolean()).isTrue();
         var evidence = confirmed.path("resolution").path("evidence");
         assertThat(evidence.size()).isEqualTo(1);
-        assertThat(evidence.get(0).path("fieldPath").asText()).isEqualTo("currentLevel");
+        assertThat(evidence.get(0).path("fieldPath").asString()).isEqualTo("currentLevel");
         assertThat(evidence.get(0).path("confirmed").asBoolean()).isTrue();
         var architectureCommand = reserve(architecture.jobId());
         var sentBrief = architectureCommand.command().input().path("Brief");
         assertThat(sentBrief.path("resolution").path("confirmedByUser").asBoolean()).isTrue();
-        assertThat(sentBrief.path("targetLevel").asText()).isEqualTo("intermediate");
+        assertThat(sentBrief.path("targetLevel").asString()).isEqualTo("intermediate");
         execution.apply(successful(architectureCommand, """
                 {"Course":{"Language":"fr","Title":"Linux","Synopsis":"Les bases","CurrentLevel":"beginner",
                    "TargetLevel":"intermediate","Modules":[{"Order":1,"Title":"Terminal","Description":"Commandes"}]},"Raw":{}}

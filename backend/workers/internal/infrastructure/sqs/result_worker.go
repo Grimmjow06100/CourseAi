@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/application/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
+	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/diagnostic"

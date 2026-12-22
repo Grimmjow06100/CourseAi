@@ -97,6 +97,7 @@ public class SqsGenerationConfiguration {
         scheduler.setPoolSize(3);
         scheduler.setThreadNamePrefix("generation-sqs-");
         scheduler.setAwaitTerminationSeconds(35);
+        scheduler.setWaitForTasksToCompleteOnShutdown(true);
         return scheduler;
     }
 

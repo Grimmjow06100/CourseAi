@@ -231,8 +231,14 @@ public class CatalogRepository {
             payload.set(field, value.isArray() ? value : json.createArrayNode());
         }
         for (var field : List.of("starterCode", "expectedOutput")) {
-            payload.put(field, stored.path(field).asText(null));
+            payload.put(field, stored.path(field).asString());
         }
         return payload;
     }
 }
+
+/*
+1. deleteCourse() : vérifier les contraintes de suppression en cascade dans PostgreSQL.
+2. exercisePayload() : garantir que payload ne peut pas être SQL NULL, ou gérer ce cas.
+3. lockLessonRequest() : vérifier que le verrouillage de generation_requests est bien le verrou approprié pour synchroniser les opérations concurrentes de complétion.
+ */

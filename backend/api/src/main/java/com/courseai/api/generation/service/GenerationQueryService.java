@@ -143,15 +143,15 @@ public class GenerationQueryService {
         var questionnaire = "awaiting_answer".equals(session.status())
                 ? new Questionnaire(value(round, "ID"), field(round, "Sequence").asInt(), field(round, "Version").asInt(),
                 questions) : null;
-        return new RequirementsView(field(source, "StopReason").asText(null), session.version(), session.status(),
+        return new RequirementsView(field(source, "StopReason").asString(null), session.version(), session.status(),
                 publicBrief(field(source, "DraftBrief")), publicShape(array(source, "MissingRequiredFields")),
                 publicShape(array(source, "Assumptions")), publicShape(array(source, "Conflicts")), questionnaire);
     }
 
     private AnalysisView analysis(UUID request) {
         return store.latestAnalysis(request).map(value -> new AnalysisView(value.version(), value.decision(),
-                array(value.payload(), "FieldsToClarify"), field(value.payload(), "OutOfScopeReason").asText(null),
-                field(value.payload(), "WarningMessage").asText(null))).orElse(null);
+                array(value.payload(), "FieldsToClarify"), field(value.payload(), "OutOfScopeReason").asString(null),
+                field(value.payload(), "WarningMessage").asString(null))).orElse(null);
     }
 
     private static Action action(Request request, RequirementsView session) {

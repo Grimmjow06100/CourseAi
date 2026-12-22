@@ -16,10 +16,10 @@ class TargetBriefJsonTests {
                 {"Title":"Linux","Scope":{"IncludedTopics":["ls"]},
                  "Assessment":{"Certification":{"Name":"LPIC","ReferenceURL":"https://example.org"}}}
                 """));
-        assertThat(brief.path("title").asText()).isEqualTo("Linux");
-        assertThat(brief.path("scope").path("includedTopics").get(0).asText()).isEqualTo("ls");
+        assertThat(brief.path("title").asString()).isEqualTo("Linux");
+        assertThat(brief.path("scope").path("includedTopics").get(0).asString()).isEqualTo("ls");
         var certification = brief.path("assessment").path("certification");
-        assertThat(certification.path("referenceUrl").asText()).isEqualTo("https://example.org");
+        assertThat(certification.path("referenceUrl").asString()).isEqualTo("https://example.org");
         assertThat(certification.has("referenceURL")).isFalse();
         assertThat(brief.path("resolution").isObject()).isTrue();
     }
@@ -45,16 +45,16 @@ class TargetBriefJsonTests {
         assertThat(second.path("version").asInt()).isEqualTo(2);
         var evidence = second.path("resolution").path("evidence");
         assertThat(evidence.size()).isEqualTo(1);
-        assertThat(evidence.get(0).path("fieldPath").asText()).isEqualTo("title");
-        assertThat(evidence.get(0).path("updatedAt").asText()).isEqualTo("2026-12-19T10:00:00Z");
+        assertThat(evidence.get(0).path("fieldPath").asString()).isEqualTo("title");
+        assertThat(evidence.get(0).path("updatedAt").asString()).isEqualTo("2026-12-19T10:00:00Z");
 
         var confirmed = TargetBriefJson.confirmed(second, json.readTree("""
                 [{"Field":"title","Value":"Linux","Reason":"prompt","AcceptedByUser":false}]
                 """), json.readTree("[]"), "2026-12-19T12:00:00Z");
         assertThat(confirmed.path("version").asInt()).isEqualTo(2);
-        assertThat(confirmed.path("confirmedAt").asText()).isEqualTo("2026-12-19T12:00:00Z");
+        assertThat(confirmed.path("confirmedAt").asString()).isEqualTo("2026-12-19T12:00:00Z");
         assertThat(confirmed.path("resolution").path("confirmedByUser").asBoolean()).isTrue();
-        assertThat(confirmed.path("resolution").path("assumptions").get(0).path("field").asText()).isEqualTo("title");
+        assertThat(confirmed.path("resolution").path("assumptions").get(0).path("field").asString()).isEqualTo("title");
         assertThat(confirmed.path("resolution").path("evidence").get(0).path("confirmed").asBoolean()).isTrue();
     }
 }

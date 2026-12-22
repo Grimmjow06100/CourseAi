@@ -23,12 +23,12 @@ func testProductionDependencyDirection(t *testing.T, root, internalPrefix, legac
 	t.Helper()
 	allowed := map[string][]string{
 		"domain":                  {"domain", "shared"},
-		"application/contract":    {"application/contract", "domain", "shared"},
-		"infrastructure":          {"infrastructure", "infrastructure/courseai", "application/contract", "domain", "shared", "config"},
-		"infrastructure/courseai": {"infrastructure/courseai", "application/contract", "domain", "shared"},
+		"contract":                {"contract", "domain", "shared"},
+		"infrastructure":          {"infrastructure", "infrastructure/courseai", "contract", "domain", "shared", "config"},
+		"infrastructure/courseai": {"infrastructure/courseai", "contract", "domain", "shared"},
 		"shared":                  {"shared"},
 	}
-	standardAndUUID := []string{"domain", "application/contract", "infrastructure/courseai", "shared"}
+	standardAndUUID := []string{"domain", "contract", "infrastructure/courseai", "shared"}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -90,9 +90,6 @@ func testProductionDependencyDirection(t *testing.T, root, internalPrefix, legac
 func dependencyLayer(path string) string {
 	layer, rest, _ := strings.Cut(path, "/")
 	component, _, _ := strings.Cut(rest, "/")
-	if layer == "application" {
-		return "application/" + component
-	}
 	if layer == "infrastructure" && component == "courseai" {
 		return "infrastructure/courseai"
 	}

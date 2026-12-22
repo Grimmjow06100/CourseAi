@@ -45,6 +45,7 @@ public class GenerationRateLimit implements WebMvcConfigurer, HandlerInterceptor
             return true;
         }
         response.setStatus(429);
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(budget.retryAfterSeconds()));
         response.getWriter().write("""

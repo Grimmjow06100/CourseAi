@@ -25,7 +25,7 @@ public final class GenerationJson {
     }
 
     public static String value(JsonNode node, String name) {
-        return field(node, name).asText("");
+        return field(node, name).asString("");
     }
 
     public static ArrayNode array(JsonNode node, String name) {
@@ -35,7 +35,7 @@ public final class GenerationJson {
 
     public static List<String> strings(JsonNode node) {
         var values = new ArrayList<String>();
-        node.forEach(value -> values.add(value.asText()));
+        node.forEach(value -> values.add(value.asString()));
         return values;
     }
 

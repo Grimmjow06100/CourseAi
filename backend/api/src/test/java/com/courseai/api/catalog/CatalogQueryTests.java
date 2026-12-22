@@ -38,7 +38,7 @@ class CatalogQueryTests {
             properties.add("spring.datasource.password", () -> "");
             return;
         }
-        postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:latest"));
+        postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:18.3"));
         postgres.start();
         properties.add("spring.datasource.url", postgres::getJdbcUrl);
         properties.add("spring.datasource.username", postgres::getUsername);
@@ -119,7 +119,7 @@ class CatalogQueryTests {
         assertThat(first.totalDurationMinutes()).isEqualTo(20);
         var lesson = first.lessons().getFirst();
         assertThat(lesson.exercises()).singleElement().satisfies(exercise ->
-                assertThat(exercise.payload().path("hints").get(0).asText()).isEqualTo("h"));
+                assertThat(exercise.payload().path("hints").get(0).asString()).isEqualTo("h"));
         assertThat(lesson.quizzes()).singleElement().satisfies(quiz ->
                 assertThat(quiz.questions()).singleElement().satisfies(q -> assertThat(q.question()).isEqualTo("Q?")));
         assertThat(course.modules().get(1).lessons().getFirst().hasContent()).isFalse();

@@ -2,7 +2,7 @@ name: course-ai
 
 services:
   postgres:
-    image: postgres:latest
+    image: postgres:18.3
     container_name: course-ai-postgres
     restart: unless-stopped
     environment:

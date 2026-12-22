@@ -111,12 +111,12 @@ public class CourseMaterialRepository {
                 """).param("id", id).param("request", request.id()).param("owner", request.owner())
                 .param("language", required(course, "Language")).param("prompt", request.prompt())
                 .param("title", required(course, "Title")).param("synopsis", required(course, "Synopsis"))
-                .param("audience", field(course, "TargetAudience").asText(null))
+                .param("audience", field(course, "TargetAudience").asString(null))
                 .param("current", required(course, "CurrentLevel")).param("target", required(course, "TargetLevel"))
                 .param("prereq", array(course, "Prerequisites").toString()).param("goals", array(course, "Goals").toString())
                 .param("skills", array(course, "AcquiredSkills").toString())
-                .param("projectTitle", field(course, "FinalProjectTitle").asText(null))
-                .param("projectDescription", field(course, "FinalProjectDescription").asText(null))
+                .param("projectTitle", field(course, "FinalProjectTitle").asString(null))
+                .param("projectDescription", field(course, "FinalProjectDescription").asString(null))
                 .param("constraints", array(course, "FinalProjectConstraints").toString())
                 .param("raw", field(result, "Raw").toString()).update();
         var rows = json.createArrayNode();

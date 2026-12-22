@@ -20,7 +20,9 @@ import com.courseai.api.catalog.model.CatalogModels.Module;
 import static com.courseai.api.catalog.model.CatalogModels.*;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional(
+    readOnly = true
+)
 public class CatalogService {
 
     private final CatalogRepository repository;
@@ -99,9 +101,9 @@ public class CatalogService {
                     var answer = field(q, "answer", "Answer");
                     var answers = field(answer, "answers", "Answers");
                     return new QuestionSolution(field(q, "order", "Order").asInt(),
-                            new Answer(field(answer, "answer", "Answer").asText(null),
+                            new Answer(field(answer, "answer", "Answer").asString(null),
                                     answers.isArray() ? answers : JsonNodeFactory.instance.arrayNode()),
-                            field(q, "correction", "Correction").asText(""));
+                            field(q, "correction", "Correction").asString(""));
                 }).toList())).toList();
         return new Solutions(lesson, repository.exerciseSolutions(owner, lesson), quizzes);
     }
@@ -147,9 +149,9 @@ public class CatalogService {
         var quizzes = rows.stream().map(quiz -> new Quiz(quiz.id(), quiz.lessonId(),
                 quiz.type(), quiz.difficulty(), quiz.title(), quiz.objective(), elements(quiz.questions())
                 .map(question -> new Question(field(question, "order", "Order").asInt(),
-                        field(question, "type", "Type").asText(), field(question, "question", "Question").asText(),
+                        field(question, "type", "Type").asString(), field(question, "question", "Question").asString(),
                         elements(field(question, "options", "Options")).map(option -> new Option(
-                                field(option, "order", "Order").asInt(), field(option, "text", "Text").asText()))
+                                field(option, "order", "Order").asInt(), field(option, "text", "Text").asString()))
                                 .toList())).toList(), quiz.createdAt(), quiz.updatedAt())).toList();
         boolean structured = !exercises.isEmpty() || !quizzes.isEmpty();
         boolean hasContent = structured || (lesson.contentMarkdown() != null && !lesson.contentMarkdown().isBlank());

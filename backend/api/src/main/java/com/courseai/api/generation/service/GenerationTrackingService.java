@@ -48,29 +48,29 @@ public class GenerationTrackingService {
             if (!lessons.isEmpty()) {
                 plans++;
             }
-            lessons.forEach(lesson -> availability.put(lesson.path("id").asText(), lesson.path("hasContent").asBoolean()));
+            lessons.forEach(lesson -> availability.put(lesson.path("id").asString(), lesson.path("hasContent").asBoolean()));
         }
         int available = (int) availability.values().stream().filter(Boolean::booleanValue).count();
         boolean allPlans = !modules.isEmpty() && plans == modules.size();
         boolean contentComplete = result.path("contentComplete").asBoolean();
         boolean outOfScope = result.path("isOutOfScope").asBoolean();
-        String pipeline = result.path("pipelineStatus").asText();
+        String pipeline = result.path("pipelineStatus").asString();
         int active = 0;
         int failed = 0;
         int completed = 0;
         var stages = new HashMap<String, String>();
         for (var item : result.withArray("operations")) {
             var operation = (ObjectNode) item;
-            String state = operation.path("status").asText();
-            String kind = operation.path("kind").asText();
+            String state = operation.path("status").asString();
+            String kind = operation.path("kind").asString();
             active += ACTIVE.contains(state) ? 1 : 0;
             boolean terminalFailure = Set.of("failed", "cancelled").contains(state);
             failed += terminalFailure ? 1 : 0;
             completed += "completed".equals(state) ? 1 : 0;
             boolean retryable = terminalFailure && !outOfScope && !Set.of("completed", "awaiting_clarification").contains(pipeline)
-                    && !"operator_action_required".equals(operation.path("failureCode").asText());
+                    && !"operator_action_required".equals(operation.path("failureCode").asString());
             if ("lesson_content".equals(kind)) {
-                retryable &= allPlans && !availability.getOrDefault(operation.path("targetId").asText(), false);
+                retryable &= allPlans && !availability.getOrDefault(operation.path("targetId").asString(), false);
             }
             operation.put("retryable", retryable);
             stages.merge(kind, state, (left, right) -> PRIORITY.indexOf(left) >= PRIORITY.indexOf(right) ? left : right);

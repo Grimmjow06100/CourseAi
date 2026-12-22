@@ -1642,3 +1642,34 @@ supplémentaire.
 - **Décisions.** `captureMdcAttributes` est déprécié dans cette version, d'où `mdcAttributesIncluded`. Les logs émis avant l'installation (démarrage de Spring) ne partent pas au collecteur, seulement en console.
 - **Vérifications.** Suite Maven complète (JDK 25, Testcontainers, copie hors OneDrive) : 23 tests verts, aucun avertissement Logback.
 - **Limites.** Pas de vérification de bout en bout contre un collecteur réel (profil Compose `telemetry`/`lgtm` non lancé). Aucun push.
+
+## 2026-12-20T22:00:00+01:00 — Fixer PostgreSQL 18.3 et tester les échanges SQS relevés par l'audit (Claude)
+
+- **Raison.** Demande du mainteneur : utiliser `postgres:18.3` dans tout le projet (le tag `latest` faisait expirer Testcontainers après un nettoyage de Docker) et couvrir par des tests les points de l'audit du workflow de génération qui n'en avaient pas.
+- **Fichiers.**
+  - `backend/api/compose.yaml`, `backend/api/src/test/java/com/courseai/api/TestcontainersConfiguration.java`, `catalog/CatalogQueryTests.java`, `generation/GenerationFlowTests.java` : `postgres:latest` remplacé par `postgres:18.3`. Le montage `/var/lib/postgresql` attendu par l'image 18 était déjà en place.
+  - `backend/api/src/test/java/com/courseai/api/generation/SqsGenerationTransportTests.java` (nouveau, 8 tests) : `SqsGenerationTransport` avec un faux `SqsClient` en mémoire sur PostgreSQL Testcontainers. Publication par `relay()` et outbox `published` ; échec d'envoi remettant l'outbox en `pending` ; suppression après `apply` réussi ; résultat dupliqué appliqué une fois ; résultat empoisonné et résultat illisible non supprimés ; expiration vers `retry_scheduled` (dispatch_seq 2, nouvelle ligne d'outbox) puis `failed` à la dernière tentative ; résultat tardif ignoré et supprimé.
+  - `backend/workers/internal/infrastructure/sqs/result_worker_test.go` (nouveau, 4 tests, 10 sous-cas) : faux client SQS et faux générateur. Commande illisible ni acquittée ni suivie d'un résultat ; erreur du générateur publiée en `failed` avec `errorCode` et `retryable` (429 et 500 réessayables, 401 non, échéance réessayable, erreur non typée `operation_failed`) puis acquittée ; succès publié puis acquitté ; échec de publication sans acquittement.
+- **Décisions.** Aucun code de production modifié. Deux tests documentent le comportement actuel jugé défectueux par l'audit, avec un commentaire qui y renvoie : côté API, un résultat empoisonné est annulé, n'est jamais supprimé et laisse le job `running` jusqu'au délai de résultat ; côté worker, une commande illisible n'est ni acquittée ni signalée. Le worker Go lit les erreurs OpenAI par les interfaces `ErrorCode()`/`Retryable()` ; le test utilise une erreur de même contrat, la classification des statuts HTTP restant couverte par `openai/errors_test.go`. Un échec d'envoi laisse le job `running` (passé dans la transaction de réservation) : le test le constate.
+- **Vérifications.** `go vet ./...` et `go test -count=1 ./...` dans `backend/workers` : verts ; `go test -race` sur le paquet `sqs` : vert. `.\mvnw.cmd test` (JDK 25, Testcontainers `postgres:18.3`) : 31 tests verts (23 existants + 8 nouveaux), BUILD SUCCESS.
+- **Volumes.** Aucun volume ni conteneur supprimé, modifié ou recréé. Le volume existant `course-ai_postgres18_data` (conteneur `course-ai-postgres`, 18.3) contient le schéma Goose de l'ancien backend Go (version 17, 13 tables, 5 cours) et aucune table `flyway_schema_history` : l'API Java ne peut pas démarrer dessus sans reprise. Décision du mainteneur (cartes du 2026-12-20T23:05 puis 23:10+01:00) : repartir sur une base neuve. `backend/api/compose.yaml` garde donc la clé `postgres_data`, résolue en `course-ai_postgres_data` (vérifié par `docker compose --env-file ../infrastructure/.env config`), volume qui sera créé vide au premier `up`. L'ancien volume reste intact et inutilisé. La bascule n'a pas été faite : `docker compose --env-file ../infrastructure/.env up -d postgres` depuis `backend/api` recréera le conteneur `course-ai-postgres` (un essai `--dry-run` l'annonce).
+- **Limites.** Rien n'est commité. Pas de test du chemin « leçon sans titre » (même mécanisme d'annulation que la sortie d'analyse invalide testée).
+
+## 2026-12-22T12:18:00+01:00 — Sortir contract du dossier application du worker (Claude)
+
+- **Raison.** Demande du mainteneur : déplacer `contract` hors de `application` et supprimer `application`, qui ne contenait plus que ce paquet.
+- **Fichiers** (sous `backend/workers/`).
+  - `internal/application/contract/{ai_generator,doc}.go` déplacés sans modification vers `internal/contract/` ; `internal/application/` supprimé.
+  - Imports mis à jour : `internal/infrastructure/courseai/{generator,brief_validation_test,generator_dependencies_test}.go`, `internal/infrastructure/courseai/dto/{analysis,analysis_test,architecture,architecture_test}.go`, `internal/infrastructure/openai/client_test.go`, `internal/infrastructure/sqs/{result_worker,result_worker_test}.go`.
+  - `tests/architecture/dependencies_test.go` : la couche `application/contract` devient `contract`, avec les mêmes dépendances autorisées ; cas particulier `application` retiré de `dependencyLayer`.
+- **Décisions.** Aucun changement de comportement. Les entrées antérieures du journal gardent les anciens chemins.
+- **Vérifications.** `go vet ./...` et `go test -count=1 ./...` dans `backend/workers` : verts.
+- **Limites.** Rien n'est commité.
+
+## 2026-12-22T15:20:39+01:00 — Commit de tous les changements en attente (Claude)
+
+- **Raison.** Demande du mainteneur : un commit complet de l'état actuel du projet.
+- **Contenu.** Les deux entrées précédentes (PostgreSQL 18.3 et tests SQS, sortie de `contract`), ainsi que des modifications de `backend/api` présentes dans la copie de travail sans entrée dans ce journal : `asText` remplacé par `asString`, validation de `RetentionProperties` par `@AssertTrue`, `Cache-Control: no-store` sur la réponse 429, attente des tâches SQS à l'arrêt du scheduler, notes de relecture en fin de `CatalogRepository.java`.
+- **Décisions.** Code commité tel quel. Les fichiers `.env` restent ignorés par git.
+- **Vérifications.** `go build`, `go vet` et `go test ./...` dans `backend/workers` : verts. Suite Maven (JDK 25, Testcontainers, copie hors OneDrive) : 31 tests verts.
+- **Limites.** Frontend non testé (aucun changement). Aucun push.
