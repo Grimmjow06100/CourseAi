@@ -24,8 +24,26 @@ commit. Les SQS Standard peuvent redélivrer les messages, y compris les
 commandes de calcul. Une redélivrance de résultat ne duplique pas les
 écritures. Les files de commandes et résultats ont chacune leur DLQ.
 
+Une erreur ne touche que le job concerné :
+
+- Un job impossible à publier est mis en échec (`invalid_command`). Si la
+  panne peut passer (base ou SQS indisponible), il est réessayé plus tard,
+  sans consommer de tentative tant que sa commande n’est pas partie.
+- Un résultat inexploitable met fin à la tentative (`invalid_result`) et le
+  job est relancé tout de suite, dans la limite de ses trois tentatives.
+- Seul un message qui n’identifie aucun job, ou un résultat que l’API n’a pas
+  pu enregistrer malgré les relivraisons, finit en DLQ.
+
+L’API n’envoie que `GENERATION_MAX_IN_FLIGHT` commandes à la fois (20 par
+défaut). Les autres attendent dans PostgreSQL, où aucun délai ne court. Régler
+cette limite près de `GENERATION_WORKER_CONCURRENCY` multiplié par le nombre de
+workers. Trop haute, les commandes expirent dans la file. Trop basse, des
+workers restent inactifs.
+
 Le format de message courant porte `version: 2`, `jobId`, `requestId`,
-`kind` et `dispatchSeq`. La commande ajoute `input`. Le résultat reprend
+`kind` et `dispatchSeq`. La commande ajoute `input` et `expiresAt`, la
+fin du délai de résultat : le worker jette une commande périmée et ne calcule
+pas au-delà. Le résultat reprend
 ces valeurs et ajoute `status` avec `output` en cas de succès, ou
 `errorCode` et `retryable` en cas d’échec. Spring conserve les identifiants
 de ses ressources et applique les transitions après vérification de
@@ -119,8 +137,29 @@ durées et `GENERATION_RETENTION_ENABLED=false` coupe la purge. Une
 demande dont des événements ont été purgés passe `historyComplete` à
 `false`.
 
-En production, prévoir une DLQ par flux, les politiques IAM minimales
-pour chaque sens et des alarmes sur les files et les expirations de jobs.
+En production, prévoir les politiques IAM minimales pour chaque sens et
+reprendre les réglages de files du lanceur local :
+
+| File | `maxReceiveCount` | Rétention |
+| --- | --- | --- |
+| Commandes | 5 | 4 jours |
+| Résultats | 20 (environ 20 minutes de panne) | 4 jours |
+| DLQ de chaque file | sans objet | 14 jours |
+
+Poser une alarme CloudWatch sur `ApproximateNumberOfMessagesVisible` > 0 pour
+chaque DLQ. Le compteur `courseai.generation.results` de l’API distingue les
+résultats `applied`, `duplicate`, `stale`, `rejected` et `pending` (non traités,
+SQS les relivrera). En local, `-Service dlq` affiche le nombre de messages :
+
+```powershell
+./scripts/start-sqs-worker.ps1 -Service dlq
+```
+
+Lire un message de la DLQ et corriger la cause avant de le rejouer avec
+`aws sqs start-message-move-task --source-arn <ARN de la DLQ>`. Le rejeu est
+sans danger : un résultat dont la tentative est terminée est ignoré, une
+commande périmée est jetée.
+
 Garder `SQS_RESULT_TIMEOUT_SECONDS` supérieur à la durée du calcul Go
 `GENERATION_JOB_DEFAULT_TIMEOUT` et au délai d’attente visé dans la file.
 

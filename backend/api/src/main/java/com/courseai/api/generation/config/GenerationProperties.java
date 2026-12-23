@@ -42,7 +42,7 @@ public record GenerationProperties(@Valid Admission admission, @Valid Requiremen
         }
     }
 
-    public record Messaging(URI commandQueueUrl, URI resultQueueUrl) {
+    public record Messaging(URI commandQueueUrl, URI resultQueueUrl, @Positive int maxInFlight) {
 
         @AssertTrue(message = "command-queue-url and result-queue-url must be distinct HTTP(S) URLs when configured")
         public boolean isQueuePairValid() {

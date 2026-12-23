@@ -1,10 +1,12 @@
 package sqs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,6 +34,10 @@ type fakeSQS struct {
 	sent    []*awssqs.SendMessageInput
 	deleted []string
 	sendErr error
+	// sendFailures makes that many sends fail before the next ones succeed.
+	sendFailures int
+	extensions   int
+	extendErr    error
 }
 
 func (f *fakeSQS) SendMessage(_ context.Context, input *awssqs.SendMessageInput, _ ...func(*awssqs.Options)) (*awssqs.SendMessageOutput, error) {
@@ -40,6 +46,10 @@ func (f *fakeSQS) SendMessage(_ context.Context, input *awssqs.SendMessageInput,
 	f.calls = append(f.calls, "send")
 	if f.sendErr != nil {
 		return nil, f.sendErr
+	}
+	if f.sendFailures > 0 {
+		f.sendFailures--
+		return nil, errors.New("SQS unavailable")
 	}
 	f.sent = append(f.sent, input)
 	return &awssqs.SendMessageOutput{MessageId: aws.String(uuid.NewString())}, nil
@@ -57,18 +67,26 @@ func (f *fakeSQS) DeleteMessage(_ context.Context, input *awssqs.DeleteMessageIn
 	return &awssqs.DeleteMessageOutput{}, nil
 }
 
-func (f *fakeSQS) ChangeMessageVisibility(context.Context, *awssqs.ChangeMessageVisibilityInput, ...func(*awssqs.Options)) (*awssqs.ChangeMessageVisibilityOutput, error) {
-	return &awssqs.ChangeMessageVisibilityOutput{}, nil
+func (f *fakeSQS) ChangeMessageVisibility(_ context.Context, _ *awssqs.ChangeMessageVisibilityInput, _ ...func(*awssqs.Options)) (*awssqs.ChangeMessageVisibilityOutput, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.extensions++
+	return &awssqs.ChangeMessageVisibilityOutput{}, f.extendErr
 }
 
 type fakeGenerator struct {
 	analysis contract.RequirementsAnalysisOutput
 	err      error
 	calls    int
+	block    bool
 }
 
-func (g *fakeGenerator) AnalyzeRequirements(context.Context, contract.RequirementsAnalysisInput) (contract.RequirementsAnalysisOutput, error) {
+func (g *fakeGenerator) AnalyzeRequirements(ctx context.Context, _ contract.RequirementsAnalysisInput) (contract.RequirementsAnalysisOutput, error) {
 	g.calls++
+	if g.block {
+		<-ctx.Done()
+		return contract.RequirementsAnalysisOutput{}, ctx.Err()
+	}
 	return g.analysis, g.err
 }
 
@@ -103,6 +121,7 @@ func newTestWorker(client *fakeSQS, generator contract.CourseAIGenerator) *Resul
 		config: config.WorkerConfig{
 			Concurrency: 1, PollInterval: time.Millisecond, LeaseDuration: time.Minute,
 			HeartbeatInterval: time.Hour, JobTimeout: 5 * time.Second, CleanupTimeout: time.Second,
+			PublishTimeout: 20 * time.Millisecond,
 		},
 		logger: slog.New(slog.DiscardHandler),
 	}
@@ -113,11 +132,16 @@ func analysisCommand(t *testing.T) (command, sqstypes.Message) {
 	cmd := command{Version: resultProtocolVersion, JobID: uuid.New(), RequestID: uuid.New(),
 		Kind: domain.GenerationJobKindAnalysis, DispatchSeq: 3,
 		Input: json.RawMessage(`{"initialUserPrompt":"Apprendre Go"}`)}
+	return cmd, commandMessage(t, cmd)
+}
+
+func commandMessage(t *testing.T, cmd command) sqstypes.Message {
+	t.Helper()
 	body, err := json.Marshal(cmd)
 	if err != nil {
 		t.Fatalf("marshal command: %v", err)
 	}
-	return cmd, sqstypes.Message{Body: aws.String(string(body)), ReceiptHandle: aws.String("receipt-1"),
+	return sqstypes.Message{Body: aws.String(string(body)), ReceiptHandle: aws.String("receipt-1"),
 		MessageId: aws.String("message-1")}
 }
 
@@ -136,14 +160,11 @@ func publishedResult(t *testing.T, client *fakeSQS) computationResult {
 	return result
 }
 
-// Current behaviour flagged by the audit: an unreadable command is neither
-// acknowledged nor answered. SQS redelivers it after the visibility timeout until
-// its retention ends, and the API job only ends through its result timeout.
-// Update this test when a dead-letter path or failure result is introduced.
+// Without a job to answer for, the worker leaves the command to SQS, which
+// redelivers it and then moves it to the dead-letter queue.
 func TestUnreadableCommandIsNeitherAcknowledgedNorAnswered(t *testing.T) {
 	for name, body := range map[string]string{
 		"invalid JSON":     `{not json`,
-		"wrong version":    `{"version":1,"jobId":"` + uuid.NewString() + `","requestId":"` + uuid.NewString() + `","kind":"analysis","dispatchSeq":1}`,
 		"missing job":      `{"version":2,"requestId":"` + uuid.NewString() + `","kind":"analysis","dispatchSeq":1}`,
 		"invalid sequence": `{"version":2,"jobId":"` + uuid.NewString() + `","requestId":"` + uuid.NewString() + `","kind":"analysis","dispatchSeq":0}`,
 	} {
@@ -222,8 +243,79 @@ func TestFailedResultPublicationDoesNotAcknowledge(t *testing.T) {
 
 	newTestWorker(client, &fakeGenerator{}).process(context.Background(), message)
 
-	if want := []string{"send"}; !equal(client.calls, want) {
-		t.Fatalf("calls = %v, want %v", client.calls, want)
+	if len(client.calls) < 2 {
+		t.Fatalf("calls = %v, want the publication to be retried", client.calls)
+	}
+	for _, call := range client.calls {
+		if call != "send" {
+			t.Fatalf("calls = %v, want sends only", client.calls)
+		}
+	}
+}
+
+func TestPublicationIsRetriedWithoutComputingAgain(t *testing.T) {
+	client, generator := &fakeSQS{sendFailures: 2}, &fakeGenerator{}
+	_, message := analysisCommand(t)
+
+	newTestWorker(client, generator).process(context.Background(), message)
+
+	if want := []string{"send", "send", "send", "delete"}; !equal(client.calls, want) || generator.calls != 1 {
+		t.Fatalf("calls = %v, generator calls = %d, want %v and 1", client.calls, generator.calls, want)
+	}
+}
+
+func TestVisibilityIsExtendedWhileThePublicationIsRetried(t *testing.T) {
+	client := &fakeSQS{sendErr: errors.New("SQS unavailable"), extendErr: errors.New("SQS unavailable")}
+	_, message := analysisCommand(t)
+	worker := newTestWorker(client, &fakeGenerator{})
+	var logs bytes.Buffer
+	worker.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	worker.config.HeartbeatInterval, worker.config.PublishTimeout = 5*time.Millisecond, 100*time.Millisecond
+
+	worker.process(context.Background(), message)
+
+	if client.extensions == 0 || !strings.Contains(logs.String(), "cannot extend generation command visibility") {
+		t.Fatalf("extensions = %d, logs = %s", client.extensions, logs.String())
+	}
+}
+
+func TestExpiredCommandIsAcknowledgedWithoutComputing(t *testing.T) {
+	client, generator := &fakeSQS{}, &fakeGenerator{}
+	cmd, _ := analysisCommand(t)
+	cmd.ExpiresAt = time.Now().Add(-time.Second)
+
+	newTestWorker(client, generator).process(context.Background(), commandMessage(t, cmd))
+
+	if want := []string{"delete"}; !equal(client.calls, want) || generator.calls != 0 {
+		t.Fatalf("calls = %v, generator calls = %d, want %v and 0", client.calls, generator.calls, want)
+	}
+}
+
+func TestComputationStopsWhenTheCommandExpires(t *testing.T) {
+	client := &fakeSQS{}
+	cmd, _ := analysisCommand(t)
+	cmd.ExpiresAt = time.Now().Add(100 * time.Millisecond)
+
+	newTestWorker(client, &fakeGenerator{block: true}).process(context.Background(), commandMessage(t, cmd))
+
+	if result := publishedResult(t, client); result.ErrorCode != "deadline_exceeded" || !result.Retryable {
+		t.Fatalf("result = %+v, want a retryable deadline_exceeded", result)
+	}
+}
+
+func TestUnsupportedVersionPublishesAFailedResult(t *testing.T) {
+	client, generator := &fakeSQS{}, &fakeGenerator{}
+	cmd, _ := analysisCommand(t)
+	cmd.Version = 1
+
+	newTestWorker(client, generator).process(context.Background(), commandMessage(t, cmd))
+
+	result := publishedResult(t, client)
+	if result.Status != "failed" || result.ErrorCode != "invalid_command" || result.Retryable || result.JobID != cmd.JobID {
+		t.Fatalf("result = %+v, want a terminal invalid_command", result)
+	}
+	if want := []string{"send", "delete"}; !equal(client.calls, want) || generator.calls != 0 {
+		t.Fatalf("calls = %v, generator calls = %d, want %v and 0", client.calls, generator.calls, want)
 	}
 }
 

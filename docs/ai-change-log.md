@@ -1713,3 +1713,35 @@ supplémentaire.
 - **Décisions.** camelCase pour tout le JSON, sigles compris (`requestId`), snake_case pour SQL, valeurs d'enum inchangées. Cette entrée remplace celle de 18:13 sur Commons Text. Aucune migration : le mainteneur confirme que Course AI n'est pas déployé, la base de l'API n'est pas encore créée et l'émulateur SQS, arrêté, ne garde rien. Une base déjà remplie par l'API Java devrait convertir `requirements_sessions.payload`, `generation_analyses.payload` et `lesson_quizzes.questions`.
 - **Vérifications.** `go vet ./...` et `go test -count=1 ./...` dans `backend/workers` : verts. Suite Maven (JDK 25, Testcontainers, copie hors OneDrive) : 37 tests verts, soit 49 moins les 13 de `GenerationJsonTests`, plus un. Le titre du suivi avant la création du cours et les erreurs 400 et 415 sont testés.
 - **Limites.** L'API et le worker doivent être mis à jour ensemble. Les clés du prompt d'analyse changent pour les sigles (`iD` devient `id`) ; pas d'essai avec le fournisseur OpenAI réel. Frontend non relancé : ni OpenAPI ni les types générés ne changent dans ce lot. Aucun push.
+
+## 2026-12-23T11:36:00+01:00 — Corriger les points de fiabilité SQS du rapport du 23 décembre (Claude)
+
+- **Raison.** Demande du mainteneur : appliquer, dans l'ordre, toutes les corrections du rapport sur l'idempotence et les échanges SQS.
+- **Fichiers.**
+  - API (`backend/api/src/main/java/com/courseai/api/generation/`) : `messaging/SqsGenerationTransport`, `service/GenerationExecution`, `repository/DispatchRepository`, `config/GenerationProperties`, `config/SqsGenerationConfiguration`, `model/GenerationModels` ; `application.yaml` et `.env.example`.
+  - Worker : `internal/infrastructure/sqs/result_worker.go`, `internal/config/config.go`, `.env.example`.
+  - `scripts/start-sqs-worker.ps1`, `backend/README.md`, `backend/workers/README.md`.
+  - Tests : `SqsGenerationTransportTests` (10 cas de plus), `GenerationFlowTests` (signature de `pending`), `result_worker_test.go` (5 cas de plus).
+- **Décisions.**
+  - `relay()` et `recover()` isolent chaque job. Une erreur définitive le met en échec (`invalid_command`), une erreur de base ou de transaction le reporte de 30 secondes. Une violation de contrainte PostgreSQL compte comme définitive.
+  - Un résultat inexploitable termine la tentative (`invalid_result`). Il reste réessayable dans la limite des trois tentatives, car un nouveau calcul peut réussir ; c'était déjà le cas après 32 minutes d'attente.
+  - `GENERATION_MAX_IN_FLIGHT` (20) limite les commandes envoyées. La limite est souple entre plusieurs instances de l'API.
+  - La commande porte `expiresAt`, champ facultatif : `version` reste à 2. Le worker jette une commande périmée et borne son calcul à cette date.
+  - Un job dont la commande n'est pas partie n'expire plus, et son délai repart à chaque réservation.
+  - Le worker réessaie la publication pendant `GENERATION_JOB_PUBLISH_TIMEOUT` (2 min) en prolongeant la visibilité, et répond `invalid_command` à une version inconnue.
+  - `maxReceiveCount` passe à 20 sur les résultats, la rétention des DLQ à 14 jours. `-Service dlq` affiche le nombre de messages qu'elles contiennent.
+  - Le compteur `courseai.generation.results` distingue les résultats. L'API ignore les champs inconnus de l'enveloppe.
+- **Vérifications.** JDK 25 et PostgreSQL 18.3, SQS simulé en mémoire : 46 tests Java verts sur 47, `ApiApplicationTests` n'a pas été lancé car il demande Docker. `go vet ./...`, `go test ./...` et `go test -race` sur `sqs`, `config` et `cmd/worker` : verts. Le script a tourné avec une fausse commande `aws`.
+- **Limites.** Rien n'est commité. Aucun essai avec l'émulateur, AWS ou OpenAI. Les alarmes CloudWatch sont décrites dans le guide backend, pas créées.
+
+## 2026-12-23T17:22:00+01:00 — Suivre les leçons écrites avant la fin de tous les plans (Claude)
+
+- **Raison.** Demande du mainteneur après l'examen de `GenerationTrackingService` : avec un plan prêt sur trois, la phase `lesson_content` restait `blocked` pendant l'écriture des leçons, et une leçon en échec avait `retryable: false` alors que l'API acceptait sa relance.
+- **Fichiers.** `backend/api/src/main/java/com/courseai/api/generation/service/GenerationTrackingService.java` ; tests `GenerationFlowTests` (un cas de plus) et `service/GenerationTrackingServiceTests` (nouveau).
+- **Décisions.**
+  - La phase `lesson_content` suit l'état de ses jobs. Elle vaut `blocked` s'il manque un plan et qu'aucune leçon n'est en attente, en cours ou en échec : il ne reste alors que des plans à attendre.
+  - `retryable` ne dépend plus des plans des autres modules.
+  - `PRIORITY` est visible dans son paquet pour qu'un test vérifie qu'elle contient chaque `JobStatus`.
+  - Le contrat OpenAPI ne change pas : mêmes champs, mêmes valeurs.
+- **Vérifications.** JDK 25 et PostgreSQL 18.3 : 41 tests Java verts (`GenerationFlowTests`, `SqsGenerationTransportTests`, `CatalogQueryTests`, `StatusVocabularyTests`, `GenerationTrackingServiceTests`, `TargetBriefJsonTests`, `WorkerResultJsonTests`).
+- **Limites.** Rien n'est commité. Le frontend n'appelle pas encore `/tracking`, donc aucun essai à l'écran.

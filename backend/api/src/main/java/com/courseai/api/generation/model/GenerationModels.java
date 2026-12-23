@@ -77,7 +77,9 @@ public final class GenerationModels {
 
     public record Session(UUID id, UUID requestId, int version, RequirementsStatus status, JsonNode payload) {}
     public record Analysis(UUID id, int version, String decision, JsonNode payload) {}
-    public record Command(int version, UUID jobId, UUID requestId, Kind kind, long dispatchSeq, JsonNode input) {}
+    /** The worker drops a command received after {@code expiresAt}: its result would be ignored. */
+    public record Command(int version, UUID jobId, UUID requestId, Kind kind, long dispatchSeq, Instant expiresAt,
+                          JsonNode input) {}
     public record WorkerResult(int version, UUID jobId, UUID requestId, Kind kind, long dispatchSeq, ResultStatus status,
                         JsonNode output, String errorCode, Boolean retryable) {}
 }

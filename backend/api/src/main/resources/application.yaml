@@ -75,6 +75,7 @@ app:
       command-queue-url: ${SQS_COMMAND_QUEUE_URL:}
       result-queue-url: ${SQS_RESULT_QUEUE_URL:}
       result-timeout-seconds: ${SQS_RESULT_TIMEOUT_SECONDS:1920}
+      max-in-flight: ${GENERATION_MAX_IN_FLIGHT:20}
 
 management:
   opentelemetry:

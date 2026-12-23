@@ -21,6 +21,9 @@ public class GenerationExecution {
 
     public record Reservation(DispatchRepository.Candidate candidate, UUID token, Command command, String traceParent) {}
 
+    /** What became of a result: written, already written, sent for an attempt that is over, or refused. */
+    public enum Outcome { applied, duplicate, stale, rejected }
+
     private final GenerationRepository store;
     private final DispatchRepository dispatch;
     private final CourseMaterialRepository courses;
@@ -60,7 +63,10 @@ public class GenerationExecution {
                 return null;
             }
             dispatch.running(job, resultTimeoutSeconds);
+        } else {
+            dispatch.renew(job, resultTimeoutSeconds);
         }
+        job = store.lockJob(job.id()).orElseThrow();
         if (request.status() == PipelineStatus.queued) {
             store.transition(request.id(), PipelineStatus.running, job.kind().name(), null);
         }
@@ -72,26 +78,26 @@ public class GenerationExecution {
             return null;
         }
         return new Reservation(candidate, token, new Command(2, job.id(), job.requestId(), job.kind(),
-                job.dispatchSeq(), input(request, job)), job.traceParent());
+                job.dispatchSeq(), job.lockedUntil(), input(request, job)), job.traceParent());
     }
 
     @Transactional
-    public void apply(WorkerResult result) {
+    public Outcome apply(WorkerResult result) {
         validate(result);
         var request = store.lock(result.requestId()).orElse(null);
         if (request == null) {
-            return;
+            return Outcome.stale;
         }
         var job = store.lockJob(result.jobId()).orElse(null);
         if (job == null || !job.requestId().equals(request.id()) || job.kind() != result.kind()) {
             throw new IllegalArgumentException("result has an unknown job or kind");
         }
         if (!matches(request, job, result.dispatchSeq()) || job.status() != JobStatus.running || !dispatch.receive(job)) {
-            return;
+            return dispatch.received(result.jobId(), result.dispatchSeq()) ? Outcome.duplicate : Outcome.stale;
         }
         if (result.status() == ResultStatus.failed) {
             fail(request, job, result.errorCode(), Boolean.TRUE.equals(result.retryable()));
-            return;
+            return Outcome.applied;
         }
         switch (job.kind()) {
             case analysis -> applyAnalysis(request, result.output());
@@ -115,6 +121,49 @@ public class GenerationExecution {
         if (job.kind() != Kind.analysis) {
             advanceCourse(request);
         }
+        return Outcome.applied;
+    }
+
+    /**
+     * Ends the attempt of a result that {@link #apply} can never write, instead of waiting for the result timeout.
+     * Another computation may succeed, so the job is retried within its attempts. Returns false when the result does
+     * not identify a job, which leaves the message to the dead-letter queue.
+     */
+    @Transactional
+    public boolean reject(WorkerResult result) {
+        if (result == null || result.jobId() == null || result.requestId() == null) {
+            return false;
+        }
+        var request = store.lock(result.requestId()).orElse(null);
+        if (request == null) {
+            return true;
+        }
+        var job = store.lockJob(result.jobId()).orElse(null);
+        if (job == null || !job.requestId().equals(request.id()) || job.kind() != result.kind()) {
+            return false;
+        }
+        if (matches(request, job, result.dispatchSeq()) && job.status() == JobStatus.running && dispatch.receive(job)) {
+            fail(request, job, "invalid_result", true);
+        }
+        return true;
+    }
+
+    /** Fails a job that can be neither published nor expired, so that it stops being picked up. */
+    @Transactional
+    public void abandon(DispatchRepository.Candidate candidate) {
+        var request = store.lock(candidate.request()).orElse(null);
+        if (request == null) {
+            return;
+        }
+        var job = store.lockJob(candidate.job()).orElse(null);
+        if (!matches(request, job, candidate.sequence()) || !job.status().active()) {
+            return;
+        }
+        if (job.status() != JobStatus.running) {
+            // The schema only lets a job fail once it has started.
+            dispatch.running(job, resultTimeoutSeconds);
+        }
+        fail(request, job, "invalid_command", false);
     }
 
     @Transactional
@@ -173,8 +222,9 @@ public class GenerationExecution {
         if (retry) {
             store.lockJob(job.id()).ifPresent(updated -> store.outbox(updated, delay));
         } else if (job.kind() == Kind.analysis || job.kind() == Kind.architecture) {
-            if (job.kind() == Kind.analysis) {
-                requirements.fail(requirements.current(request.id()));
+            var session = store.session(request.id());
+            if (job.kind() == Kind.analysis && session != null) {
+                requirements.fail(session);
             }
             store.transition(request.id(), PipelineStatus.failed, job.kind().name(), "generation operation failed");
         } else {

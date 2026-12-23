@@ -200,12 +200,12 @@ class GenerationFlowTests {
                 {"course":{"language":"fr","title":"Linux","synopsis":"Les bases","currentLevel":"beginner",
                    "targetLevel":"intermediate","modules":[{"order":1,"title":"Terminal","description":"Commandes"}]},"raw":{}}
                 """));
-        var plan = dispatch.pending().stream().filter(c -> c.request().equals(request)).findFirst().orElseThrow();
+        var plan = dispatch.pending(100).stream().filter(c -> c.request().equals(request)).findFirst().orElseThrow();
         execution.apply(successful(reserve(plan.job()), """
                 {"lessons":[{"order":1,"title":"ls","type":"theory","estimatedDurationMinutes":10,
                    "learningGoal":"Lister les fichiers","requiresDiagram":false}],"raw":{}}
                 """));
-        var lesson = dispatch.pending().stream().filter(c -> c.request().equals(request)).findFirst().orElseThrow();
+        var lesson = dispatch.pending(100).stream().filter(c -> c.request().equals(request)).findFirst().orElseThrow();
         execution.apply(successful(reserve(lesson.job()), """
                 {"contentMarkdown":"# Lister les fichiers","raw":{},"exercises":[],"quizzes":[{
                    "type":"single_choice","difficulty":"beginner","title":"Quiz","objective":"Verifier","questions":[{"order":1,
@@ -223,6 +223,54 @@ class GenerationFlowTests {
                 select count(*) from generation_result_inbox i join generation_jobs j on j.id = i.job_id
                 where j.request_id = :request
                 """).param("request", request).query(Long.class).single()).isEqualTo(5L);
+    }
+
+    @Test
+    void trackingFollowsLessonsWrittenBeforeEveryModuleIsPlanned() {
+        String owner = "generation-tracking-" + UUID.randomUUID();
+        var started = commands.start(owner, new Start("Apprendre Linux"), "");
+        var request = started.requestId();
+        execution.apply(successful(reserve(started.jobId()), """
+                {"decision":"ready_for_confirmation","promptVersion":"test","update":{"draftBrief":{
+                   "title":"Linux","synopsis":"Les bases","subject":"Linux","currentLevel":"beginner",
+                   "targetLevel":"intermediate","goals":["Utiliser Linux"],"language":"fr"},
+                   "missingRequiredFields":[],"assumptions":[],"conflicts":[]},"raw":{}}
+                """));
+        int version = queries.status(owner, request).requirements().version();
+        execution.apply(successful(reserve(commands.confirm(owner, request, new Confirmation(version)).jobId()), """
+                {"course":{"language":"fr","title":"Linux","synopsis":"Les bases","currentLevel":"beginner",
+                   "targetLevel":"intermediate","modules":[{"order":1,"title":"Terminal","description":"Commandes"},
+                     {"order":2,"title":"Fichiers","description":"Droits"}]},"raw":{}}
+                """));
+        assertThat(lessonContentPhase(owner, request)).isEqualTo("blocked");
+
+        execution.apply(successful(reserve(currentJobs(owner, request, Kind.lesson_plan).getFirst()), """
+                {"lessons":[{"order":2,"title":"cd","type":"theory","estimatedDurationMinutes":10,
+                   "learningGoal":"Changer de dossier","requiresDiagram":false},
+                  {"order":1,"title":"ls","type":"theory","estimatedDurationMinutes":10,
+                   "learningGoal":"Lister les fichiers","requiresDiagram":false}],"raw":{}}
+                """));
+        assertThat(lessonContentPhase(owner, request)).isEqualTo("queued");
+        var lessons = currentJobs(owner, request, Kind.lesson_content);
+        var written = reserve(lessons.getFirst());
+        assertThat(lessonContentPhase(owner, request)).isEqualTo("running");
+        execution.apply(successful(written, """
+                {"contentMarkdown":"# Terminal","raw":{},"exercises":[],"quizzes":[]}
+                """));
+        var failed = reserve(lessons.getLast()).command();
+        execution.apply(new WorkerResult(2, failed.jobId(), request, Kind.lesson_content, failed.dispatchSeq(),
+                ResultStatus.failed, null, "provider_unavailable", false));
+
+        assertThat(lessonContentPhase(owner, request)).isEqualTo("failed");
+        var operation = tracking.snapshot(owner, request).path("operations").valueStream()
+                .filter(o -> o.path("id").asString().equals(failed.jobId().toString())).findFirst().orElseThrow();
+        assertThat(operation.path("retryable").asBoolean()).isTrue();
+        var retried = commands.retryOperations(owner, request, java.util.List.of(new GenerationService.Operation(
+                failed.jobId(), operation.path("operationVersion").asInt())), "").replacements().getFirst();
+        execution.apply(successful(reserve(retried.jobId()), """
+                {"contentMarkdown":"# Terminal","raw":{},"exercises":[],"quizzes":[]}
+                """));
+        assertThat(lessonContentPhase(owner, request)).as("the other module still has no plan").isEqualTo("blocked");
     }
 
     @Test
@@ -252,6 +300,17 @@ class GenerationFlowTests {
         assertThat(job.attemptCount()).isEqualTo(1);
     }
 
+    private String lessonContentPhase(String owner, UUID request) {
+        return tracking.snapshot(owner, request).path("phases").valueStream()
+                .filter(phase -> phase.path("kind").asString().equals("lesson_content"))
+                .findFirst().orElseThrow().path("status").asString();
+    }
+
+    private java.util.List<UUID> currentJobs(String owner, UUID request, Kind kind) {
+        return queries.jobs(owner, request).stream().filter(job -> job.isCurrent() && job.kind() == kind)
+                .map(GenerationQueryService.JobView::id).toList();
+    }
+
     private String[] databaseEnum(String type) {
         return jdbc.sql("select unnest(enum_range(null::" + type + "))::text").query(String.class).list()
                 .toArray(String[]::new);
@@ -262,7 +321,7 @@ class GenerationFlowTests {
     }
 
     private GenerationExecution.Reservation reserve(UUID jobId) {
-        var candidate = dispatch.pending().stream().filter(c -> c.job().equals(jobId)).findFirst().orElseThrow();
+        var candidate = dispatch.pending(100).stream().filter(c -> c.job().equals(jobId)).findFirst().orElseThrow();
         var reservation = execution.reserve(candidate);
         assertThat(reservation).isNotNull();
         WorkerJsonNames.assertDeclaredByTheWorker(reservation.command().input());

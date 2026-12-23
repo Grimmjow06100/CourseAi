@@ -43,6 +43,7 @@ type WorkerConfig struct {
 	JobTimeout        time.Duration `env:"GENERATION_JOB_DEFAULT_TIMEOUT" envDefault:"30m"`
 	ShutdownTimeout   time.Duration `env:"GENERATION_JOB_SHUTDOWN_TIMEOUT" envDefault:"20s"`
 	CleanupTimeout    time.Duration `env:"GENERATION_JOB_CLEANUP_TIMEOUT" envDefault:"5s"`
+	PublishTimeout    time.Duration `env:"GENERATION_JOB_PUBLISH_TIMEOUT" envDefault:"2m"`
 }
 
 // Load reads the worker configuration from the process environment and an optional .env file.
@@ -131,6 +132,7 @@ func (c WorkerConfig) Validate() error {
 		{c.JobTimeout <= 0, "job timeout", c.JobTimeout},
 		{c.ShutdownTimeout <= 0, "shutdown timeout", c.ShutdownTimeout},
 		{c.CleanupTimeout <= 0, "cleanup timeout", c.CleanupTimeout},
+		{c.PublishTimeout <= 0, "publish timeout", c.PublishTimeout},
 	}
 	for _, check := range checks {
 		if check.invalid {

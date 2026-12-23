@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import static com.courseai.api.generation.model.GenerationJson.*;
 import static com.courseai.api.generation.model.GenerationModels.*;
 
 @Service
@@ -23,7 +22,8 @@ import static com.courseai.api.generation.model.GenerationModels.*;
 public class GenerationTrackingService {
 
     private static final List<String> PHASES = List.of("analysis", "architecture", "lesson_plan", "lesson_content", "finalize_course");
-    private static final List<JobStatus> PRIORITY = List.of(JobStatus.completed, JobStatus.cancelled, JobStatus.failed,
+    /** The last status wins when the jobs of a phase differ. It must list every status. */
+    static final List<JobStatus> PRIORITY = List.of(JobStatus.completed, JobStatus.cancelled, JobStatus.failed,
             JobStatus.queued, JobStatus.retry_scheduled, JobStatus.running);
 
     public record Event(String id, int generationAttempt, UUID jobId, String kind, String status, UUID targetId,
@@ -71,7 +71,7 @@ public class GenerationTrackingService {
                     && pipeline != PipelineStatus.awaiting_clarification
                     && !"operator_action_required".equals(operation.path("failureCode").asString());
             if ("lesson_content".equals(kind)) {
-                retryable &= allPlans && !availability.getOrDefault(operation.path("targetId").asString(), false);
+                retryable &= !availability.getOrDefault(operation.path("targetId").asString(), false);
             }
             operation.put("retryable", retryable);
             stages.merge(kind, state, (left, right) -> PRIORITY.indexOf(left) >= PRIORITY.indexOf(right) ? left : right);
@@ -120,9 +120,17 @@ public class GenerationTrackingService {
                     : !result.path("courseId").isNull() ? "completed" : fallback;
             case "architecture" -> result.path("modules").isEmpty() ? fallback : "completed";
             case "lesson_plan" -> allPlans ? "completed" : fallback;
-            case "lesson_content" -> !allPlans ? "blocked" : complete ? "completed" : fallback;
+            case "lesson_content" -> complete ? "completed" : lessonContent(states.get(kind), allPlans);
             case "finalize_course" -> pipeline == PipelineStatus.completed ? "completed" : fallback;
             default -> fallback;
         };
+    }
+
+    /** Lessons are written as soon as their module is planned; the phase is blocked when only plans can add work. */
+    private static String lessonContent(JobStatus state, boolean allPlans) {
+        if (!allPlans && (state == null || state == JobStatus.completed)) {
+            return "blocked";
+        }
+        return state == null ? "pending" : state.name();
     }
 }

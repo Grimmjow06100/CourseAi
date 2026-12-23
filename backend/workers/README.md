@@ -3,7 +3,9 @@
 Le binaire `cmd/worker` consomme les commandes versionnées de Spring dans
 une file SQS. Il appelle OpenAI, puis
 publie le résultat ou l’échec sur une file distincte. Il acquitte la
-commande après acceptation du résultat par SQS. Spring valide la tentative
+commande après acceptation du résultat par SQS, qu’il réessaie pendant
+`GENERATION_JOB_PUBLISH_TIMEOUT` (2 min par défaut). Il jette une commande
+dont `expiresAt` est passé. Spring valide la tentative
 et enregistre le résultat dans PostgreSQL.
 
 | Emplacement | Responsabilité |

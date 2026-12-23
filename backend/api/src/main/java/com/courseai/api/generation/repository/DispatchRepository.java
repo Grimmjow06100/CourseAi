@@ -19,25 +19,43 @@ public class DispatchRepository {
         this.jdbc = jdbc;
     }
 
-    public List<Candidate> pending() {
+    /**
+     * Commands ready to be published. A job that is not running yet needs a free slot among {@code maxInFlight}, so
+     * that the backlog waits here, where no result timeout runs, rather than in the queue. Local steps and commands
+     * that already hold a slot are always returned. Replicas may exceed the limit briefly.
+     */
+    public List<Candidate> pending(int maxInFlight) {
         return jdbc.sql("""
-                select o.job_id, j.request_id, o.dispatch_seq
-                from generation_job_outbox o join generation_jobs j on j.id = o.job_id
-                join generation_requests r on r.id = j.request_id
-                where o.dispatch_seq = j.dispatch_seq and j.is_current and j.generation_attempt = r.generation_attempt
-                  and j.status in ('queued', 'retry_scheduled', 'running')
-                  and (o.state = 'pending' or (o.state = 'publishing' and o.lease_until < current_timestamp))
-                  and o.publish_after <= current_timestamp
-                order by o.publish_after, o.job_id limit 16
-                """).query((r, n) -> new Candidate(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getLong(3)))
+                select job_id, request_id, dispatch_seq from (
+                    select o.job_id, j.request_id, o.dispatch_seq, o.publish_after, s.needs_slot,
+                      row_number() over (partition by s.needs_slot order by o.publish_after, o.job_id) as position
+                    from generation_job_outbox o join generation_jobs j on j.id = o.job_id
+                    join generation_requests r on r.id = j.request_id
+                    cross join lateral (select j.status <> 'running'
+                        and j.kind not in ('module_content', 'finalize_course') as needs_slot) s
+                    where o.dispatch_seq = j.dispatch_seq and j.is_current
+                      and j.generation_attempt = r.generation_attempt
+                      and j.status in ('queued', 'retry_scheduled', 'running')
+                      and (o.state = 'pending' or (o.state = 'publishing' and o.lease_until < current_timestamp))
+                      and o.publish_after <= current_timestamp) ready
+                where not needs_slot or position <= :maxInFlight
+                    - (select count(*) from generation_jobs where is_current and status = 'running')
+                order by publish_after, job_id limit 16
+                """).param("maxInFlight", maxInFlight).query((r, n) -> new Candidate(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getLong(3)))
                 .list();
     }
 
+    /**
+     * Running jobs whose result is overdue. A command that never reached the queue is left out: the relay is still
+     * trying to send it, and the worker had no chance to answer.
+     */
     public List<Candidate> expired() {
         return jdbc.sql("""
-                select id, request_id, dispatch_seq from generation_jobs
-                where status = 'running' and is_current and locked_until < current_timestamp
-                order by locked_until, id limit 16
+                select j.id, j.request_id, j.dispatch_seq from generation_jobs j
+                where j.status = 'running' and j.is_current and j.locked_until < current_timestamp
+                  and not exists (select from generation_job_outbox o
+                      where o.job_id = j.id and o.dispatch_seq = j.dispatch_seq and o.state <> 'published')
+                order by j.locked_until, j.id limit 16
                 """).query((r, n) -> new Candidate(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getLong(3)))
                 .list();
     }
@@ -65,6 +83,22 @@ public class DispatchRepository {
                   publish_after = current_timestamp + make_interval(secs => least(60, attempts * 3))
                 where job_id = :id and dispatch_seq = :seq and lease_token = :token
                 """).param("id", candidate.job()).param("seq", candidate.sequence()).param("token", token).update();
+    }
+
+    /** Lets the other commands go first after a failure that may pass. */
+    public void postpone(Candidate candidate) {
+        jdbc.sql("""
+                update generation_job_outbox set publish_after = current_timestamp + interval '30 seconds'
+                where job_id = :id and dispatch_seq = :seq and state <> 'published'
+                """).param("id", candidate.job()).param("seq", candidate.sequence()).update();
+    }
+
+    /** Restarts the result timeout of a job whose command is about to be sent again. */
+    public void renew(Job job, double leaseSeconds) {
+        jdbc.sql("""
+                update generation_jobs set locked_until = current_timestamp + make_interval(secs => :lease)
+                where id = :id and status = 'running'
+                """).param("id", job.id()).param("lease", leaseSeconds).update();
     }
 
     public void running(Job job, double leaseSeconds) {
@@ -103,5 +137,11 @@ public class DispatchRepository {
                 insert into generation_result_inbox(job_id, dispatch_seq) values (:id, :seq)
                 on conflict do nothing
                 """).param("id", job.id()).param("seq", job.dispatchSeq()).update() == 1;
+    }
+
+    public boolean received(UUID job, long sequence) {
+        return jdbc.sql("""
+                select exists(select from generation_result_inbox where job_id = :id and dispatch_seq = :seq)
+                """).param("id", job).param("seq", sequence).query(Boolean.class).single();
     }
 }

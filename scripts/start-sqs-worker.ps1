@@ -6,7 +6,7 @@ param(
     [ValidatePattern('^[a-zA-Z0-9_-]{1,67}$')]
     [string]$QueueName = 'course-ai-generation-local',
     [string]$EmulatorDirectory,
-    [ValidateSet('worker', 'api')]
+    [ValidateSet('worker', 'api', 'dlq')]
     [string]$Service = 'worker',
     [switch]$SetupOnly
 )
@@ -44,15 +44,14 @@ function Invoke-EmulatorAws([string[]]$Arguments) {
     return $result
 }
 
-function New-EmulatorQueue([string]$Name, [string]$Attributes) {
-    $arguments = @('sqs', 'create-queue', '--queue-name', $Name, '--query', 'QueueUrl')
-    if ($Attributes) {
-        $arguments += @('--attributes', $Attributes)
-    }
-    $url = [string](Invoke-EmulatorAws $arguments)
+# Attributes are set after the creation: create-queue refuses an existing queue whose attributes differ.
+function New-EmulatorQueue([string]$Name, [hashtable]$Attributes) {
+    $url = [string](Invoke-EmulatorAws @('sqs', 'create-queue', '--queue-name', $Name, '--query', 'QueueUrl'))
     if ($url.Trim() -cne "$endpoint/000000000000/$Name") {
         throw "URL inattendue pour la file SQS locale $Name."
     }
+    Invoke-EmulatorAws @('sqs', 'set-queue-attributes', '--queue-url', $url.Trim(),
+        '--attributes', ($Attributes | ConvertTo-Json -Compress)) | Out-Null
     return $url.Trim()
 }
 
@@ -95,17 +94,18 @@ foreach ($name in @(
     $emulatorAwsSettings[$name] = $null
 }
 
-function New-QueueWithRedrive([string]$Name) {
+# A message keeps its original age in the dead-letter queue, which therefore retains messages longer (14 days).
+function New-QueueWithRedrive([string]$Name, [int]$MaxReceiveCount) {
     $deadLetterName = "$Name-dlq"
-    $deadLetterUrl = New-EmulatorQueue $deadLetterName
+    $deadLetterUrl = New-EmulatorQueue $deadLetterName @{ MessageRetentionPeriod = '1209600' }
     $deadLetterArn = [string](Invoke-EmulatorAws @('sqs', 'get-queue-attributes',
         '--queue-url', $deadLetterUrl, '--attribute-names', 'QueueArn', '--query', 'Attributes.QueueArn'))
     if ($deadLetterArn.Trim() -cne "arn:aws:sqs:${region}:000000000000:$deadLetterName") {
         throw 'ARN inattendu pour la file locale des messages en échec.'
     }
-    $redrive = [ordered]@{ deadLetterTargetArn = $deadLetterArn.Trim(); maxReceiveCount = 5 } |
+    $redrive = [ordered]@{ deadLetterTargetArn = $deadLetterArn.Trim(); maxReceiveCount = $MaxReceiveCount } |
         ConvertTo-Json -Compress
-    New-EmulatorQueue $Name (@{ RedrivePolicy = $redrive } | ConvertTo-Json -Compress)
+    New-EmulatorQueue $Name @{ RedrivePolicy = $redrive; MessageRetentionPeriod = '345600' }
 }
 
 $queues = Invoke-WithProcessSettings $emulatorAwsSettings {
@@ -115,10 +115,22 @@ $queues = Invoke-WithProcessSettings $emulatorAwsSettings {
     }
 
     [pscustomobject]@{
-        CommandQueue = New-QueueWithRedrive "$QueueName-commands"
-        ResultQueue = New-QueueWithRedrive "$QueueName-results"
+        CommandQueue = New-QueueWithRedrive "$QueueName-commands" 5
+        # The API retries a result every minute: 20 receptions ride out a 20-minute database outage.
+        ResultQueue = New-QueueWithRedrive "$QueueName-results" 20
     }
 }
+if ($Service -eq 'dlq') {
+    Invoke-WithProcessSettings $emulatorAwsSettings {
+        foreach ($queue in $queues.CommandQueue, $queues.ResultQueue) {
+            $count = [string](Invoke-EmulatorAws @('sqs', 'get-queue-attributes', '--queue-url', "$queue-dlq",
+                '--attribute-names', 'ApproximateNumberOfMessages', '--query', 'Attributes.ApproximateNumberOfMessages'))
+            [pscustomobject]@{ DeadLetterQueue = "$queue-dlq"; Messages = [int]$count }
+        }
+    }
+    return
+}
+
 Write-Output $queues
 if ($SetupOnly) {
     return

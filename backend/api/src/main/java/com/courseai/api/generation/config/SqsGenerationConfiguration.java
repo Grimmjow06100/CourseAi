@@ -14,6 +14,7 @@ import java.util.Set;
 
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -104,9 +105,9 @@ public class SqsGenerationConfiguration {
     @Bean
     public SqsGenerationTransport sqsGenerationTransport(SqsClient generationSqs, GenerationProperties properties,
             DispatchRepository dispatch, GenerationExecution execution, JsonMapper json,
-            ObjectProvider<OpenTelemetry> telemetry) {
+            ObjectProvider<OpenTelemetry> telemetry, MeterRegistry meters) {
         return new SqsGenerationTransport(generationSqs, properties.messaging(), dispatch, execution, json,
-                telemetry.getIfAvailable(OpenTelemetry::noop));
+                telemetry.getIfAvailable(OpenTelemetry::noop), meters);
     }
 
     private static void validateAwsQueue(URI queue, String region) {
