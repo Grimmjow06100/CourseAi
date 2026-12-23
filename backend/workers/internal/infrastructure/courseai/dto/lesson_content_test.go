@@ -5,18 +5,19 @@ import (
 	"testing"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
-	"github.com/Grimmjow06100/course-ai/backend/internal/shared/pointer"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
 	"github.com/google/uuid"
 )
 
 func TestLessonContentPromptInputFromDomain(t *testing.T) {
 	t.Parallel()
 
-	course := domain.Course{ID: uuid.New(), Language: domain.CourseLanguageEN, Title: "Linux", CurrentLevel: domain.LevelBeginner, TargetLevel: domain.LevelAdvanced}
-	module := domain.Module{ID: uuid.New(), Order: 1, Title: "Shell"}
-	lesson := domain.Lesson{ID: uuid.New(), Order: 2, Title: "Pipes", Type: domain.LessonTypePractice, EstimatedDurationMinutes: 25}
-	input := LessonContentPromptInputFromDomain(course, module, lesson)
-	if input.Course.ID != course.ID.String() || input.Course.LevelFrom != "beginner" || input.Module.ID != module.ID.String() ||
+	linux := course.Course{ID: uuid.New(), Language: brief.CourseLanguageEN, Title: "Linux", CurrentLevel: brief.LevelBeginner, TargetLevel: brief.LevelAdvanced}
+	module := course.Module{ID: uuid.New(), Order: 1, Title: "Shell"}
+	lesson := course.Lesson{ID: uuid.New(), Order: 2, Title: "Pipes", Type: course.LessonTypePractice, EstimatedDurationMinutes: 25}
+	input := LessonContentPromptInputFromDomain(linux, module, lesson)
+	if input.Course.ID != linux.ID.String() || input.Course.LevelFrom != "beginner" || input.Module.ID != module.ID.String() ||
 		input.Lesson.ID != lesson.ID.String() || input.Lesson.Type != "practice" {
 		t.Fatalf("unexpected lesson content input: %+v", input)
 	}
@@ -42,7 +43,7 @@ func TestLessonContentResponseMapsStructuredActivitiesToDomain(t *testing.T) {
 					Tasks:          []string{"Lister les conteneurs", "Inspecter un conteneur"},
 					Resources:      []string{"docker ps", "docker inspect"},
 					StarterCode:    nil,
-					ExpectedOutput: pointer.To("Les ports exposes sont identifies."),
+					ExpectedOutput: new("Les ports exposes sont identifies."),
 					Hints:          []string{"Commence par lister les conteneurs actifs."},
 				},
 			},
@@ -131,11 +132,11 @@ func TestLessonContentResponseRejectsInvalidActivityEnums(t *testing.T) {
 	t.Parallel()
 
 	response := LessonContentResponse{Exercises: []ExerciseResponse{{Type: "unknown", Difficulty: "beginner"}}}
-	if _, err := response.ExercisesToDomain(uuid.New()); !errors.Is(err, domain.ErrInvalidExerciseType) {
+	if _, err := response.ExercisesToDomain(uuid.New()); !errors.Is(err, course.ErrInvalidExerciseType) {
 		t.Fatalf("invalid exercise type error = %v", err)
 	}
 	response = LessonContentResponse{Quizzes: []QuizResponse{{Type: "unknown", Difficulty: "beginner"}}}
-	if _, err := response.QuizzesToDomain(uuid.New()); !errors.Is(err, domain.ErrInvalidQuizType) {
+	if _, err := response.QuizzesToDomain(uuid.New()); !errors.Is(err, course.ErrInvalidQuizType) {
 		t.Fatalf("invalid quiz type error = %v", err)
 	}
 }
@@ -156,7 +157,7 @@ func TestQuizResponseHelpers(t *testing.T) {
 		t.Fatalf("unexpected questions: %+v", questions)
 	}
 	quiz.Questions[0].Type = "essay"
-	if _, err := quiz.QuestionsToDomain(); !errors.Is(err, domain.ErrInvalidQuizQuestionType) {
+	if _, err := quiz.QuestionsToDomain(); !errors.Is(err, course.ErrInvalidQuizQuestionType) {
 		t.Fatalf("invalid question type error = %v", err)
 	}
 }

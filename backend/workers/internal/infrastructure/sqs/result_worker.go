@@ -10,7 +10,7 @@ import (
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/job"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/observability"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/diagnostic"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -21,34 +21,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const resultProtocolVersion = 2
-const maxPayloadSize = 256 * 1024
 const maxPublishDelay = 15 * time.Second
 
 var errUnsupportedVersion = requestError{cause: errors.New("unsupported generation command version"), code: "invalid_command"}
-
-type command struct {
-	Version     int                      `json:"version"`
-	JobID       uuid.UUID                `json:"jobId"`
-	RequestID   uuid.UUID                `json:"requestId"`
-	Kind        domain.GenerationJobKind `json:"kind"`
-	DispatchSeq int64                    `json:"dispatchSeq"`
-	// ExpiresAt is when the API stops waiting for this attempt.
-	ExpiresAt time.Time       `json:"expiresAt,omitzero"`
-	Input     json.RawMessage `json:"input"`
-}
-
-type computationResult struct {
-	Version     int                      `json:"version"`
-	JobID       uuid.UUID                `json:"jobId"`
-	RequestID   uuid.UUID                `json:"requestId"`
-	Kind        domain.GenerationJobKind `json:"kind"`
-	DispatchSeq int64                    `json:"dispatchSeq"`
-	Status      string                   `json:"status"`
-	Output      any                      `json:"output,omitempty"`
-	ErrorCode   string                   `json:"errorCode,omitempty"`
-	Retryable   bool                     `json:"retryable"`
-}
 
 // ResultWorker computes independently of the API database.
 type ResultWorker struct {
@@ -173,35 +148,6 @@ func (w *ResultWorker) process(ctx context.Context, message sqstypes.Message) {
 	w.acknowledge(ctx, receipt)
 }
 
-// keepInvisible extends the visibility of a command until the returned function is called, so that no other
-// consumer computes it meanwhile.
-func (w *ResultWorker) keepInvisible(ctx context.Context, receipt string) (stop func()) {
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(w.config.HeartbeatInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				changeCtx, stopChange := context.WithTimeout(ctx, w.config.CleanupTimeout)
-				err := w.commands.Defer(changeCtx, receipt, w.config.LeaseDuration)
-				stopChange()
-				if err != nil && ctx.Err() == nil {
-					w.logger.WarnContext(ctx, "cannot extend generation command visibility", "error_code", diagnostic.Code(err))
-				}
-			}
-		}
-	}()
-	return func() {
-		cancel()
-		<-done
-	}
-}
-
 // publish retries for up to PublishTimeout: losing the result means paying for the computation again. An attempt
 // already started survives a shutdown, within CleanupTimeout.
 func (w *ResultWorker) publish(ctx context.Context, input *awssqs.SendMessageInput) error {
@@ -226,14 +172,6 @@ func (w *ResultWorker) publish(ctx context.Context, input *awssqs.SendMessageInp
 	}
 }
 
-func (w *ResultWorker) acknowledge(ctx context.Context, receipt string) {
-	ackCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), w.config.CleanupTimeout)
-	defer stop()
-	if err := w.commands.Acknowledge(ackCtx, receipt); err != nil {
-		w.logger.WarnContext(ctx, "cannot acknowledge generation command", "error_code", diagnostic.Code(err))
-	}
-}
-
 // computeInTime stops at the job timeout, or earlier when the API gives up on this attempt.
 func (w *ResultWorker) computeInTime(ctx context.Context, cmd command) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, w.config.JobTimeout)
@@ -248,14 +186,14 @@ func (w *ResultWorker) computeInTime(ctx context.Context, cmd command) (any, err
 
 func (w *ResultWorker) compute(ctx context.Context, cmd command) (any, error) {
 	switch cmd.Kind {
-	case domain.GenerationJobKindAnalysis:
+	case job.KindAnalysis:
 		var input contract.RequirementsAnalysisInput
 		if err := json.Unmarshal(cmd.Input, &input); err != nil {
 			return nil, err
 		}
 		output, err := w.generator.AnalyzeRequirements(ctx, input)
 		return output, err
-	case domain.GenerationJobKindArchitecture:
+	case job.KindArchitecture:
 		var input contract.ArchitectureInput
 		if err := json.Unmarshal(cmd.Input, &input); err != nil {
 			return nil, err
@@ -265,14 +203,14 @@ func (w *ResultWorker) compute(ctx context.Context, cmd command) (any, error) {
 		}
 		output, err := w.generator.GenerateArchitecture(ctx, input)
 		return output, err
-	case domain.GenerationJobKindLessonPlan:
+	case job.KindLessonPlan:
 		var input contract.LessonPlanInput
 		if err := json.Unmarshal(cmd.Input, &input); err != nil {
 			return nil, err
 		}
 		output, err := w.generator.GenerateLessonPlan(ctx, input)
 		return output, err
-	case domain.GenerationJobKindLessonContent:
+	case job.KindLessonContent:
 		var input contract.LessonContentInput
 		if err := json.Unmarshal(cmd.Input, &input); err != nil {
 			return nil, err

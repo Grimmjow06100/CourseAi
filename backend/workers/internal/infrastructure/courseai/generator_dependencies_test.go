@@ -7,11 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements/requirementstest"
+
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain/domaintest"
+
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief/brieftest"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
-	"github.com/google/uuid"
 )
 
 func TestCourseAIGeneratorValidatesInputsAndDependencies(t *testing.T) {
@@ -21,14 +22,11 @@ func TestCourseAIGeneratorValidatesInputsAndDependencies(t *testing.T) {
 	if _, err := generator.AnalyzeRequirements(context.Background(), contract.RequirementsAnalysisInput{}); !errors.Is(err, ErrMissingPromptInput) {
 		t.Fatalf("blank analysis error = %v", err)
 	}
-	session, err := domain.NewRequirementsSession(uuid.New(), uuid.New(), domain.DefaultQuestionnairePolicy(), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	session := requirementstest.Session(time.Now())
 	if _, err := generator.AnalyzeRequirements(context.Background(), contract.RequirementsAnalysisInput{InitialUserPrompt: "Linux", Session: session}); !errors.Is(err, ErrMissingProvider) {
 		t.Fatalf("analysis dependency error = %v", err)
 	}
-	if _, err := generator.GenerateArchitecture(context.Background(), contract.ArchitectureInput{Brief: domaintest.ConfirmedBrief()}); !errors.Is(err, ErrMissingProvider) {
+	if _, err := generator.GenerateArchitecture(context.Background(), contract.ArchitectureInput{Brief: brieftest.ConfirmedBrief()}); !errors.Is(err, ErrMissingProvider) {
 		t.Fatalf("architecture dependency error = %v", err)
 	}
 	if _, err := generator.GenerateLessonPlan(context.Background(), contract.LessonPlanInput{}); !errors.Is(err, ErrMissingProvider) {
@@ -67,7 +65,7 @@ func TestGeneratorRequiresPromptBeforeInvokingProvider(t *testing.T) {
 		{testPrompts{"architecture": " "}, ErrPromptNotFound},
 	} {
 		generator := NewGenerator(provider, test.prompts)
-		_, err := generator.GenerateArchitecture(t.Context(), contract.ArchitectureInput{Brief: domaintest.ConfirmedBrief()})
+		_, err := generator.GenerateArchitecture(t.Context(), contract.ArchitectureInput{Brief: brieftest.ConfirmedBrief()})
 		if !errors.Is(err, test.want) || errtrace.Stack(err) == "" {
 			t.Fatalf("prompt error = %v, want %v", err, test.want)
 		}
@@ -81,7 +79,7 @@ func TestGeneratorClassifiesInvalidModelJSONForWorkerRetry(t *testing.T) {
 		return json.RawMessage(`{"modules":`), nil
 	})
 	generator := NewGenerator(provider, testPrompts{"architecture": "draft a course"})
-	_, err := generator.GenerateArchitecture(t.Context(), contract.ArchitectureInput{Brief: domaintest.ConfirmedBrief()})
+	_, err := generator.GenerateArchitecture(t.Context(), contract.ArchitectureInput{Brief: brieftest.ConfirmedBrief()})
 	var retryable interface {
 		ErrorCode() string
 		Retryable() bool

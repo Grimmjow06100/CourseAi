@@ -1,7 +1,10 @@
 // Package textutil provides context-free text normalization helpers.
 package textutil
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // CollapseWhitespace trims value and replaces whitespace runs with one space.
 func CollapseWhitespace(value string) string {
@@ -21,23 +24,33 @@ func NormalizeNonBlank(values []string) []string {
 	return normalized
 }
 
-// TrimNonBlank trims entries and removes blank values while preserving their order.
-func TrimNonBlank(values []string) []string {
-	if len(values) == 0 {
-		return nil
-	}
-	normalized := make([]string, 0, len(values))
-	for _, value := range values {
-		if value = strings.TrimSpace(value); value != "" {
-			normalized = append(normalized, value)
+// Unique collapses whitespace, then removes blank and repeated entries.
+func Unique(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range NormalizeNonBlank(values) {
+		if _, exists := seen[value]; exists {
+			continue
 		}
+		seen[value] = struct{}{}
+		result = append(result, value)
 	}
-	return normalized
+	return result
 }
 
-// SplitNonBlank splits value and removes blank, whitespace-only parts.
-func SplitNonBlank(value, separator string) []string {
-	return TrimNonBlank(strings.Split(value, separator))
+// Contains reports whether values holds target, ignoring whitespace differences.
+func Contains(values []string, target string) bool {
+	target = CollapseWhitespace(target)
+	return slices.ContainsFunc(values, func(value string) bool { return CollapseWhitespace(value) == target })
+}
+
+// Strings converts string-based values, such as the constants of a vocabulary.
+func Strings[T ~string](values []T) []string {
+	result := make([]string, len(values))
+	for index, value := range values {
+		result[index] = string(value)
+	}
+	return result
 }
 
 // TrimmedPointer returns nil for blank text or a pointer to its trimmed value.
@@ -55,25 +68,4 @@ func TrimmedPointerFrom(value *string) *string {
 		return nil
 	}
 	return TrimmedPointer(*value)
-}
-
-// FirstNonBlank returns the first value containing non-whitespace characters.
-func FirstNonBlank(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-// ValueOr returns a trimmed optional value or fallback when it is nil or blank.
-func ValueOr(value *string, fallback string) string {
-	if value == nil {
-		return fallback
-	}
-	if trimmed := strings.TrimSpace(*value); trimmed != "" {
-		return trimmed
-	}
-	return fallback
 }

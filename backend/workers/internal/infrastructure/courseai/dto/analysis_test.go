@@ -7,23 +7,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements/requirementstest"
+
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
-	"github.com/google/uuid"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 )
 
 func TestRequirementsAnalysisResponseToContract(t *testing.T) {
 	response := RequirementsAnalysisResponse{
-		Decision:        domain.AnalysisDecisionAskQuestions,
-		FieldsToClarify: []domain.BriefFieldPath{"currentLevel"},
+		Decision:        requirements.AnalysisDecisionAskQuestions,
+		FieldsToClarify: []brief.BriefFieldPath{"currentLevel"},
 		Update: requirementsUpdateResponse{
-			DraftBrief:            domain.TargetBrief{Title: "Linux", CurrentLevel: domain.LevelUnknown},
-			MissingRequiredFields: []domain.BriefFieldPath{"currentLevel"},
+			DraftBrief:            brief.TargetBrief{Title: "Linux", CurrentLevel: brief.LevelUnknown},
+			MissingRequiredFields: []brief.BriefFieldPath{"currentLevel"},
 		},
-		Questionnaire: &questionnaireResponse{Version: 1, Questions: []domain.QuestionnaireQuestion{{
-			ID: "current-level", TargetFields: []domain.BriefFieldPath{"currentLevel"},
-			Type: domain.QuestionnaireQuestionSingleChoice, Question: "Votre niveau ?", Required: true,
-			Options: []domain.QuestionnaireOption{{Value: "beginner", Label: "Débutant"}, {Value: "advanced", Label: "Avancé"}},
+		Questionnaire: &questionnaireResponse{Version: 1, Questions: []requirements.QuestionnaireQuestion{{
+			ID: "current-level", TargetFields: []brief.BriefFieldPath{"currentLevel"},
+			Type: requirements.QuestionnaireQuestionSingleChoice, Question: "Votre niveau ?", Required: true,
+			Options: []requirements.QuestionnaireOption{{Value: "beginner", Label: "Débutant"}, {Value: "advanced", Label: "Avancé"}},
 		}}},
 	}
 	raw := json.RawMessage(`{"decision":"ask_questions"}`)
@@ -31,7 +33,7 @@ func TestRequirementsAnalysisResponseToContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ToContract() error = %v", err)
 	}
-	if output.Decision != domain.AnalysisDecisionAskQuestions || output.Questionnaire == nil {
+	if output.Decision != requirements.AnalysisDecisionAskQuestions || output.Questionnaire == nil {
 		t.Fatalf("unexpected output: %+v", output)
 	}
 	if output.PromptVersion != RequirementsPromptVersion || len(output.Questionnaire.RawOutput) == 0 {
@@ -41,10 +43,7 @@ func TestRequirementsAnalysisResponseToContract(t *testing.T) {
 
 func TestRequirementsPromptInputUsesLowerCamelKeys(t *testing.T) {
 	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
-	session, err := domain.NewRequirementsSession(uuid.New(), uuid.New(), domain.DefaultQuestionnairePolicy(), now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	session := requirementstest.Session(now)
 	payload, err := RequirementsPromptInput(contract.RequirementsAnalysisInput{InitialUserPrompt: "Linux", Session: session})
 	if err != nil {
 		t.Fatal(err)
@@ -86,20 +85,12 @@ func TestRequirementsPromptInputUsesLowerCamelKeys(t *testing.T) {
 }
 
 func TestAnalysisMissingClarificationFieldStillProducesValidQuestionnaire(t *testing.T) {
-	now := time.Now()
-	request, err := domain.NewGenerationRequestAt("Apprendre le cloud", "user_test", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := request.MarkRunning("requirements_analysis", now); err != nil {
-		t.Fatal(err)
-	}
 	response := RequirementsAnalysisResponse{
-		Decision:        domain.AnalysisDecisionAskQuestions,
-		FieldsToClarify: []domain.BriefFieldPath{"useCase", "currentLevel"},
-		Update:          requirementsUpdateResponse{DraftBrief: domain.TargetBrief{}, MissingRequiredFields: []domain.BriefFieldPath{"currentLevel", "primaryGoal"}},
-		Questionnaire: &questionnaireResponse{Version: 1, Questions: []domain.QuestionnaireQuestion{{
-			ID: "use-case", TargetFields: []domain.BriefFieldPath{"useCase"}, Type: domain.QuestionnaireQuestionFreeText, Question: "Quel usage du cloud visez-vous ?", Required: true, MaxLength: 500,
+		Decision:        requirements.AnalysisDecisionAskQuestions,
+		FieldsToClarify: []brief.BriefFieldPath{"useCase", "currentLevel"},
+		Update:          requirementsUpdateResponse{DraftBrief: brief.TargetBrief{}, MissingRequiredFields: []brief.BriefFieldPath{"currentLevel", "primaryGoal"}},
+		Questionnaire: &questionnaireResponse{Version: 1, Questions: []requirements.QuestionnaireQuestion{{
+			ID: "use-case", TargetFields: []brief.BriefFieldPath{"useCase"}, Type: requirements.QuestionnaireQuestionFreeText, Question: "Quel usage du cloud visez-vous ?", Required: true, MaxLength: 500,
 		}}},
 	}
 	raw, err := json.Marshal(response)
@@ -110,39 +101,37 @@ func TestAnalysisMissingClarificationFieldStillProducesValidQuestionnaire(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	analysis := domain.GenerationAnalysis{ID: uuid.New(), RequestID: request.ID, Version: 1, BasedOnRequirementsVersion: request.RequirementsSession.Version,
-		Decision: output.Decision, FieldsToClarify: output.FieldsToClarify, RawOutput: output.Raw, PromptVersion: output.PromptVersion, CompletedAt: now}
-	if err := request.ApplyRequirementsAnalysis(analysis, output.Update, output.Questionnaire, now); err != nil {
-		t.Fatalf("provider list omission rejected usable questionnaire: %v", err)
+	if err := output.Update.Validate(output.Decision); err != nil {
+		t.Fatalf("provider list omission rejected a usable draft: %v", err)
 	}
-	if request.PipelineStatus != domain.PipelineStatusAwaitingClarification || request.RequirementsSession.CurrentRound == nil {
-		t.Fatal("questionnaire was not made available")
+	if err := output.Questionnaire.Validate(requirementstest.Policy(), nil); err != nil {
+		t.Fatalf("provider list omission rejected a usable questionnaire: %v", err)
 	}
-	if !reflect.DeepEqual(output.Update.MissingRequiredFields, []domain.BriefFieldPath{"currentLevel", "primaryGoal", "useCase"}) {
+	if !reflect.DeepEqual(output.Update.MissingRequiredFields, []brief.BriefFieldPath{"currentLevel", "primaryGoal", "useCase"}) {
 		t.Fatalf("missing fields: %v", output.Update.MissingRequiredFields)
 	}
-	if !reflect.DeepEqual(response.Update.MissingRequiredFields, []domain.BriefFieldPath{"currentLevel", "primaryGoal"}) || string(output.Raw) != string(raw) {
+	if !reflect.DeepEqual(response.Update.MissingRequiredFields, []brief.BriefFieldPath{"currentLevel", "primaryGoal"}) || string(output.Raw) != string(raw) {
 		t.Fatal("provider evidence was mutated")
 	}
 }
 
 func TestAnalysisNormalizationDoesNotHideInvalidFieldsOrConfirmIncompleteBrief(t *testing.T) {
-	response := RequirementsAnalysisResponse{Decision: domain.AnalysisDecisionAskQuestions, FieldsToClarify: []domain.BriefFieldPath{"unknown.field"}}
+	response := RequirementsAnalysisResponse{Decision: requirements.AnalysisDecisionAskQuestions, FieldsToClarify: []brief.BriefFieldPath{"unknown.field"}}
 	output, err := response.ToContract(json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := output.Update.Validate(output.Decision); !errors.Is(err, domain.ErrInvalidQuestionnaire) {
+	if err := output.Update.Validate(output.Decision); !errors.Is(err, brief.ErrInvalidFieldPath) {
 		t.Fatalf("unknown field was accepted: %v", err)
 	}
-	response.Decision = domain.AnalysisDecisionReadyForConfirmation
+	response.Decision = requirements.AnalysisDecisionReadyForConfirmation
 	response.FieldsToClarify = nil
-	response.Update.MissingRequiredFields = []domain.BriefFieldPath{"useCase"}
+	response.Update.MissingRequiredFields = []brief.BriefFieldPath{"useCase"}
 	output, err = response.ToContract(json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := output.Update.Validate(output.Decision); !errors.Is(err, domain.ErrGenerationBriefIncomplete) {
+	if err := output.Update.Validate(output.Decision); !errors.Is(err, brief.ErrGenerationBriefIncomplete) {
 		t.Fatalf("incomplete confirmation was accepted: %v", err)
 	}
 }

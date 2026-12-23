@@ -3,7 +3,7 @@ package dto
 import (
 	"fmt"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
 	"github.com/google/uuid"
 )
 
@@ -36,7 +36,7 @@ type lessonPlanModule struct {
 	KeyLearningPoints []string `json:"keyLearningPoints"`
 }
 
-func LessonPlanPromptInputFromDomain(course domain.Course, module domain.Module) LessonPlanPromptInput {
+func LessonPlanPromptInputFromDomain(course course.Course, module course.Module) LessonPlanPromptInput {
 	summary := make([]string, 0, len(course.Modules))
 	for _, item := range course.Modules {
 		summary = append(summary, fmt.Sprintf("Module %d: %s", item.Order, item.Title))
@@ -82,14 +82,14 @@ type lessonPayload struct {
 	TechnicalKeywords []string `json:"technicalKeywords"`
 }
 
-func (r LessonsResponse) ToDomain(moduleID uuid.UUID) ([]domain.Lesson, error) {
-	lessons := make([]domain.Lesson, 0, len(r.Lessons))
+func (r LessonsResponse) ToDomain(moduleID uuid.UUID) ([]course.Lesson, error) {
+	lessons := make([]course.Lesson, 0, len(r.Lessons))
 	for _, lesson := range r.Lessons {
-		lessonType, err := domain.ParseLessonType(lesson.Type)
+		lessonType, err := course.ParseLessonType(lesson.Type)
 		if err != nil {
 			return nil, err
 		}
-		lessons = append(lessons, domain.Lesson{
+		lessons = append(lessons, course.Lesson{
 			ModuleID:                 moduleID,
 			Order:                    lesson.Order,
 			Title:                    lesson.Title,

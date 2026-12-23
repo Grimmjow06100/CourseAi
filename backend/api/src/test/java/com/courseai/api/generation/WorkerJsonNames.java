@@ -40,7 +40,7 @@ final class WorkerJsonNames {
     private static Set<String> declared() {
         var names = new HashSet<String>();
         for (var directory : new String[] {"domain", "contract"}) {
-            try (var files = Files.list(WORKER.resolve(directory))) {
+            try (var files = Files.walk(WORKER.resolve(directory))) {
                 for (var file : files.filter(f -> f.toString().endsWith(".go") && !f.toString().endsWith("_test.go"))
                         .toList()) {
                     TAG.matcher(Files.readString(file)).results().forEach(match -> names.add(match.group(1)));

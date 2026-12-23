@@ -11,9 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements/requirementstest"
+
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain/domaintest"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief/brieftest"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 	"github.com/google/uuid"
@@ -100,12 +103,9 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 	generator := courseai.NewGenerator(provider, prompts)
 	ctx := context.Background()
 
-	session, err := domain.NewRequirementsSession(uuid.New(), uuid.New(), domain.DefaultQuestionnairePolicy(), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	session := requirementstest.Session(time.Now())
 	analysis, err := generator.AnalyzeRequirements(ctx, contract.RequirementsAnalysisInput{InitialUserPrompt: "Linux", Session: session})
-	if err != nil || analysis.Decision != domain.AnalysisDecisionOutOfScope {
+	if err != nil || analysis.Decision != requirements.AnalysisDecisionOutOfScope {
 		t.Fatalf("AnalyzeRequirements() = %+v, %v", analysis, err)
 	}
 	architecture, err := generator.GenerateArchitecture(ctx, contract.ArchitectureInput{RequestID: uuid.New(), Brief: confirmedLinuxBrief()})
@@ -148,9 +148,9 @@ func (s testPromptStore) Get(name string) (string, bool) {
 	return value, ok
 }
 
-func confirmedLinuxBrief() domain.TargetBrief {
-	brief := domaintest.ConfirmedBrief()
-	brief.Title, brief.Synopsis, brief.Language = "Linux", "Course", domain.CourseLanguageEN
-	brief.TargetLevel, brief.Goals = domain.LevelAdvanced, []string{"Administer"}
-	return brief
+func confirmedLinuxBrief() brief.TargetBrief {
+	confirmed := brieftest.ConfirmedBrief()
+	confirmed.Title, confirmed.Synopsis, confirmed.Language = "Linux", "Course", brief.CourseLanguageEN
+	confirmed.TargetLevel, confirmed.Goals = brief.LevelAdvanced, []string{"Administer"}
+	return confirmed
 }

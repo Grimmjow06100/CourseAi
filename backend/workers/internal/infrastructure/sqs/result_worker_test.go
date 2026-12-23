@@ -13,7 +13,8 @@ import (
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/config"
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/job"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -130,7 +131,7 @@ func newTestWorker(client *fakeSQS, generator contract.CourseAIGenerator) *Resul
 func analysisCommand(t *testing.T) (command, sqstypes.Message) {
 	t.Helper()
 	cmd := command{Version: resultProtocolVersion, JobID: uuid.New(), RequestID: uuid.New(),
-		Kind: domain.GenerationJobKindAnalysis, DispatchSeq: 3,
+		Kind: job.KindAnalysis, DispatchSeq: 3,
 		Input: json.RawMessage(`{"initialUserPrompt":"Apprendre Go"}`)}
 	return cmd, commandMessage(t, cmd)
 }
@@ -217,7 +218,7 @@ func TestSuccessPublishesTheResultThenAcknowledges(t *testing.T) {
 	client := &fakeSQS{}
 	cmd, message := analysisCommand(t)
 	generator := &fakeGenerator{analysis: contract.RequirementsAnalysisOutput{
-		Decision: domain.AnalysisDecision("out_of_scope"), PromptVersion: "test", Raw: json.RawMessage(`{}`)}}
+		Decision: requirements.AnalysisDecision("out_of_scope"), PromptVersion: "test", Raw: json.RawMessage(`{}`)}}
 
 	newTestWorker(client, generator).process(context.Background(), message)
 

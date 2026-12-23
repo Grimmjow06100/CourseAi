@@ -5,43 +5,44 @@ import (
 	"fmt"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 )
 
 const RequirementsPromptVersion = "progressive-requirements-v3"
 
 type RequirementsAnalysisResponse struct {
-	Decision         domain.AnalysisDecision     `json:"decision"`
-	ProposedChanges  []domain.BriefFieldProposal `json:"proposedChanges"`
-	FieldsToClarify  []domain.BriefFieldPath     `json:"fieldsToClarify"`
-	OutOfScopeReason *string                     `json:"outOfScopeReason"`
-	WarningMessage   *string                     `json:"warningMessage"`
-	Update           requirementsUpdateResponse  `json:"update"`
-	Questionnaire    *questionnaireResponse      `json:"questionnaire"`
+	Decision         requirements.AnalysisDecision `json:"decision"`
+	ProposedChanges  []brief.BriefFieldProposal    `json:"proposedChanges"`
+	FieldsToClarify  []brief.BriefFieldPath        `json:"fieldsToClarify"`
+	OutOfScopeReason *string                       `json:"outOfScopeReason"`
+	WarningMessage   *string                       `json:"warningMessage"`
+	Update           requirementsUpdateResponse    `json:"update"`
+	Questionnaire    *questionnaireResponse        `json:"questionnaire"`
 }
 
 type requirementsUpdateResponse struct {
-	DraftBrief            domain.TargetBrief       `json:"draftBrief"`
-	MissingRequiredFields []domain.BriefFieldPath  `json:"missingRequiredFields"`
-	Assumptions           []domain.BriefAssumption `json:"assumptions"`
-	Conflicts             []domain.BriefConflict   `json:"conflicts"`
+	DraftBrief            brief.TargetBrief       `json:"draftBrief"`
+	MissingRequiredFields []brief.BriefFieldPath  `json:"missingRequiredFields"`
+	Assumptions           []brief.BriefAssumption `json:"assumptions"`
+	Conflicts             []brief.BriefConflict   `json:"conflicts"`
 }
 
 type questionnaireResponse struct {
-	Version   int                            `json:"version"`
-	Questions []domain.QuestionnaireQuestion `json:"questions"`
+	Version   int                                  `json:"version"`
+	Questions []requirements.QuestionnaireQuestion `json:"questions"`
 }
 
 func (r RequirementsAnalysisResponse) ToContract(raw json.RawMessage) (contract.RequirementsAnalysisOutput, error) {
 	questionnaireRaw := json.RawMessage(nil)
-	var questionnaire *domain.QuestionnaireDraft
+	var questionnaire *requirements.QuestionnaireDraft
 	if r.Questionnaire != nil {
 		encoded, err := json.Marshal(r.Questionnaire)
 		if err != nil {
 			return contract.RequirementsAnalysisOutput{}, fmt.Errorf("marshal questionnaire output: %w", err)
 		}
 		questionnaireRaw = encoded
-		questionnaire = &domain.QuestionnaireDraft{
+		questionnaire = &requirements.QuestionnaireDraft{
 			Version:       r.Questionnaire.Version,
 			Questions:     r.Questionnaire.Questions,
 			RawOutput:     questionnaireRaw,
@@ -54,7 +55,7 @@ func (r RequirementsAnalysisResponse) ToContract(raw json.RawMessage) (contract.
 		FieldsToClarify:  r.FieldsToClarify,
 		OutOfScopeReason: r.OutOfScopeReason,
 		WarningMessage:   r.WarningMessage,
-		Update: domain.RequirementsUpdate{
+		Update: requirements.RequirementsUpdate{
 			DraftBrief:            r.Update.DraftBrief,
 			MissingRequiredFields: r.missingRequiredFields(),
 			Assumptions:           r.Update.Assumptions,
@@ -68,10 +69,10 @@ func (r RequirementsAnalysisResponse) ToContract(raw json.RawMessage) (contract.
 
 func RequirementsPromptInput(input contract.RequirementsAnalysisInput) (map[string]any, error) {
 	payload := struct {
-		InitialUserPrompt            string                      `json:"initialUserPrompt"`
-		Session                      domain.RequirementsSession  `json:"session"`
-		PreviousAnalysis             *domain.GenerationAnalysis  `json:"previousAnalysis"`
-		RemainingQuestionnaireBudget *domain.QuestionnaireBudget `json:"remainingQuestionnaireBudget"`
+		InitialUserPrompt            string                            `json:"initialUserPrompt"`
+		Session                      requirements.RequirementsSession  `json:"session"`
+		PreviousAnalysis             *requirements.GenerationAnalysis  `json:"previousAnalysis"`
+		RemainingQuestionnaireBudget *requirements.QuestionnaireBudget `json:"remainingQuestionnaireBudget"`
 	}{
 		InitialUserPrompt:            input.InitialUserPrompt,
 		Session:                      input.Session,
@@ -109,12 +110,12 @@ func jsonObject(value any) (map[string]any, error) {
 // provider omits it from its redundant missing-fields list. Preserve both the
 // original evidence and all other missing fields; domain validation still checks
 // canonical paths, questionnaire targets and confirmation prerequisites.
-func (r RequirementsAnalysisResponse) missingRequiredFields() []domain.BriefFieldPath {
-	fields := append([]domain.BriefFieldPath(nil), r.Update.MissingRequiredFields...)
-	if r.Decision != domain.AnalysisDecisionAskQuestions {
+func (r RequirementsAnalysisResponse) missingRequiredFields() []brief.BriefFieldPath {
+	fields := append([]brief.BriefFieldPath(nil), r.Update.MissingRequiredFields...)
+	if r.Decision != requirements.AnalysisDecisionAskQuestions {
 		return fields
 	}
-	seen := make(map[domain.BriefFieldPath]bool, len(fields))
+	seen := make(map[brief.BriefFieldPath]bool, len(fields))
 	for _, field := range fields {
 		seen[field] = true
 	}

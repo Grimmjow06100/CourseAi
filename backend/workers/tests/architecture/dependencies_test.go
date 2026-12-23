@@ -96,6 +96,56 @@ func dependencyLayer(path string) string {
 	return layer
 }
 
+// The brief is the input of every step, so it knows neither the questionnaires nor the course.
+func TestDomainPackageDependencies(t *testing.T) {
+	const domainPrefix = "github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	allowed := map[string][]string{
+		"":             {},
+		"brief":        {""},
+		"requirements": {"", "brief"},
+		"course":       {"", "brief"},
+		"job":          {},
+	}
+	root := filepath.Join("..", "..", "internal", "domain")
+	files, err := filepath.Glob(filepath.Join(root, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, err := filepath.Glob(filepath.Join(root, "*", "*.go"))
+	if err != nil || len(nested) == 0 {
+		t.Fatalf("missing domain packages: %v", err)
+	}
+	for _, path := range append(files, nested...) {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		relative, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := strings.TrimPrefix(relative, ".")
+		dependencies, declared := allowed[name]
+		if !declared {
+			t.Errorf("domain package %s has no declared dependencies", name)
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range file.Imports {
+			importPath, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target, internal := strings.CutPrefix(importPath, domainPrefix)
+			if internal && !slices.Contains(dependencies, strings.TrimPrefix(target, "/")) {
+				t.Errorf("%s imports domain package %q", path, target)
+			}
+		}
+	}
+}
+
 // The worker composes its calculation and its SQS adapter.
 func TestExecutableAdapterBoundaries(t *testing.T) {
 	for executable, forbidden := range map[string][]string{

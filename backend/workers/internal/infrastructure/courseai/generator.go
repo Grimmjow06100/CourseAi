@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai/dto"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 )
@@ -75,50 +75,6 @@ func (g *Generator) AnalyzeRequirements(ctx context.Context, input contract.Requ
 		return contract.RequirementsAnalysisOutput{}, fmt.Errorf("%w: %w", ErrInvalidModelOutput, err)
 	}
 	return output, nil
-}
-
-// validateAnalysisOutput applies the domain rules of the target brief to one
-// analysis turn: a draft must be coherent, and a brief proposed for
-// confirmation must be complete. Questionnaire budgets stay with the API.
-func validateAnalysisOutput(output contract.RequirementsAnalysisOutput) error {
-	if err := output.Decision.Validate(); err != nil {
-		return err
-	}
-	for _, proposal := range output.ProposedChanges {
-		if err := proposal.Validate(); err != nil {
-			return err
-		}
-	}
-	for _, field := range output.FieldsToClarify {
-		if err := field.Validate(); err != nil {
-			return err
-		}
-	}
-	hasReason := output.OutOfScopeReason != nil && strings.TrimSpace(*output.OutOfScopeReason) != ""
-	switch output.Decision {
-	case domain.AnalysisDecisionAskQuestions:
-		if len(output.FieldsToClarify) == 0 || output.Questionnaire == nil || hasReason {
-			return fmt.Errorf("%w: ask_questions state", domain.ErrInvalidGenerationAnalysis)
-		}
-	case domain.AnalysisDecisionReadyForConfirmation:
-		if len(output.FieldsToClarify) > 0 || hasReason {
-			return fmt.Errorf("%w: ready_for_confirmation state", domain.ErrInvalidGenerationAnalysis)
-		}
-	case domain.AnalysisDecisionOutOfScope:
-		if !hasReason || len(output.FieldsToClarify) > 0 {
-			return fmt.Errorf("%w: out_of_scope state", domain.ErrInvalidGenerationAnalysis)
-		}
-	}
-	return output.Update.Validate(output.Decision)
-}
-
-// validateConfirmedBrief refuses to build a course from a brief that the
-// user did not confirm or that does not meet the complete brief contract.
-func validateConfirmedBrief(brief domain.TargetBrief) error {
-	if brief.ConfirmedAt == nil || !brief.Resolution.ConfirmedByUser {
-		return fmt.Errorf("%w: brief is not confirmed", domain.ErrGenerationBriefIncomplete)
-	}
-	return brief.ValidateComplete()
 }
 
 func (g *Generator) GenerateArchitecture(ctx context.Context, input contract.ArchitectureInput) (_ contract.ArchitectureOutput, err error) {
@@ -195,7 +151,7 @@ func (g *Generator) GenerateLessonContent(ctx context.Context, input contract.Le
 	if err != nil {
 		return contract.LessonContentOutput{}, fmt.Errorf("%w: quizzes: %v", ErrInvalidModelOutput, err)
 	}
-	if err := domain.ValidateLessonActivitiesForType(input.Lesson.Type, exercises, quizzes); err != nil {
+	if err := course.ValidateLessonActivitiesForType(input.Lesson.Type, exercises, quizzes); err != nil {
 		return contract.LessonContentOutput{}, fmt.Errorf("%w: activity policy: %v", ErrInvalidModelOutput, err)
 	}
 

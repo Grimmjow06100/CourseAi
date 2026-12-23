@@ -3,7 +3,7 @@ package dto
 import (
 	"fmt"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
 	"github.com/google/uuid"
 )
@@ -43,7 +43,7 @@ type lessonContentLesson struct {
 	TechnicalKeywords        []string `json:"technicalKeywords"`
 }
 
-func LessonContentPromptInputFromDomain(course domain.Course, module domain.Module, lesson domain.Lesson) LessonContentPromptInput {
+func LessonContentPromptInputFromDomain(course course.Course, module course.Module, lesson course.Lesson) LessonContentPromptInput {
 	return LessonContentPromptInput{
 		Course: lessonContentCourse{
 			ID:        course.ID.String(),
@@ -126,19 +126,19 @@ type QuizAnswerResponse struct {
 	Answers []string `json:"answers"`
 }
 
-func (r LessonContentResponse) ExercisesToDomain(lessonID uuid.UUID) ([]domain.Exercise, error) {
-	exercises := make([]domain.Exercise, 0, len(r.Exercises))
+func (r LessonContentResponse) ExercisesToDomain(lessonID uuid.UUID) ([]course.Exercise, error) {
+	exercises := make([]course.Exercise, 0, len(r.Exercises))
 	for index, exercise := range r.Exercises {
-		exerciseType, err := domain.ParseExerciseType(exercise.Type)
+		exerciseType, err := course.ParseExerciseType(exercise.Type)
 		if err != nil {
 			return nil, fmt.Errorf("exercise %d type: %w", index+1, err)
 		}
-		difficulty, err := domain.ParseDifficulty(exercise.Difficulty)
+		difficulty, err := course.ParseDifficulty(exercise.Difficulty)
 		if err != nil {
 			return nil, fmt.Errorf("exercise %d difficulty: %w", index+1, err)
 		}
 
-		domainExercise, err := domain.NewExercise(domain.NewExerciseParams{
+		domainExercise, err := course.NewExercise(course.NewExerciseParams{
 			LessonID:             lessonID,
 			Type:                 exerciseType,
 			Difficulty:           difficulty,
@@ -157,14 +157,14 @@ func (r LessonContentResponse) ExercisesToDomain(lessonID uuid.UUID) ([]domain.E
 	return exercises, nil
 }
 
-func (r LessonContentResponse) QuizzesToDomain(lessonID uuid.UUID) ([]domain.Quiz, error) {
-	quizzes := make([]domain.Quiz, 0, len(r.Quizzes))
+func (r LessonContentResponse) QuizzesToDomain(lessonID uuid.UUID) ([]course.Quiz, error) {
+	quizzes := make([]course.Quiz, 0, len(r.Quizzes))
 	for index, quiz := range r.Quizzes {
-		quizType, err := domain.ParseQuizType(quiz.Type)
+		quizType, err := course.ParseQuizType(quiz.Type)
 		if err != nil {
 			return nil, fmt.Errorf("quiz %d type: %w", index+1, err)
 		}
-		difficulty, err := domain.ParseDifficulty(quiz.Difficulty)
+		difficulty, err := course.ParseDifficulty(quiz.Difficulty)
 		if err != nil {
 			return nil, fmt.Errorf("quiz %d difficulty: %w", index+1, err)
 		}
@@ -174,7 +174,7 @@ func (r LessonContentResponse) QuizzesToDomain(lessonID uuid.UUID) ([]domain.Qui
 			return nil, fmt.Errorf("quiz %d questions: %w", index+1, err)
 		}
 
-		domainQuiz, err := domain.NewQuiz(domain.NewQuizParams{
+		domainQuiz, err := course.NewQuiz(course.NewQuizParams{
 			LessonID:   lessonID,
 			Type:       quizType,
 			Difficulty: difficulty,
@@ -190,8 +190,8 @@ func (r LessonContentResponse) QuizzesToDomain(lessonID uuid.UUID) ([]domain.Qui
 	return quizzes, nil
 }
 
-func (p ExercisePayloadResponse) ToDomain() domain.ExercisePayload {
-	return domain.ExercisePayload{
+func (p ExercisePayloadResponse) ToDomain() course.ExercisePayload {
+	return course.ExercisePayload{
 		"tasks":          p.Tasks,
 		"resources":      p.Resources,
 		"starterCode":    p.StarterCode,
@@ -200,15 +200,15 @@ func (p ExercisePayloadResponse) ToDomain() domain.ExercisePayload {
 	}
 }
 
-func (q QuizResponse) QuestionsToDomain() ([]domain.QuizQuestion, error) {
-	questions := make([]domain.QuizQuestion, 0, len(q.Questions))
+func (q QuizResponse) QuestionsToDomain() ([]course.QuizQuestion, error) {
+	questions := make([]course.QuizQuestion, 0, len(q.Questions))
 	for index, question := range q.Questions {
-		questionType, err := domain.ParseQuizQuestionType(question.Type)
+		questionType, err := course.ParseQuizQuestionType(question.Type)
 		if err != nil {
 			return nil, fmt.Errorf("question %d type: %w", index+1, err)
 		}
 
-		questions = append(questions, domain.QuizQuestion{
+		questions = append(questions, course.QuizQuestion{
 			Order:      question.Order,
 			Type:       questionType,
 			Question:   question.Question,
@@ -220,10 +220,10 @@ func (q QuizResponse) QuestionsToDomain() ([]domain.QuizQuestion, error) {
 	return questions, nil
 }
 
-func (q QuizQuestionResponse) OptionsToDomain() []domain.QuizOption {
-	options := make([]domain.QuizOption, 0, len(q.Options))
+func (q QuizQuestionResponse) OptionsToDomain() []course.QuizOption {
+	options := make([]course.QuizOption, 0, len(q.Options))
 	for _, option := range q.Options {
-		options = append(options, domain.QuizOption{
+		options = append(options, course.QuizOption{
 			Order: option.Order,
 			Text:  option.Text,
 		})
@@ -231,8 +231,8 @@ func (q QuizQuestionResponse) OptionsToDomain() []domain.QuizOption {
 	return options
 }
 
-func (a QuizAnswerResponse) ToDomain() domain.QuizAnswer {
-	return domain.QuizAnswer{
+func (a QuizAnswerResponse) ToDomain() course.QuizAnswer {
+	return course.QuizAnswer{
 		Answer:  textutil.TrimmedPointerFrom(a.Answer),
 		Answers: a.Answers,
 	}

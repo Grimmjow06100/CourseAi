@@ -63,7 +63,7 @@ architecture sans brief confirmé et complet. Spring possède `version`,
 `resolution.evidence` à partir des propositions de l’analyse et fige
 hypothèses, conflits et confirmation à la validation. Les vocabulaires
 fermés et les chemins de champ viennent de
-`workers/internal/domain/brief_vocabulary.go`. Un test Go les compare au
+`workers/internal/domain/brief/vocabulary.go`. Un test Go les compare au
 contrat OpenAPI.
 
 ## Configuration locale

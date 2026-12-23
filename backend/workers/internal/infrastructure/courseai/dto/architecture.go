@@ -2,18 +2,19 @@ package dto
 
 import (
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
 )
 
 type ArchitecturePromptInput struct {
-	Title        string             `json:"title"`
-	Synopsis     string             `json:"synopsis"`
-	CurrentLevel string             `json:"currentLevel"`
-	TargetLevel  string             `json:"targetLevel"`
-	Goals        []string           `json:"goals"`
-	Language     string             `json:"language"`
-	Brief        domain.TargetBrief `json:"brief"`
+	Title        string            `json:"title"`
+	Synopsis     string            `json:"synopsis"`
+	CurrentLevel string            `json:"currentLevel"`
+	TargetLevel  string            `json:"targetLevel"`
+	Goals        []string          `json:"goals"`
+	Language     string            `json:"language"`
+	Brief        brief.TargetBrief `json:"brief"`
 }
 
 func ArchitecturePromptInputFromContract(input contract.ArchitectureInput) ArchitecturePromptInput {
@@ -52,21 +53,21 @@ type architectureFinalProject struct {
 	Constraints []string `json:"constraints"`
 }
 
-func (r ArchitectureResponse) ToDomain(input contract.ArchitectureInput) (domain.Course, error) {
+func (r ArchitectureResponse) ToDomain(input contract.ArchitectureInput) (course.Course, error) {
 	language := input.Brief.Language
 	if language == "" {
-		language = domain.CourseLanguageFR
+		language = brief.CourseLanguageFR
 	}
 	currentLevel := input.Brief.CurrentLevel
 	if currentLevel == "" {
-		currentLevel = domain.LevelUnknown
+		currentLevel = brief.LevelUnknown
 	}
 	targetLevel := input.Brief.TargetLevel
 	if targetLevel == "" {
-		targetLevel = domain.LevelUnknown
+		targetLevel = brief.LevelUnknown
 	}
 
-	course := domain.Course{
+	result := course.Course{
 		RequestID:               input.RequestID,
 		Language:                language,
 		InitialUserPrompt:       "",
@@ -81,11 +82,11 @@ func (r ArchitectureResponse) ToDomain(input contract.ArchitectureInput) (domain
 		FinalProjectTitle:       textutil.TrimmedPointer(r.FinalProject.Title),
 		FinalProjectDescription: textutil.TrimmedPointer(r.FinalProject.Description),
 		FinalProjectConstraints: r.FinalProject.Constraints,
-		Modules:                 make([]domain.Module, 0, len(r.Modules)),
+		Modules:                 make([]course.Module, 0, len(r.Modules)),
 	}
 
 	for _, module := range r.Modules {
-		course.Modules = append(course.Modules, domain.Module{
+		result.Modules = append(result.Modules, course.Module{
 			Order:             module.Order,
 			Title:             module.Title,
 			Description:       module.Description,
@@ -93,5 +94,5 @@ func (r ArchitectureResponse) ToDomain(input contract.ArchitectureInput) (domain
 		})
 	}
 
-	return course, nil
+	return result, nil
 }

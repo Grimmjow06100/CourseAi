@@ -1745,3 +1745,20 @@ supplémentaire.
   - Le contrat OpenAPI ne change pas : mêmes champs, mêmes valeurs.
 - **Vérifications.** JDK 25 et PostgreSQL 18.3 : 41 tests Java verts (`GenerationFlowTests`, `SqsGenerationTransportTests`, `CatalogQueryTests`, `StatusVocabularyTests`, `GenerationTrackingServiceTests`, `TargetBriefJsonTests`, `WorkerResultJsonTests`).
 - **Limites.** Rien n'est commité. Le frontend n'appelle pas encore `/tracking`, donc aucun essai à l'écran.
+
+## 2026-12-23T17:49:00+01:00 — Ranger le domaine du worker par sujet (Claude)
+
+- **Raison.** Demande du mainteneur : le domaine du worker devenait difficile à lire. Il mélangeait dans un seul paquet le brief, la collecte, le cours et un cycle de vie que l'API possède déjà.
+- **Fichiers.**
+  - `backend/workers/internal/domain/` : sous-paquets `brief`, `requirements`, `course` et `job` ; la racine ne garde que les validations communes. Valeurs de test dans `brief/brieftest` et `requirements/requirementstest`.
+  - `internal/infrastructure/courseai/` : un fichier `schema_*.go` par étape et `validation.go`. `internal/infrastructure/sqs/` : `messages.go` et `visibility.go` sortis de `result_worker.go`.
+  - `internal/shared/pointer` et `internal/shared/jsonutil` supprimés, `textutil` réduit aux fonctions utilisées.
+  - Tests : `tests/architecture/dependencies_test.go`, `StatusVocabularyTests`, `WorkerJsonNames`. Guides : `backend/README.md`, `backend/workers/README.md`.
+- **Décisions.**
+  - Les constructeurs, transitions et statuts que seuls des tests appelaient sont supprimés : jobs, requêtes, pipeline et mutations de session appartiennent à l'API. Le domaine passe de 5048 à 2840 lignes, tests exclus.
+  - `requirements` et `course` peuvent importer `brief`, jamais l'inverse. Un test d'architecture refuse tout autre lien.
+  - Les noms JSON, les messages SQS et les schémas envoyés au modèle ne changent pas.
+  - Un chemin de champ inconnu renvoie `brief.ErrInvalidFieldPath`, car `brief` ne connaît pas les erreurs de questionnaire.
+  - Les règles d'un questionnaire généré (`QuestionnaireDraft.Validate` et ses dépendances) restent avec leurs tests, bien qu'aucun code de production ne les appelle.
+- **Vérifications.** `go vet ./...`, `go test ./...` et `go test -race` sur `sqs` et `cmd/worker` : verts. Schémas du modèle comparés avant et après : identiques à l'octet près. JDK 25 et PostgreSQL 18.3 : 48 tests Java verts, `ApiApplicationTests` n'a pas été lancé car il demande Docker.
+- **Limites.** Aucun essai avec l'émulateur SQS, AWS ou OpenAI. Un questionnaire généré invalide n'est toujours refusé qu'à l'analyse suivante.

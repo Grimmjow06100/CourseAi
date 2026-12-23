@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 	"github.com/google/uuid"
 )
 
@@ -12,59 +14,59 @@ import (
 // analysis turn. Authentication and persistence metadata are deliberately
 // excluded from the provider boundary.
 type RequirementsAnalysisInput struct {
-	InitialUserPrompt string                     `json:"initialUserPrompt"`
-	Session           domain.RequirementsSession `json:"session"`
-	PreviousAnalysis  *domain.GenerationAnalysis `json:"previousAnalysis"`
+	InitialUserPrompt string                           `json:"initialUserPrompt"`
+	Session           requirements.RequirementsSession `json:"session"`
+	PreviousAnalysis  *requirements.GenerationAnalysis `json:"previousAnalysis"`
 }
 
 // RequirementsAnalysisOutput is a provider-neutral analysis draft. The
 // application service assigns identity, sequence and timestamps before creating
-// the immutable domain.GenerationAnalysis.
+// the immutable requirements.GenerationAnalysis.
 type RequirementsAnalysisOutput struct {
-	Decision         domain.AnalysisDecision     `json:"decision"`
-	ProposedChanges  []domain.BriefFieldProposal `json:"proposedChanges"`
-	FieldsToClarify  []domain.BriefFieldPath     `json:"fieldsToClarify"`
-	OutOfScopeReason *string                     `json:"outOfScopeReason"`
-	WarningMessage   *string                     `json:"warningMessage"`
-	Update           domain.RequirementsUpdate   `json:"update"`
-	Questionnaire    *domain.QuestionnaireDraft  `json:"questionnaire"`
-	Raw              json.RawMessage             `json:"raw"`
-	PromptVersion    string                      `json:"promptVersion"`
+	Decision         requirements.AnalysisDecision    `json:"decision"`
+	ProposedChanges  []brief.BriefFieldProposal       `json:"proposedChanges"`
+	FieldsToClarify  []brief.BriefFieldPath           `json:"fieldsToClarify"`
+	OutOfScopeReason *string                          `json:"outOfScopeReason"`
+	WarningMessage   *string                          `json:"warningMessage"`
+	Update           requirements.RequirementsUpdate  `json:"update"`
+	Questionnaire    *requirements.QuestionnaireDraft `json:"questionnaire"`
+	Raw              json.RawMessage                  `json:"raw"`
+	PromptVersion    string                           `json:"promptVersion"`
 }
 
 // ArchitectureInput requires a user-confirmed brief. The AI adapter must not
 // rebuild requirements from the original prompt or provisional analysis.
 type ArchitectureInput struct {
-	RequestID uuid.UUID          `json:"requestId"`
-	Brief     domain.TargetBrief `json:"brief"`
+	RequestID uuid.UUID         `json:"requestId"`
+	Brief     brief.TargetBrief `json:"brief"`
 }
 
 type ArchitectureOutput struct {
-	Course domain.Course   `json:"course"`
+	Course course.Course   `json:"course"`
 	Raw    json.RawMessage `json:"raw"`
 }
 
 type LessonPlanInput struct {
-	Course domain.Course `json:"course"`
-	Module domain.Module `json:"module"`
+	Course course.Course `json:"course"`
+	Module course.Module `json:"module"`
 }
 
 type LessonPlanOutput struct {
-	Lessons []domain.Lesson `json:"lessons"`
+	Lessons []course.Lesson `json:"lessons"`
 	Raw     json.RawMessage `json:"raw"`
 }
 
 type LessonContentInput struct {
-	Course domain.Course `json:"course"`
-	Module domain.Module `json:"module"`
-	Lesson domain.Lesson `json:"lesson"`
+	Course course.Course `json:"course"`
+	Module course.Module `json:"module"`
+	Lesson course.Lesson `json:"lesson"`
 }
 
 type LessonContentOutput struct {
-	Lesson          domain.Lesson     `json:"lesson"`
+	Lesson          course.Lesson     `json:"lesson"`
 	ContentMarkdown string            `json:"contentMarkdown"`
-	Exercises       []domain.Exercise `json:"exercises"`
-	Quizzes         []domain.Quiz     `json:"quizzes"`
+	Exercises       []course.Exercise `json:"exercises"`
+	Quizzes         []course.Quiz     `json:"quizzes"`
 	Raw             json.RawMessage   `json:"raw"`
 }
 

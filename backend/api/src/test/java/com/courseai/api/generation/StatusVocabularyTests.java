@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.courseai.api.catalog.model.CatalogModels.CourseStatus;
@@ -48,16 +49,12 @@ class StatusVocabularyTests {
 
     @Test
     void enumsMatchTheWorker() throws IOException {
-        assertThat(goConstants("domain/generation_jobs.go", "GenerationJobKind"))
-                .containsExactlyInAnyOrderElementsOf(names(Kind.values()));
-        assertThat(goConstants("domain/generation_jobs.go", "GenerationJobStatus"))
-                .containsExactlyInAnyOrderElementsOf(names(JobStatus.values()));
-        assertThat(goConstants("domain/statuses.go", "GenerationPipelineStatus"))
-                .containsExactlyInAnyOrderElementsOf(names(PipelineStatus.values()));
-        assertThat(goConstants("domain/statuses.go", "CourseGenerationStatus"))
-                .containsExactlyInAnyOrderElementsOf(names(CourseStatus.values()));
+        // The API settles module_content and finalize_course itself: it never sends them.
+        var computed = names(Kind.values()).stream()
+                .filter(kind -> !Set.of("module_content", "finalize_course").contains(kind)).toList();
+        assertThat(goConstants("domain/job/kind.go", "Kind")).containsExactlyInAnyOrderElementsOf(computed);
         // The worker only reads sessions: it must know every value the API sends, and may know more.
-        assertThat(goConstants("domain/requirements_state.go", "RequirementsSessionStatus"))
+        assertThat(goConstants("domain/requirements/session.go", "RequirementsSessionStatus"))
                 .containsAll(names(RequirementsStatus.values()));
         // The worker writes result statuses as literals.
         var results = Pattern.compile("Status(?:: |, result\\.Output, result\\.ErrorCode(?:, result\\.Retryable)? = )\"(\\w+)\"")

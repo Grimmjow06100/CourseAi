@@ -15,11 +15,12 @@ func TestTextNormalization(t *testing.T) {
 	}
 }
 
-func TestSplitAndTrimNonBlank(t *testing.T) {
-	want := []string{"https://one.example", "https://two.example"}
-	got := SplitNonBlank(" https://one.example, ,https://two.example ", ",")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("unexpected split values: %#v", got)
+func TestUniqueAndContainsIgnoreWhitespace(t *testing.T) {
+	if got := Unique([]string{" one", "one ", "", "two\twords"}); !reflect.DeepEqual(got, []string{"one", "two words"}) {
+		t.Fatalf("unexpected unique values: %#v", got)
+	}
+	if !Contains([]string{"two  words"}, " two words") || Contains([]string{"one"}, "two") {
+		t.Fatal("Contains must compare normalized values")
 	}
 }
 
@@ -30,11 +31,5 @@ func TestOptionalTextHelpers(t *testing.T) {
 	value := " value "
 	if got := TrimmedPointerFrom(&value); got == nil || *got != "value" {
 		t.Fatalf("unexpected optional value: %v", got)
-	}
-	if got := FirstNonBlank(" ", " selected ", "fallback"); got != " selected " {
-		t.Fatalf("unexpected first non-blank value: %q", got)
-	}
-	if got := ValueOr(&value, "fallback"); got != "value" {
-		t.Fatalf("unexpected optional fallback value: %q", got)
 	}
 }

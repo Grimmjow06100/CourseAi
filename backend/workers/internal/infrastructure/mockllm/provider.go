@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
+	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai/dto"
 )
@@ -73,7 +75,7 @@ func (Provider) GenerateStructured(ctx context.Context, request courseai.Structu
 func analysis(input json.RawMessage) (json.RawMessage, error) {
 	var request struct {
 		Session struct {
-			Answers          []domain.QuestionnaireAnswer
+			Answers          []requirements.QuestionnaireAnswer
 			AskedQuestionIDs []string
 		}
 	}
@@ -81,18 +83,18 @@ func analysis(input json.RawMessage) (json.RawMessage, error) {
 		return nil, fmt.Errorf("decode mock analysis input: %w", err)
 	}
 
-	level := domain.LevelBeginner
+	level := brief.LevelBeginner
 	for _, answer := range request.Session.Answers {
-		if answer.QuestionID == levelQuestionID && slices.Contains(answer.SelectedValues, string(domain.LevelIntermediate)) {
-			level = domain.LevelIntermediate
+		if answer.QuestionID == levelQuestionID && slices.Contains(answer.SelectedValues, string(brief.LevelIntermediate)) {
+			level = brief.LevelIntermediate
 		}
 	}
-	decision := domain.AnalysisDecisionReadyForConfirmation
+	decision := requirements.AnalysisDecisionReadyForConfirmation
 	fields := []string{}
 	var questionnaire json.RawMessage
 	if len(request.Session.Answers) == 0 && !slices.Contains(request.Session.AskedQuestionIDs, levelQuestionID) {
-		level = domain.LevelUnknown
-		decision = domain.AnalysisDecisionAskQuestions
+		level = brief.LevelUnknown
+		decision = requirements.AnalysisDecisionAskQuestions
 		fields = []string{"currentLevel"}
 		questionnaire = json.RawMessage(levelQuestionnaireJSON)
 	}
@@ -109,7 +111,7 @@ func analysis(input json.RawMessage) (json.RawMessage, error) {
 
 func lessonContent(input json.RawMessage) (json.RawMessage, error) {
 	var request struct {
-		Lesson struct{ Type domain.LessonType }
+		Lesson struct{ Type course.LessonType }
 	}
 	if err := json.Unmarshal(input, &request); err != nil {
 		return nil, fmt.Errorf("decode mock lesson input: %w", err)
@@ -123,10 +125,10 @@ func lessonContent(input json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal([]byte(lessonContentJSON), &response); err != nil {
 		return nil, fmt.Errorf("decode mock lesson fixture: %w", err)
 	}
-	if lessonType != domain.LessonTypePractice && lessonType != domain.LessonTypeMixed {
+	if lessonType != course.LessonTypePractice && lessonType != course.LessonTypeMixed {
 		response.Exercises = []dto.ExerciseResponse{}
 	}
-	if lessonType != domain.LessonTypeQuiz && lessonType != domain.LessonTypeMixed {
+	if lessonType != course.LessonTypeQuiz && lessonType != course.LessonTypeMixed {
 		response.Quizzes = []dto.QuizResponse{}
 	}
 	return json.Marshal(response)
