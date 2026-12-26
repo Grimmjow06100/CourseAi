@@ -1774,6 +1774,19 @@ supplémentaire.
 - **Vérifications.** `go vet ./...` et `go test ./...` verts, `go test -race` vert sur `courseai`. Le questionnaire du fournisseur `mockllm` est accepté.
 - **Limites.** Rien n'est commité. Aucun essai avec un vrai modèle : la fréquence des refus n'est pas mesurée.
 
+## 2026-12-23T19:40:00+01:00 — Décrire l'infrastructure AWS avec Terraform (Claude)
+
+- **Raison.** Demande du mainteneur : remplir la partie Terraform pour un déploiement AWS en suivant l'infrastructure cible documentée. La cible lue est celle du plan de refactorisation cloud-native du vault (notes 00, 01, 04, 06, 08, 10, 11).
+- **Fichiers.** `backend/infrastructure/terraform/**` (nouveau). Liens ajoutés dans `README.md`, `backend/README.md` et `docs/README.md`.
+- **Décisions.**
+  - Le plan confiait la plateforme à CDK et réservait Terraform à un laboratoire. La demande explicite remplace ce choix : Terraform est le seul propriétaire des ressources. Les notes du vault ne sont pas modifiées.
+  - Le code actuel prime sur le plan quand ils divergent : deux images au lieu d'une, Flyway au lieu de Goose, deux files avec DLQ, droits SQS pour l'API, aucun accès à la base pour le worker.
+  - Les services sont déclarés par digest d'image. `migration_image_digest` est séparé pour migrer avant de déployer.
+  - La migration réutilise l'image de l'API avec `spring.context.exit=onRefresh`. Elle crée aussi le rôle SQL `course_ai_api`, sans droit sur le schéma.
+  - Domaines séparés `app` et `api`, option de départ du plan. Inscription libre désactivée par défaut.
+- **Vérifications.** Terraform 1.17.3 : `fmt`, `validate` et 5 tests de plan avec un fournisseur AWS simulé. La configuration rendue a été rejouée avec le JAR de l'API, JDK 25 et PostgreSQL 16 en TLS vérifié : 26 migrations, code 0, puis `/health/ready` à 200 avec le rôle restreint. Le collecteur ADOT v0.52.0 démarre avec sa configuration et reçoit logs, métriques et traces de l'API.
+- **Limites.** Rien n'est commité ni créé sur AWS. Aucun `plan` sur un vrai compte. L'image de l'API (buildpacks), le worker dans ECS, l'export vers CloudWatch et la connexion Cognito restent à essayer. Aucun workflow GitHub n'utilise encore le rôle de livraison.
+
 ## 2026-12-26T22:02:00+01:00 — Refondre le brief, le questionnaire, les leçons MDX et les quiz (Claude)
 
 - **Raison.** Demande du mainteneur : appliquer en entier le plan de refactorisation validé (note du vault `plan-refactorisation-brief-questionnaire-quiz-mdx.md`), phases 0 à 5.

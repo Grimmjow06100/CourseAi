@@ -17,7 +17,7 @@ génération s’exécute en arrière-plan.
 | --- | --- |
 | [backend/api/](backend/api/) | API Spring Boot, Cognito, PostgreSQL, Flyway, outbox et résultats SQS. |
 | [backend/workers/](backend/workers/) | Worker de calcul Go, adaptateurs LLM et transport SQS. |
-| [backend/infrastructure/](backend/infrastructure/) | Configuration locale PostgreSQL et collecte OTLP. |
+| [backend/infrastructure/](backend/infrastructure/) | Configuration locale PostgreSQL, collecte OTLP et [Terraform AWS](backend/infrastructure/terraform/README.md). |
 | [frontend/](frontend/) | SPA React et atelier de composants raccordés au contrat de l’API. |
 
 Spring enregistre les données et les jobs dans PostgreSQL. Le worker Go

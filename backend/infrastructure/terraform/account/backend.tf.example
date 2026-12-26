@@ -1,0 +1,9 @@
+# Copy to backend.tf after the first apply, then run terraform init -migrate-state.
+terraform {
+  backend "s3" {
+    bucket       = "course-ai-terraform-<account id>"
+    key          = "account.tfstate"
+    region       = "<region>"
+    use_lockfile = true
+  }
+}

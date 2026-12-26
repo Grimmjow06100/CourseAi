@@ -1,0 +1,4 @@
+aws_account_id     = "123456789012"
+region             = "eu-north-1"
+monthly_budget_usd = 100
+budget_email       = "ops@example.com"

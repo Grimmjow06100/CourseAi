@@ -5,7 +5,7 @@
 1. Lire [AGENTS.md](../AGENTS.md), puis le [bootstrap de contexte](context-bootstrap.md).
 2. Depuis la racine, lancer `./scripts/context-report.ps1` et examiner le diff Git.
 3. Consulter le [guide backend](../backend/README.md) ou l’[architecture frontend](../frontend/docs/architecture.md).
-4. Pour AWS, lire la [baseline historique](cloud-native-baseline.md) avec le guide backend actuel.
+4. Pour AWS, lire le [guide Terraform](../backend/infrastructure/terraform/README.md). La [baseline](cloud-native-baseline.md) garde l’historique.
 
 ## Sources de vérité
 

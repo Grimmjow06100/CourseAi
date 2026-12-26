@@ -14,6 +14,7 @@ dans une file SQS. Le worker publie un résultat dans une deuxième file.
 | [Contrat HTTP](api/src/main/resources/static/openapi.json) | Source de la documentation et des types React. |
 | [Flyway](api/src/main/resources/db/migration/) | Historique des migrations PostgreSQL et propriété du schéma. |
 | [Infrastructure locale](infrastructure/) | Variables PostgreSQL du Compose, scripts de sauvegarde et collecte OTLP locale. |
+| [Infrastructure AWS](infrastructure/terraform/README.md) | Terraform : ressources, ordre de déploiement et choix de la cible. |
 
 Le résultat SQS contient l’identifiant du job et son numéro de livraison.
 Spring verrouille la demande dans PostgreSQL, vérifie que le job appartient
