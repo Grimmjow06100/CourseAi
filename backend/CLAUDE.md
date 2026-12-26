@@ -9,6 +9,10 @@ Lire le [guide backend](README.md) et le [bootstrap](../docs/context-bootstrap.m
   l’ownership Cognito et la stabilité de l’identifiant propriétaire.
 - Verrouiller la demande avant les jobs. Préserver les versions du
   questionnaire, l’idempotence, l’outbox et le traitement des résultats.
+- Ne jamais renvoyer la correction d’un quiz avant une tentative. Garder le
+  score, les verrous et la progression dans l’API.
+- Une version activée du catalogue MDX est immuable. Pour la changer, ajouter
+  une version et mettre à jour le corpus partagé avec le frontend.
 - Le [worker Go](workers/) reçoit les commandes SQS, calcule et publie des
   résultats. Garder les appels LLM et leur observation dans le worker.
 - Ajouter les migrations PostgreSQL dans

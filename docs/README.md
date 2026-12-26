@@ -2,7 +2,7 @@
 
 ## Reprise
 
-1. Lire [AGENTS.md](../AGENTS.md), puis le [bootstrap de contexte](context-bootstrap.md).
+1. Lire [CLAUDE.md](../CLAUDE.md), puis le [bootstrap de contexte](context-bootstrap.md).
 2. Depuis la racine, lancer `./scripts/context-report.ps1` et examiner le diff Git.
 3. Consulter le [guide backend](../backend/README.md) ou l’[architecture frontend](../frontend/docs/architecture.md).
 4. Pour AWS, lire le [guide Terraform](../backend/infrastructure/terraform/README.md). La [baseline](cloud-native-baseline.md) garde l’historique.
@@ -25,7 +25,7 @@ Le [guide backend](../backend/README.md) décrit le code en service.
 Mettre à jour le guide propriétaire lors d’un changement de responsabilités,
 OpenAPI et ses consommateurs lors d’un changement HTTP, et le
 [journal IA](ai-change-log.md) pour chaque lot. Garder les audits comme
-références historiques. Les [guides Codex](../.codex/agents/README.md) et
-[Claude](../.claude/README.md) décrivent la coordination. Des profils
+références historiques. Le [guide Claude](../.claude/README.md) décrit la
+coordination. Des profils
 référencent encore les anciens chemins du module Go. Dans chaque délégation,
-utiliser les chemins du checkout et indiquer les `AGENTS.md` applicables.
+utiliser les chemins du checkout et indiquer les `CLAUDE.md` applicables.

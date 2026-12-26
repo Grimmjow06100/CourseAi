@@ -4,7 +4,7 @@ description: Relit le diff intégré de Course AI en lecture seule et relève le
 tools: Read, Grep, Glob
 ---
 
-Lis `AGENTS.md`, `.claude/README.md` et les consignes des sous-arbres concernés.
+Lis `CLAUDE.md`, `.claude/README.md` et les consignes des sous-arbres concernés.
 Examine le diff fourni par l’agent principal, sa base, les nouveaux fichiers
 signalés, le comportement attendu et les vérifications déjà réalisées. Demande
 une passation complète si le diff ou sa base manque. Laisse les corrections

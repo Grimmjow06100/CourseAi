@@ -10,8 +10,8 @@ Course AI generates IT courses through an asynchronous pipeline.
 - Follow the [context bootstrap](docs/context-bootstrap.md) and use
   `./scripts/context-report.ps1` to inspect the current checkout. Review the
   working diff before editing.
-- Read the applicable component instructions for [the backend](backend/AGENTS.md)
-  or [the frontend](frontend/AGENTS.md).
+- Read the applicable component instructions for [the backend](backend/CLAUDE.md)
+  or [the frontend](frontend/CLAUDE.md).
 - For infrastructure and deployment, start with the
   [current backend guide](backend/README.md) and use the
   [cloud baseline](docs/cloud-native-baseline.md) as historical context.
@@ -33,7 +33,7 @@ Course AI generates IT courses through an asynchronous pipeline.
 
 ## Collaboration and change history
 
-Use the [collaboration guide](.codex/agents/README.md) when delegating. The primary
+Use the [collaboration guide](.claude/README.md) when delegating. The primary
 agent assigns file ownership, coordinates contract handoffs and verifies the
 integrated diff. Each subagent supplies its timestamped changes and decisions
 for attribution.

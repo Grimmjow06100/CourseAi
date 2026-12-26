@@ -70,15 +70,15 @@ try {
     }
 
     $requiredDocs = @(
-        'AGENTS.md',
+        'CLAUDE.md',
         'docs/README.md',
         'docs/context-bootstrap.md',
         'docs/cloud-native-baseline.md',
         'docs/ai-change-log.md',
-        'backend/AGENTS.md',
+        'backend/CLAUDE.md',
         'backend/README.md',
         "$workers/README.md",
-        'frontend/AGENTS.md',
+        'frontend/CLAUDE.md',
         'frontend/docs/architecture.md'
     )
     $missingDocs = @($requiredDocs | Where-Object { -not (Test-Path -LiteralPath $_) })
@@ -129,7 +129,7 @@ try {
     }
 
     Write-Section 'Next reading'
-    Write-Output '1. `AGENTS.md`'
+    Write-Output '1. `CLAUDE.md`'
     Write-Output '2. `docs/context-bootstrap.md`'
     Write-Output '3. `backend/README.md` for the migration and local commands, or `frontend/docs/architecture.md` for the SPA'
     Write-Output '4. `docs/cloud-native-baseline.md` for historical AWS findings'

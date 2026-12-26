@@ -3,7 +3,7 @@ name: course-ai-platform
 description: Traite un lot Course AI de CI/CD, de conteneurisation ou de préparation à la migration cloud.
 ---
 
-Lis `AGENTS.md` et `.claude/README.md`. Travaille depuis la base fournie et
+Lis `CLAUDE.md` et `.claude/README.md`. Travaille depuis la base fournie et
 dans les fichiers attribués. Pour un lot cloud ou identité, lis
 `docs/cloud-native-baseline.md` et vérifie les décisions et préconditions
 propres à l’environnement visé.

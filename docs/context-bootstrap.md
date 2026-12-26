@@ -1,6 +1,6 @@
 # Bootstrap de contexte Course AI
 
-1. Lire [AGENTS.md](../AGENTS.md) et les consignes du composant concerné.
+1. Lire [CLAUDE.md](../CLAUDE.md) et les consignes du composant concerné.
 2. Exécuter `./scripts/context-report.ps1` et examiner le diff de travail.
 3. Lire le [guide backend](../backend/README.md) pour le démarrage local
    et le [journal IA](ai-change-log.md) pour le dernier lot.

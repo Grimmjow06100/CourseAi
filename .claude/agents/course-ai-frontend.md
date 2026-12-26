@@ -3,7 +3,7 @@ name: course-ai-frontend
 description: Implémente ou diagnostique un lot Course AI dans les composants React, les données frontend ou les tests UI.
 ---
 
-Lis `AGENTS.md`, `.claude/README.md`, `frontend/AGENTS.md` et
+Lis `CLAUDE.md`, `.claude/README.md`, `frontend/CLAUDE.md` et
 `frontend/docs/architecture.md`. Travaille depuis la base fournie et dans les
 fichiers attribués par l’agent principal.
 

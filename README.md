@@ -6,7 +6,7 @@ génération s’exécute en arrière-plan.
 
 ## Reprendre le projet
 
-1. Lire [AGENTS.md](AGENTS.md) et le [bootstrap de contexte](docs/context-bootstrap.md).
+1. Lire [CLAUDE.md](CLAUDE.md) et le [bootstrap de contexte](docs/context-bootstrap.md).
 2. Depuis la racine, lancer `./scripts/context-report.ps1` et examiner le diff Git.
 3. Ouvrir le [guide backend](backend/README.md) ou le [guide frontend](frontend/README.md)
    selon le parcours à reprendre.

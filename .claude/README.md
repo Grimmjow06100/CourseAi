@@ -1,9 +1,8 @@
 # Sous-agents Claude Code de Course AI
 
-Chaque `CLAUDE.md` est une copie du `AGENTS.md` de son dossier (racine, `backend/`, `frontend/`) : modifier les deux ensemble. Claude Code charge les profils
-Markdown de ce dépôt depuis `.claude/agents/`. Le
-[guide de collaboration](../.codex/agents/README.md) détaille la préparation
-des lots, la validation du contrat OpenAPI et l’organisation des worktrees.
+Les consignes communes sont dans le [CLAUDE.md](../CLAUDE.md) de la racine, celles
+de chaque composant dans `backend/CLAUDE.md` et `frontend/CLAUDE.md`. Claude Code
+charge les profils Markdown de ce dépôt depuis `.claude/agents/`.
 
 | Profil Claude Code | Responsabilité |
 | --- | --- |
@@ -20,10 +19,40 @@ vérifications attendues. Un seul sous-agent écrit dans un fichier à la fois.
 L’agent principal assemble les lots et consigne leurs passations horodatées
 dans le [journal IA](../docs/ai-change-log.md).
 
+Relever la base depuis la racine avant de déléguer :
+
+```powershell
+git rev-parse HEAD
+git status --short --untracked-files=all
+```
+
 Pour un changement HTTP, le backend transmet les routes et champs touchés,
 les erreurs et l’empreinte SHA-256 du fichier OpenAPI. Le frontend vérifie
 cette empreinte avant de régénérer et de relire ses types. Le reviewer
 intervient sur le diff intégré.
+
+```powershell
+# Depuis la racine : empreinte du contrat
+Get-FileHash backend/api/src/main/resources/static/openapi.json -Algorithm SHA256
+
+# Depuis frontend/, une fois l’empreinte confirmée
+npm run api:generate
+git diff -- src/shared/api/schema.gen.ts
+```
+
+Sur le commit intégré, `npm run api:check` vérifie que les types versionnés sont
+reproductibles.
+
+## Isoler des lots indépendants
+
+Pour des lots qui nécessitent des copies distinctes, créer un worktree depuis le
+commit de départ convenu. Ce commit doit contenir les prérequis de chaque lot :
+les modifications locales et les fichiers non suivis restent dans la copie de départ.
+
+```powershell
+$base = git rev-parse HEAD # Depuis le commit de départ convenu
+git worktree add -b claude/lot-separe ../course-ai-lot-separe $base
+```
 
 ## Transmettre le diff au reviewer
 
@@ -32,6 +61,13 @@ le diff contre la base convenue dans la délégation ou dans un fichier texte
 local accessible au reviewer. Il transmet aussi les chemins des nouveaux
 fichiers, les vérifications déjà réalisées et le comportement attendu. Le
 reviewer rend ses constats avec le fichier, la ligne, le scénario et l’impact.
+
+```powershell
+# $base contient le commit de départ
+git diff --name-status $base
+git diff --check $base
+git status --short --untracked-files=all
+```
 
 Exemple de demande dans Claude Code :
 

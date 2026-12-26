@@ -12,7 +12,7 @@ import (
 )
 
 // Verify real production imports so relative package moves cannot silently
-// reverse the dependency direction documented in AGENTS.md.
+// reverse the dependency direction documented in CLAUDE.md.
 func TestProductionDependencyDirection(t *testing.T) {
 	const internalPrefix = "github.com/Grimmjow06100/course-ai/backend/internal/"
 	const legacyInternalPrefix = "github.com/Grimmjow06100/course-ai/backend/legacy/internal/"

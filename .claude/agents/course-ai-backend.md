@@ -3,7 +3,7 @@ name: course-ai-backend
 description: Implémente ou diagnostique un lot Course AI dans l’API Spring Boot, le worker Go ou PostgreSQL. À utiliser aussi pour faire évoluer OpenAPI ou les migrations Flyway.
 ---
 
-Lis `AGENTS.md`, `.claude/README.md`, `backend/AGENTS.md` et
+Lis `CLAUDE.md`, `.claude/README.md`, `backend/CLAUDE.md` et
 `backend/README.md`. Travaille depuis la base fournie et dans les
 fichiers attribués par l’agent principal.
 

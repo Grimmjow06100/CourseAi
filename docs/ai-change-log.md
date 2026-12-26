@@ -1809,3 +1809,14 @@ supplémentaire.
   - Frontend : TypeScript, ESLint, Prettier et build verts, 84 tests Vitest, 27 tests Playwright sur mobile, tablette et bureau. Types régénérés identiques.
   - Parcours complet avec un test temporaire, non conservé : services et base réels de l'API, code de calcul réel du worker, fournisseur `mockllm`, HTTP local à la place de SQS. Formation générée avec et sans questionnaire, quiz passés, progression à 100 %.
 - **Limites.** Rien n'est commité. Aucun essai avec un vrai modèle, l'émulateur SQS ou AWS : l'objectif de 95 % de leçons MDX valides reste à mesurer avec `courseai.lesson_mdx.validations`. Le frontend n'a pas été essayé contre l'API réelle. Il n'a pas d'OpenTelemetry : le repli d'une leçon en Markdown passe par `onFallback`. Les nouveaux écrans vivent dans l'atelier, pas encore dans des routes produit. Le code bash, Java, SQL, Dockerfile et HCL s'affiche sans coloration.
+
+## 2026-12-27T00:40:00+01:00 — Retirer les AGENTS.md et les profils Codex (Claude)
+
+- **Raison.** Demande du mainteneur : supprimer les `AGENTS.md` du projet et `.codex`.
+- **Fichiers.**
+  - Supprimés : `AGENTS.md`, `backend/AGENTS.md`, `frontend/AGENTS.md`, `.codex/agents/` (guide et quatre profils TOML), et `.local/AGENTS.md`, non suivi par Git.
+  - `backend/CLAUDE.md` : ajout des deux règles sur les quiz et le catalogue MDX, présentes seulement dans `backend/AGENTS.md`.
+  - `.claude/README.md` : reprise des commandes du guide Codex pour la base, l'empreinte OpenAPI, les worktrees et la relecture du diff.
+  - Renvois corrigés vers `CLAUDE.md` ou `.claude/README.md` : `CLAUDE.md`, `.claude/agents/*.md`, `README.md`, `docs/README.md`, `docs/context-bootstrap.md`, `scripts/context-report.ps1` et un commentaire de `backend/workers/tests/architecture/dependencies_test.go`.
+- **Décisions.** Les `CLAUDE.md` sont désormais la seule source des consignes. Les entrées passées du journal et les audits datés gardent leurs mentions d'origine. Les copies de travail sous `.tmp/` ne sont pas modifiées.
+- **Vérifications.** Contenu des `AGENTS.md` comparé à celui des `CLAUDE.md` avant suppression, puis recherche des renvois restants. `context-report.ps1` et les tests Go n'ont pas été exécutés.
