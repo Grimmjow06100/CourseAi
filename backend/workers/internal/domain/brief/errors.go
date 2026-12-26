@@ -8,5 +8,5 @@ var (
 	ErrGenerationBriefIncomplete = errors.New("generation brief is incomplete")
 	ErrInvalidTargetBrief        = errors.New("invalid target training brief")
 	ErrInvalidFieldPath          = errors.New("invalid brief field path")
-	ErrInvalidFieldProposal      = errors.New("invalid brief field proposal")
+	ErrInvalidFieldDeduction     = errors.New("invalid brief field deduction")
 )

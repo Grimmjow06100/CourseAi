@@ -19,10 +19,11 @@ var lowerCamelCase = regexp.MustCompile(`^[a-z][a-z0-9]*([A-Z][a-z0-9]+)*$`)
 func TestExchangedTypesUseLowerCamelCaseJSONNames(t *testing.T) {
 	seen := map[reflect.Type]bool{}
 	for _, value := range []any{
-		RequirementsAnalysisInput{}, RequirementsAnalysisOutput{},
+		BriefQuestionnaireInput{}, BriefFinalizeInput{}, BriefOutput{},
 		ArchitectureInput{}, ArchitectureOutput{},
 		LessonPlanInput{}, LessonPlanOutput{},
 		LessonContentInput{}, LessonContentOutput{},
+		QuizInput{}, QuizOutput{},
 	} {
 		checkJSONNames(t, reflect.TypeOf(value), seen)
 	}

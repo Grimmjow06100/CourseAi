@@ -5,14 +5,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain/course"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
-	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai/dto"
 )
 
 // Provider returns deterministic Linux training fixtures for local generation.
@@ -22,114 +19,159 @@ type Provider struct{}
 var _ courseai.LLMProvider = Provider{}
 
 //go:embed fixtures/brief.json
-var briefJSON string
+var briefJSON []byte
+
+//go:embed fixtures/questions.json
+var questionsJSON []byte
 
 //go:embed fixtures/architecture.json
-var architectureJSON string
+var architectureJSON []byte
 
 //go:embed fixtures/lesson-plan.json
-var lessonPlanJSON string
+var lessonPlanJSON []byte
 
 //go:embed fixtures/lesson-content.json
-var lessonContentJSON string
+var lessonContentJSON []byte
 
-const levelQuestionID = "mock-current-level"
+//go:embed fixtures/lesson-content.mdx
+var lessonContentMDX string
 
-const levelQuestionnaireJSON = `{
-	"version": 1,
-	"questions": [{
-		"id": "mock-current-level",
-		"targetFields": ["currentLevel"],
-		"type": "single_choice",
-		"question": "Quel est ton niveau avec le terminal Linux ?",
-		"required": true,
-		"priority": 1,
-		"options": [
-			{"value": "beginner", "label": "Je débute"},
-			{"value": "intermediate", "label": "J’ai déjà les bases"}
-		],
-		"dependsOn": null,
-		"maxAnswers": 1,
-		"maxLength": 0
-	}]
-}`
+const (
+	levelQuestionID   = "mock-current-level"
+	contextQuestionID = "mock-work-context"
+	// completePrompt in a request skips the questionnaire, like a precise prompt.
+	completePrompt = "sans question"
+)
 
 func (Provider) GenerateStructured(ctx context.Context, request courseai.StructuredRequest) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	switch request.SchemaName {
-	case courseai.AnalysisSchemaName:
-		return analysis(request.Input)
+	case courseai.BriefQuestionnaireSchemaName:
+		return briefQuestionnaire(request.Input)
+	case courseai.BriefFinalizeSchemaName:
+		return briefFinalize(request.Input)
 	case courseai.ArchitectureSchemaName:
-		return json.RawMessage(architectureJSON), nil
+		return architectureJSON, nil
 	case courseai.LessonPlanSchemaName:
-		return json.RawMessage(lessonPlanJSON), nil
+		return lessonPlanJSON, nil
 	case courseai.LessonContentSchemaName:
-		return lessonContent(request.Input)
+		return lessonContent()
+	case courseai.ModuleQuizSchemaName, courseai.CourseQuizSchemaName:
+		return quiz(request.Input)
 	default:
 		return nil, fmt.Errorf("mock LLM does not provide schema %q", request.SchemaName)
 	}
 }
 
-func analysis(input json.RawMessage) (json.RawMessage, error) {
-	var request struct {
-		Session struct {
-			Answers          []requirements.QuestionnaireAnswer
-			AskedQuestionIDs []string
-		}
+func fixture(content []byte) (map[string]any, error) {
+	var value map[string]any
+	if err := json.Unmarshal(content, &value); err != nil {
+		return nil, fmt.Errorf("decode mock fixture: %w", err)
 	}
-	if err := json.Unmarshal(input, &request); err != nil {
-		return nil, fmt.Errorf("decode mock analysis input: %w", err)
-	}
-
-	level := brief.LevelBeginner
-	for _, answer := range request.Session.Answers {
-		if answer.QuestionID == levelQuestionID && slices.Contains(answer.SelectedValues, string(brief.LevelIntermediate)) {
-			level = brief.LevelIntermediate
-		}
-	}
-	decision := requirements.AnalysisDecisionReadyForConfirmation
-	fields := []string{}
-	var questionnaire json.RawMessage
-	if len(request.Session.Answers) == 0 && !slices.Contains(request.Session.AskedQuestionIDs, levelQuestionID) {
-		level = brief.LevelUnknown
-		decision = requirements.AnalysisDecisionAskQuestions
-		fields = []string{"currentLevel"}
-		questionnaire = json.RawMessage(levelQuestionnaireJSON)
-	}
-	brief := strings.Replace(briefJSON, "{{currentLevel}}", string(level), 1)
-	return json.Marshal(map[string]any{
-		"decision": decision, "proposedChanges": []any{}, "fieldsToClarify": fields,
-		"outOfScopeReason": nil, "warningMessage": nil, "questionnaire": questionnaire,
-		"update": map[string]any{
-			"draftBrief": json.RawMessage(brief), "missingRequiredFields": fields,
-			"assumptions": []any{}, "conflicts": []any{},
-		},
-	})
+	return value, nil
 }
 
-func lessonContent(input json.RawMessage) (json.RawMessage, error) {
+func briefResponse(decision requirements.AnalysisDecision, target map[string]any, deductions, assumptions []any) map[string]any {
+	return map[string]any{"decision": decision, "outOfScopeReason": nil, "warningMessage": nil, "brief": target,
+		"deductions": deductions, "assumptions": assumptions, "conflicts": []any{}}
+}
+
+func deduction(field string, source brief.BriefFieldSource) map[string]any {
+	return map[string]any{"fieldPath": field, "source": source, "confidence": brief.BriefConfidenceHigh, "reason": "Réponse de démonstration."}
+}
+
+func briefQuestionnaire(input json.RawMessage) (json.RawMessage, error) {
 	var request struct {
-		Lesson struct{ Type course.LessonType }
+		InitialUserPrompt string `json:"initialUserPrompt"`
 	}
 	if err := json.Unmarshal(input, &request); err != nil {
-		return nil, fmt.Errorf("decode mock lesson input: %w", err)
+		return nil, fmt.Errorf("decode mock brief input: %w", err)
 	}
-	lessonType := request.Lesson.Type
-	if err := lessonType.Validate(); err != nil {
+	target, err := fixture(briefJSON)
+	if err != nil {
 		return nil, err
 	}
-
-	var response dto.LessonContentResponse
-	if err := json.Unmarshal([]byte(lessonContentJSON), &response); err != nil {
-		return nil, fmt.Errorf("decode mock lesson fixture: %w", err)
+	decision, questions := requirements.AnalysisDecisionReadyForConfirmation, json.RawMessage("[]")
+	if !strings.Contains(strings.ToLower(request.InitialUserPrompt), completePrompt) {
+		target["currentLevel"] = brief.LevelUnknown
+		decision, questions = requirements.AnalysisDecisionAskQuestions, questionsJSON
 	}
-	if lessonType != course.LessonTypePractice && lessonType != course.LessonTypeMixed {
-		response.Exercises = []dto.ExerciseResponse{}
-	}
-	if lessonType != course.LessonTypeQuiz && lessonType != course.LessonTypeMixed {
-		response.Quizzes = []dto.QuizResponse{}
-	}
+	response := briefResponse(decision, target, []any{deduction("subject", brief.BriefFieldSourceExplicit),
+		deduction("language", brief.BriefFieldSourceInferred)}, []any{})
+	response["questions"] = questions
 	return json.Marshal(response)
+}
+
+func briefFinalize(input json.RawMessage) (json.RawMessage, error) {
+	var request struct {
+		Answers []requirements.QuestionnaireAnswer `json:"answers"`
+	}
+	if err := json.Unmarshal(input, &request); err != nil {
+		return nil, fmt.Errorf("decode mock answers: %w", err)
+	}
+	target, err := fixture(briefJSON)
+	if err != nil {
+		return nil, err
+	}
+	assumptions := []any{}
+	for _, answer := range request.Answers {
+		switch {
+		case answer.QuestionID == levelQuestionID && answer.IsNeutral():
+			assumptions = append(assumptions, map[string]any{"field": "currentLevel", "value": "Débutant",
+				"reason": "Tu ne connais pas ton niveau : la formation part des bases."})
+		case answer.QuestionID == levelQuestionID && len(answer.SelectedValues) == 1:
+			target["currentLevel"] = answer.SelectedValues[0]
+		case answer.QuestionID == contextQuestionID && answer.Boolean != nil && *answer.Boolean:
+			target["learner"].(map[string]any)["context"] = "Usage professionnel du terminal"
+		}
+	}
+	return json.Marshal(briefResponse(requirements.AnalysisDecisionReadyForConfirmation, target,
+		[]any{deduction("subject", brief.BriefFieldSourceExplicit), deduction("language", brief.BriefFieldSourceInferred)}, assumptions))
+}
+
+func lessonContent() (json.RawMessage, error) {
+	response, err := fixture(lessonContentJSON)
+	if err != nil {
+		return nil, err
+	}
+	response["contentMdx"] = lessonContentMDX
+	return json.Marshal(response)
+}
+
+// quiz asks as many questions as required and spreads them over the lessons.
+func quiz(input json.RawMessage) (json.RawMessage, error) {
+	var request struct {
+		Modules []struct {
+			Lessons []struct {
+				Ref   string `json:"ref"`
+				Title string `json:"title"`
+			} `json:"lessons"`
+		} `json:"modules"`
+		QuestionRange struct {
+			Min int `json:"min"`
+		} `json:"questionRange"`
+	}
+	if err := json.Unmarshal(input, &request); err != nil {
+		return nil, fmt.Errorf("decode mock quiz input: %w", err)
+	}
+	questions := []any{}
+	for turn := 1; len(questions) < request.QuestionRange.Min; turn++ {
+		before := len(questions)
+		for _, module := range request.Modules {
+			for _, lesson := range module.Lessons {
+				questions = append(questions, map[string]any{
+					"sourceLesson": lesson.Ref, "type": "true_false",
+					"question": fmt.Sprintf("Affirmation %d : la leçon « %s » (%s) utilise le terminal.", turn, lesson.Title, lesson.Ref),
+					"options":  []any{map[string]string{"id": "true", "text": "Vrai"}, map[string]string{"id": "false", "text": "Faux"}},
+					"answer":   []string{"true"}, "explanation": "Toutes les commandes de cette leçon se lancent dans le terminal.",
+				})
+			}
+		}
+		if len(questions) == before {
+			return nil, fmt.Errorf("mock quiz has no lesson")
+		}
+	}
+	return json.Marshal(map[string]any{"questions": questions[:request.QuestionRange.Min]})
 }

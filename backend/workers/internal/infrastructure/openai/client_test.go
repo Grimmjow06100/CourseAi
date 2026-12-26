@@ -9,14 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
-
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements/requirementstest"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/contract"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief"
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain/brief/brieftest"
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 	"github.com/Grimmjow06100/course-ai/backend/internal/infrastructure/courseai"
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/errtrace"
 	"github.com/google/uuid"
@@ -28,14 +24,11 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 	t.Parallel()
 
 	outputs := map[string]string{
-		"analysis prompt":     `{"decision":"out_of_scope","proposedChanges":[],"fieldsToClarify":[],"outOfScopeReason":"test","warningMessage":null,"update":{"draftBrief":{},"missingRequiredFields":[],"assumptions":[],"conflicts":[]},"questionnaire":null}`,
-		"architecture prompt": `{"title":"Linux","synopsis":"Course","targetAudience":"Developers","prerequisites":[],"goals":["Administer"],"acquiredSkills":["Shell"],"modules":[{"order":1,"title":"Basics","description":"Commands","keyLearningPoints":["shell"]}],"finalProject":{"title":"Server","description":"Deploy","constraints":[]}}`,
-		"lessons prompt":      `{"moduleOrder":1,"moduleTitle":"Basics","lessons":[{"order":1,"title":"Filesystem","type":"theory","estimatedDuration":20,"learningGoal":"Navigate","requiresDiagram":false,"technicalKeywords":["ls"]}]}`,
-		"content prompt":      `{"contentMarkdown":"# Filesystem","exercises":[],"quizzes":[]}`,
+		"architecture prompt": `{"title":"Linux","synopsis":"Course","targetAudience":"Developers","prerequisites":[],"goals":["Administer"],"acquiredSkills":["Shell"],"modules":[{"order":1,"title":"Basics","description":"Commands","keyLearningPoints":["shell"]}]}`,
+		"lessons prompt":      `{"lessons":[{"order":1,"title":"Filesystem","learningGoal":"Navigate","estimatedMinutes":20,"technicalKeywords":["ls"]}]}`,
 	}
 	schemas := map[string]string{
-		"analysis prompt": courseai.AnalysisSchemaName, "architecture prompt": courseai.ArchitectureSchemaName,
-		"lessons prompt": courseai.LessonPlanSchemaName, "content prompt": courseai.LessonContentSchemaName,
+		"architecture prompt": courseai.ArchitectureSchemaName, "lessons prompt": courseai.LessonPlanSchemaName,
 	}
 	var mutex sync.Mutex
 	requests := 0
@@ -96,39 +89,25 @@ func TestCourseAIGeneratorCallsStructuredResponsesAPI(t *testing.T) {
 		option.WithAPIKey("test-key"), option.WithBaseURL(server.URL), option.WithMaxRetries(0),
 	)
 	prompts := testPromptStore{values: map[string]string{
-		"analysis": "analysis prompt", "architecture": "architecture prompt",
-		"lessons": "lessons prompt", "lesson-content": "content prompt",
+		"architecture": "architecture prompt", "lessons": "lessons prompt",
 	}}
 	provider := NewProvider(&client, Config{Model: "test-model", MaxOutputTokens: 500})
 	generator := courseai.NewGenerator(provider, prompts)
 	ctx := context.Background()
 
-	session := requirementstest.Session(time.Now())
-	analysis, err := generator.AnalyzeRequirements(ctx, contract.RequirementsAnalysisInput{InitialUserPrompt: "Linux", Session: session})
-	if err != nil || analysis.Decision != requirements.AnalysisDecisionOutOfScope {
-		t.Fatalf("AnalyzeRequirements() = %+v, %v", analysis, err)
-	}
 	architecture, err := generator.GenerateArchitecture(ctx, contract.ArchitectureInput{RequestID: uuid.New(), Brief: confirmedLinuxBrief()})
 	if err != nil || len(architecture.Course.Modules) != 1 {
 		t.Fatalf("GenerateArchitecture() = %+v, %v", architecture, err)
 	}
 	module := architecture.Course.Modules[0]
-	module.ID = uuid.New()
-	lessons, err := generator.GenerateLessonPlan(ctx, contract.LessonPlanInput{Course: architecture.Course, Module: module})
+	lessons, err := generator.GenerateLessonPlan(ctx, contract.LessonPlanInput{Module: module})
 	if err != nil || len(lessons.Lessons) != 1 {
 		t.Fatalf("GenerateLessonPlan() = %+v, %v", lessons, err)
 	}
-	lesson := lessons.Lessons[0]
-	lesson.ID = uuid.New()
-	lesson.ModuleID = module.ID
-	content, err := generator.GenerateLessonContent(ctx, contract.LessonContentInput{Course: architecture.Course, Module: module, Lesson: lesson})
-	if err != nil || content.ContentMarkdown != "# Filesystem" || content.Lesson.ContentMarkdown == nil {
-		t.Fatalf("GenerateLessonContent() = %+v, %v", content, err)
-	}
 	mutex.Lock()
 	defer mutex.Unlock()
-	if requests != 4 {
-		t.Fatalf("OpenAI requests = %d, want 4", requests)
+	if requests != 2 {
+		t.Fatalf("OpenAI requests = %d, want 2", requests)
 	}
 }
 

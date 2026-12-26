@@ -6,10 +6,13 @@ import (
 )
 
 const (
-	AnalysisSchemaName      = "analysis_response"
-	ArchitectureSchemaName  = "architecture_response"
-	LessonPlanSchemaName    = "lessons_response"
-	LessonContentSchemaName = "lesson_content_response"
+	BriefQuestionnaireSchemaName = "brief_questionnaire_response"
+	BriefFinalizeSchemaName      = "brief_finalize_response"
+	ArchitectureSchemaName       = "architecture_response"
+	LessonPlanSchemaName         = "lessons_response"
+	LessonContentSchemaName      = "lesson_content_response"
+	ModuleQuizSchemaName         = "module_quiz_response"
+	CourseQuizSchemaName         = "course_quiz_response"
 )
 
 // StructuredRequest carries the prompt, serialized input and JSON schema for one

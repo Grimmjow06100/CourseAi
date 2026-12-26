@@ -1762,3 +1762,37 @@ supplémentaire.
   - Les règles d'un questionnaire généré (`QuestionnaireDraft.Validate` et ses dépendances) restent avec leurs tests, bien qu'aucun code de production ne les appelle.
 - **Vérifications.** `go vet ./...`, `go test ./...` et `go test -race` sur `sqs` et `cmd/worker` : verts. Schémas du modèle comparés avant et après : identiques à l'octet près. JDK 25 et PostgreSQL 18.3 : 48 tests Java verts, `ApiApplicationTests` n'a pas été lancé car il demande Docker.
 - **Limites.** Aucun essai avec l'émulateur SQS, AWS ou OpenAI. Un questionnaire généré invalide n'est toujours refusé qu'à l'analyse suivante.
+
+## 2026-12-23T18:14:00+01:00 — Vérifier le questionnaire généré avant de l'envoyer (Claude)
+
+- **Raison.** Accord du mainteneur sur la proposition faite après la réorganisation : un questionnaire invalide du modèle était montré à l'utilisateur, puis refusé seulement à l'analyse suivante.
+- **Fichiers.** `backend/workers/internal/infrastructure/courseai/generator.go`, `validation.go` et `questionnaire_validation_test.go` (nouveau) ; `backend/README.md`.
+- **Décisions.**
+  - Après une décision `ask_questions`, le worker applique `QuestionnaireDraft.Validate`. Un refus devient `invalid_model_output`, que l'API réessaie dans la limite des trois tentatives.
+  - Les quotas ne sont pas une erreur du modèle : l'API clôt alors la collecte avec sa raison. Le worker laisse donc passer un questionnaire trop long, et un questionnaire vide quand le quota est épuisé.
+  - Le prompt ne change pas : il énonce déjà ces règles.
+- **Vérifications.** `go vet ./...` et `go test ./...` verts, `go test -race` vert sur `courseai`. Le questionnaire du fournisseur `mockllm` est accepté.
+- **Limites.** Rien n'est commité. Aucun essai avec un vrai modèle : la fréquence des refus n'est pas mesurée.
+
+## 2026-12-26T22:02:00+01:00 — Refondre le brief, le questionnaire, les leçons MDX et les quiz (Claude)
+
+- **Raison.** Demande du mainteneur : appliquer en entier le plan de refactorisation validé (note du vault `plan-refactorisation-brief-questionnaire-quiz-mdx.md`), phases 0 à 5.
+- **Fichiers.**
+  - Worker : `internal/domain/{brief,requirements,course}`, `internal/contract`, `internal/infrastructure/{courseai,mockllm,sqs}`, `prompts/` (sept prompts, `analysis.prompt.md` supprimé), corpus `internal/domain/course/testdata/mdx/`. `questionnaire_validation_test.go`, non commité, est repris dans les nouveaux tests.
+  - API : migrations `V027` à `V030`, paquets `generation` et `catalog`, nouveau paquet `quiz`, `MdxCatalogController`, `application.yaml`, `.env.example`, `openapi.json`, nouveaux tests `ResponseContractTests`, `BriefOverridesTests` et `quiz/`.
+  - Frontend : `features/course-reader`, `features/quiz`, `playgrounds/generation`, `playgrounds/course`, `shared/api`, jetons `info`, `success` et `warning` dans `index.css`, cinq composants shadcn (`badge`, `collapsible`, `scroll-area`, `separator`, `tabs`), tests Vitest et Playwright.
+  - Guides : `backend/README.md`, `backend/AGENTS.md`, `backend/workers/README.md`, `frontend/README.md`, `frontend/docs/architecture.md`, `frontend/docs/ui-audit.md`.
+- **Décisions.**
+  - Un seul questionnaire fermé par demande, envoyé une fois, sans délai de réponse. Ses bornes sont configurables dans l'API et transmises au worker. Une demande non confirmée peut être annulée.
+  - Les champs fermés du brief se corrigent à la confirmation. Le titre n'est pas modifiable.
+  - Les leçons sont en MDX restreint, jamais évalué. Le catalogue est versionné en base dès la v1 et une version activée est immuable, ce qui prépare la page d'administration (phase 6, non faite).
+  - L'API corrige les quiz : 80 % pour réussir, tentatives illimitées sur le même quiz, correction visible après une tentative.
+  - V027 supprime les demandes de génération et leurs formations au lieu de les convertir : le mainteneur a choisi de repartir de bases vides.
+  - Les statuts de session n'existent que dans l'API, le contrat et la base : le worker ne les lit pas.
+  - Dépendances frontend : `remark-mdx`, `remark-parse`, `unified`, et `cn`, que les composants shadcn générés importent.
+- **Vérifications.**
+  - Worker : `go vet ./...` et `go test ./...` verts.
+  - API : JDK 25 et PostgreSQL 18.3 avec Testcontainers, 72 tests verts.
+  - Frontend : TypeScript, ESLint, Prettier et build verts, 84 tests Vitest, 27 tests Playwright sur mobile, tablette et bureau. Types régénérés identiques.
+  - Parcours complet avec un test temporaire, non conservé : services et base réels de l'API, code de calcul réel du worker, fournisseur `mockllm`, HTTP local à la place de SQS. Formation générée avec et sans questionnaire, quiz passés, progression à 100 %.
+- **Limites.** Rien n'est commité. Aucun essai avec un vrai modèle, l'émulateur SQS ou AWS : l'objectif de 95 % de leçons MDX valides reste à mesurer avec `courseai.lesson_mdx.validations`. Le frontend n'a pas été essayé contre l'API réelle. Il n'a pas d'OpenTelemetry : le repli d'une leçon en Markdown passe par `onFallback`. Les nouveaux écrans vivent dans l'atelier, pas encore dans des routes produit. Le code bash, Java, SQL, Dockerfile et HCL s'affiche sans coloration.

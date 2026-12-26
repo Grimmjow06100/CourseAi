@@ -1,27 +1,8 @@
-import createClient from 'openapi-fetch'
-import type { paths } from '@/shared/api/schema.gen'
-import { GenerationRequestError } from './generation-transport'
+import { createApiClient, requestError, withTimeout } from '@/shared/api/api-client'
 import type { GenerationTransport } from './generation-transport'
 
-const requestTimeout = 12_000
-
-const statusMessages: Partial<Record<number, string>> = {
-  400: 'L’API a refusé la demande. Vérifie les informations saisies.',
-  401: 'Ta session n’est plus valide. Reconnecte-toi pour continuer.',
-  403: 'Ta session n’a pas accès à cette demande.',
-  404: 'Cette demande n’est plus accessible avec cette session.',
-  409: 'La demande a évolué. Le chat recharge son état.',
-  429: 'Trop de requêtes successives. Attends un instant puis réessaie.',
-  503: 'L’API est temporairement indisponible. Réessaie dans un instant.',
-}
-
 export function createApiGenerationTransport(baseUrl: string, accessToken: string): GenerationTransport {
-  const api = createClient<paths>({
-    baseUrl,
-    headers: { Authorization: `Bearer ${accessToken}` },
-    cache: 'no-store',
-    redirect: 'error',
-  })
+  const api = createApiClient(baseUrl, accessToken)
 
   return {
     async start(prompt, idempotencyKey, signal) {
@@ -49,10 +30,17 @@ export function createApiGenerationTransport(baseUrl: string, accessToken: strin
       })
       if (!response.ok) throw requestError(response.status)
     },
-    async confirm(requestID, requirementsVersion, signal) {
+    async confirm(requestID, requirementsVersion, overrides, signal) {
       const { response } = await api.POST('/api/generations/{requestID}/requirements/confirm', {
         params: { path: { requestID } },
-        body: { requirementsVersion },
+        body: { requirementsVersion, overrides },
+        signal: withTimeout(signal),
+      })
+      if (!response.ok) throw requestError(response.status)
+    },
+    async cancel(requestID, signal) {
+      const { response } = await api.POST('/api/generations/{requestID}/requirements/cancel', {
+        params: { path: { requestID } },
         signal: withTimeout(signal),
       })
       if (!response.ok) throw requestError(response.status)
@@ -68,15 +56,4 @@ export function createApiGenerationTransport(baseUrl: string, accessToken: strin
       return { id, title, synopsis, modules: modules.map(({ id, title, order }) => ({ id, title, order })) }
     },
   }
-}
-
-function withTimeout(signal: AbortSignal) {
-  return AbortSignal.any([signal, AbortSignal.timeout(requestTimeout)])
-}
-
-function requestError(status: number) {
-  return new GenerationRequestError(
-    statusMessages[status] ?? 'La requête a échoué. Tu peux réessayer.',
-    status,
-  )
 }

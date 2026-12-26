@@ -10,12 +10,7 @@
       "order": 1,
       "title": "Naviguer dans le système de fichiers",
       "description": "Se repérer dans le terminal et retrouver un fichier.",
-      "keyLearningPoints": ["Chemin courant", "Fichiers et répertoires"]
+      "keyLearningPoints": ["Chemin courant", "Fichiers et répertoires", "Recherche par nom"]
     }
-  ],
-  "finalProject": {
-    "title": "Retrouver un fichier",
-    "description": "Utiliser le terminal pour retrouver un fichier dans un répertoire de travail.",
-    "constraints": []
-  }
+  ]
 }

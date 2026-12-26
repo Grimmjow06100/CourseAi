@@ -75,32 +75,22 @@ func (f *fakeSQS) ChangeMessageVisibility(_ context.Context, _ *awssqs.ChangeMes
 	return &awssqs.ChangeMessageVisibilityOutput{}, f.extendErr
 }
 
+// fakeGenerator implements the first step only: the embedded interface is nil.
 type fakeGenerator struct {
-	analysis contract.RequirementsAnalysisOutput
-	err      error
-	calls    int
-	block    bool
+	contract.CourseAIGenerator
+	brief contract.BriefOutput
+	err   error
+	calls int
+	block bool
 }
 
-func (g *fakeGenerator) AnalyzeRequirements(ctx context.Context, _ contract.RequirementsAnalysisInput) (contract.RequirementsAnalysisOutput, error) {
+func (g *fakeGenerator) ProposeBriefQuestionnaire(ctx context.Context, _ contract.BriefQuestionnaireInput) (contract.BriefOutput, error) {
 	g.calls++
 	if g.block {
 		<-ctx.Done()
-		return contract.RequirementsAnalysisOutput{}, ctx.Err()
+		return contract.BriefOutput{}, ctx.Err()
 	}
-	return g.analysis, g.err
-}
-
-func (g *fakeGenerator) GenerateArchitecture(context.Context, contract.ArchitectureInput) (contract.ArchitectureOutput, error) {
-	return contract.ArchitectureOutput{}, errors.New("not used")
-}
-
-func (g *fakeGenerator) GenerateLessonPlan(context.Context, contract.LessonPlanInput) (contract.LessonPlanOutput, error) {
-	return contract.LessonPlanOutput{}, errors.New("not used")
-}
-
-func (g *fakeGenerator) GenerateLessonContent(context.Context, contract.LessonContentInput) (contract.LessonContentOutput, error) {
-	return contract.LessonContentOutput{}, errors.New("not used")
+	return g.brief, g.err
 }
 
 // providerError has the same contract as the OpenAI adapter's classified
@@ -128,10 +118,10 @@ func newTestWorker(client *fakeSQS, generator contract.CourseAIGenerator) *Resul
 	}
 }
 
-func analysisCommand(t *testing.T) (command, sqstypes.Message) {
+func briefCommand(t *testing.T) (command, sqstypes.Message) {
 	t.Helper()
 	cmd := command{Version: resultProtocolVersion, JobID: uuid.New(), RequestID: uuid.New(),
-		Kind: job.KindAnalysis, DispatchSeq: 3,
+		Kind: job.KindBriefQuestionnaire, DispatchSeq: 3,
 		Input: json.RawMessage(`{"initialUserPrompt":"Apprendre Go"}`)}
 	return cmd, commandMessage(t, cmd)
 }
@@ -166,8 +156,8 @@ func publishedResult(t *testing.T, client *fakeSQS) computationResult {
 func TestUnreadableCommandIsNeitherAcknowledgedNorAnswered(t *testing.T) {
 	for name, body := range map[string]string{
 		"invalid JSON":     `{not json`,
-		"missing job":      `{"version":2,"requestId":"` + uuid.NewString() + `","kind":"analysis","dispatchSeq":1}`,
-		"invalid sequence": `{"version":2,"jobId":"` + uuid.NewString() + `","requestId":"` + uuid.NewString() + `","kind":"analysis","dispatchSeq":0}`,
+		"missing job":      `{"version":2,"requestId":"` + uuid.NewString() + `","kind":"brief_questionnaire","dispatchSeq":1}`,
+		"invalid sequence": `{"version":2,"jobId":"` + uuid.NewString() + `","requestId":"` + uuid.NewString() + `","kind":"brief_questionnaire","dispatchSeq":0}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, generator := &fakeSQS{}, &fakeGenerator{}
@@ -190,13 +180,13 @@ func TestGeneratorErrorPublishesAFailedResultThenAcknowledges(t *testing.T) {
 		{"OpenAI rate limit (429)", providerError{"rate_limit_exceeded", true}, "rate_limit_exceeded", true},
 		{"OpenAI server error (500)", providerError{"openai_http_500", true}, "openai_http_500", true},
 		{"OpenAI invalid key (401)", providerError{"invalid_api_key", false}, "invalid_api_key", false},
-		{"wrapped provider error", errors.Join(errors.New("analysis"), providerError{"rate_limit_exceeded", true}), "rate_limit_exceeded", true},
+		{"wrapped provider error", errors.Join(errors.New("brief"), providerError{"rate_limit_exceeded", true}), "rate_limit_exceeded", true},
 		{"job deadline", context.DeadlineExceeded, "deadline_exceeded", true},
 		{"untyped error", errors.New("boom"), "operation_failed", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &fakeSQS{}
-			cmd, message := analysisCommand(t)
+			cmd, message := briefCommand(t)
 			newTestWorker(client, &fakeGenerator{err: tt.err}).process(context.Background(), message)
 
 			result := publishedResult(t, client)
@@ -216,8 +206,8 @@ func TestGeneratorErrorPublishesAFailedResultThenAcknowledges(t *testing.T) {
 
 func TestSuccessPublishesTheResultThenAcknowledges(t *testing.T) {
 	client := &fakeSQS{}
-	cmd, message := analysisCommand(t)
-	generator := &fakeGenerator{analysis: contract.RequirementsAnalysisOutput{
+	cmd, message := briefCommand(t)
+	generator := &fakeGenerator{brief: contract.BriefOutput{
 		Decision: requirements.AnalysisDecision("out_of_scope"), PromptVersion: "test", Raw: json.RawMessage(`{}`)}}
 
 	newTestWorker(client, generator).process(context.Background(), message)
@@ -240,7 +230,7 @@ func TestSuccessPublishesTheResultThenAcknowledges(t *testing.T) {
 
 func TestFailedResultPublicationDoesNotAcknowledge(t *testing.T) {
 	client := &fakeSQS{sendErr: errors.New("SQS unavailable")}
-	_, message := analysisCommand(t)
+	_, message := briefCommand(t)
 
 	newTestWorker(client, &fakeGenerator{}).process(context.Background(), message)
 
@@ -256,7 +246,7 @@ func TestFailedResultPublicationDoesNotAcknowledge(t *testing.T) {
 
 func TestPublicationIsRetriedWithoutComputingAgain(t *testing.T) {
 	client, generator := &fakeSQS{sendFailures: 2}, &fakeGenerator{}
-	_, message := analysisCommand(t)
+	_, message := briefCommand(t)
 
 	newTestWorker(client, generator).process(context.Background(), message)
 
@@ -267,7 +257,7 @@ func TestPublicationIsRetriedWithoutComputingAgain(t *testing.T) {
 
 func TestVisibilityIsExtendedWhileThePublicationIsRetried(t *testing.T) {
 	client := &fakeSQS{sendErr: errors.New("SQS unavailable"), extendErr: errors.New("SQS unavailable")}
-	_, message := analysisCommand(t)
+	_, message := briefCommand(t)
 	worker := newTestWorker(client, &fakeGenerator{})
 	var logs bytes.Buffer
 	worker.logger = slog.New(slog.NewTextHandler(&logs, nil))
@@ -282,7 +272,7 @@ func TestVisibilityIsExtendedWhileThePublicationIsRetried(t *testing.T) {
 
 func TestExpiredCommandIsAcknowledgedWithoutComputing(t *testing.T) {
 	client, generator := &fakeSQS{}, &fakeGenerator{}
-	cmd, _ := analysisCommand(t)
+	cmd, _ := briefCommand(t)
 	cmd.ExpiresAt = time.Now().Add(-time.Second)
 
 	newTestWorker(client, generator).process(context.Background(), commandMessage(t, cmd))
@@ -294,7 +284,7 @@ func TestExpiredCommandIsAcknowledgedWithoutComputing(t *testing.T) {
 
 func TestComputationStopsWhenTheCommandExpires(t *testing.T) {
 	client := &fakeSQS{}
-	cmd, _ := analysisCommand(t)
+	cmd, _ := briefCommand(t)
 	cmd.ExpiresAt = time.Now().Add(100 * time.Millisecond)
 
 	newTestWorker(client, &fakeGenerator{block: true}).process(context.Background(), commandMessage(t, cmd))
@@ -306,7 +296,7 @@ func TestComputationStopsWhenTheCommandExpires(t *testing.T) {
 
 func TestUnsupportedVersionPublishesAFailedResult(t *testing.T) {
 	client, generator := &fakeSQS{}, &fakeGenerator{}
-	cmd, _ := analysisCommand(t)
+	cmd, _ := briefCommand(t)
 	cmd.Version = 1
 
 	newTestWorker(client, generator).process(context.Background(), commandMessage(t, cmd))

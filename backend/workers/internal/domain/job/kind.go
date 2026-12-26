@@ -4,8 +4,11 @@ package job
 type Kind string
 
 const (
-	KindAnalysis      Kind = "analysis"
-	KindArchitecture  Kind = "architecture"
-	KindLessonPlan    Kind = "lesson_plan"
-	KindLessonContent Kind = "lesson_content"
+	KindBriefQuestionnaire Kind = "brief_questionnaire"
+	KindBriefFinalize      Kind = "brief_finalize"
+	KindArchitecture       Kind = "architecture"
+	KindLessonPlan         Kind = "lesson_plan"
+	KindLessonContent      Kind = "lesson_content"
+	KindModuleQuiz         Kind = "module_quiz"
+	KindCourseQuiz         Kind = "course_quiz"
 )

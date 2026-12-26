@@ -1,125 +1,36 @@
 package course
 
 import (
-	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
-	"time"
 
-	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
-	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
 	"github.com/google/uuid"
+
+	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
 )
 
+// Quiz is the same document for a lesson, a module and a whole course. The API
+// adds its scope, title and identity, and keeps the answers on the server.
 type Quiz struct {
-	ID          uuid.UUID       `json:"id"`
-	LessonID    uuid.UUID       `json:"lessonId"`
-	Type        QuizType        `json:"type"`
-	Difficulty  Difficulty      `json:"difficulty"`
-	Title       string          `json:"title"`
-	Objective   string          `json:"objective"`
-	Questions   []QuizQuestion  `json:"questions"`
-	RawAIOutput json.RawMessage `json:"rawAiOutput"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
-}
-
-func (q Quiz) Validate() error {
-	if q.ID == uuid.Nil {
-		return fmt.Errorf("%w: quiz id", domain.ErrBlankField)
-	}
-	if q.LessonID == uuid.Nil {
-		return fmt.Errorf("%w: lesson id", domain.ErrBlankField)
-	}
-	if err := q.Type.Validate(); err != nil {
-		return err
-	}
-	if err := q.Difficulty.Validate(); err != nil {
-		return err
-	}
-	if err := domain.RequireNotBlank("quiz title", q.Title); err != nil {
-		return err
-	}
-	if err := domain.RequireNotBlank("quiz objective", q.Objective); err != nil {
-		return err
-	}
-	if len(q.Questions) == 0 {
-		return fmt.Errorf("%w: quiz questions", domain.ErrInvalidCollection)
-	}
-	if err := validateContiguousQuizQuestionOrders(q.Questions); err != nil {
-		return err
-	}
-	for _, question := range q.Questions {
-		if err := question.Validate(); err != nil {
-			return err
-		}
-		if err := q.validateQuestionMatchesQuizType(question); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (q Quiz) validateQuestionMatchesQuizType(question QuizQuestion) error {
-	if q.Type == QuizTypeMixed {
-		return nil
-	}
-	if string(q.Type) != string(question.Type) {
-		return fmt.Errorf("%w: quiz type %s does not accept question type %s", ErrInvalidQuizQuestionType, q.Type, question.Type)
-	}
-	return nil
-}
-
-type QuizType string
-
-const (
-	QuizTypeSingleChoice   QuizType = "single_choice"
-	QuizTypeMultipleChoice QuizType = "multiple_choice"
-	QuizTypeTrueFalse      QuizType = "true_false"
-	QuizTypeShortAnswer    QuizType = "short_answer"
-	QuizTypeMixed          QuizType = "mixed"
-)
-
-func (t QuizType) Validate() error {
-	switch t {
-	case QuizTypeSingleChoice, QuizTypeMultipleChoice, QuizTypeTrueFalse, QuizTypeShortAnswer, QuizTypeMixed:
-		return nil
-	default:
-		return fmt.Errorf("%w: %s", ErrInvalidQuizType, t)
-	}
+	Questions []QuizQuestion `json:"questions"`
 }
 
 type QuizQuestion struct {
-	Order      int              `json:"order"`
-	Type       QuizQuestionType `json:"type"`
-	Question   string           `json:"question"`
-	Options    []QuizOption     `json:"options"`
-	Answer     QuizAnswer       `json:"answer"`
-	Correction string           `json:"correction"`
+	Order    int              `json:"order"`
+	Type     QuizQuestionType `json:"type"`
+	Question string           `json:"question"`
+	Options  []QuizOption     `json:"options"`
+	// Answer lists the identifiers of the right options.
+	Answer      []string `json:"answer"`
+	Explanation string   `json:"explanation"`
+	// SourceLessonID is the lesson to review after a mistake in a module or course quiz.
+	SourceLessonID *uuid.UUID `json:"sourceLessonId"`
 }
 
-func (q QuizQuestion) Validate() error {
-	if err := domain.ValidatePositiveInt("quiz question order", q.Order); err != nil {
-		return err
-	}
-	if err := q.Type.Validate(); err != nil {
-		return err
-	}
-	if err := domain.RequireNotBlank("quiz question", q.Question); err != nil {
-		return err
-	}
-	if err := domain.RequireNotBlank("quiz correction", q.Correction); err != nil {
-		return err
-	}
-	if err := validateContiguousQuizOptionOrders(q.Options); err != nil {
-		return err
-	}
-	for _, option := range q.Options {
-		if err := option.Validate(); err != nil {
-			return err
-		}
-	}
-	return q.Answer.ValidateForQuestion(q.Type, q.Options)
+type QuizOption struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 type QuizQuestionType string
@@ -128,145 +39,127 @@ const (
 	QuizQuestionTypeSingleChoice   QuizQuestionType = "single_choice"
 	QuizQuestionTypeMultipleChoice QuizQuestionType = "multiple_choice"
 	QuizQuestionTypeTrueFalse      QuizQuestionType = "true_false"
-	QuizQuestionTypeShortAnswer    QuizQuestionType = "short_answer"
 )
 
-func (t QuizQuestionType) Validate() error {
-	switch t {
-	case QuizQuestionTypeSingleChoice,
-		QuizQuestionTypeMultipleChoice,
-		QuizQuestionTypeTrueFalse,
-		QuizQuestionTypeShortAnswer:
-		return nil
-	default:
-		return fmt.Errorf("%w: %s", ErrInvalidQuizQuestionType, t)
+// QuizQuestionTypes returns the accepted question types.
+func QuizQuestionTypes() []QuizQuestionType {
+	return []QuizQuestionType{QuizQuestionTypeSingleChoice, QuizQuestionTypeMultipleChoice, QuizQuestionTypeTrueFalse}
+}
+
+const maxQuizOptions = 5
+
+// QuestionRange is the number of questions the API expects from one quiz.
+type QuestionRange struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+}
+
+func (r QuestionRange) Validate() error {
+	if r.Min < 1 || r.Max < r.Min {
+		return fmt.Errorf("%w: question range %d to %d", ErrInvalidQuiz, r.Min, r.Max)
 	}
+	return nil
 }
 
-type QuizOption struct {
-	Order int    `json:"order"`
-	Text  string `json:"text"`
-}
-
-func (o QuizOption) Validate() error {
-	if err := domain.ValidatePositiveInt("quiz option order", o.Order); err != nil {
+func (q Quiz) Validate(count QuestionRange) error {
+	if err := count.Validate(); err != nil {
 		return err
 	}
-	return domain.RequireNotBlank("quiz option text", o.Text)
-}
-
-type NewQuizParams struct {
-	LessonID   uuid.UUID
-	Type       QuizType
-	Difficulty Difficulty
-	Title      string
-	Objective  string
-	Questions  []QuizQuestion
-}
-
-func NewQuiz(params NewQuizParams) (Quiz, error) {
-	return NewQuizAt(params, time.Now())
-}
-
-func NewQuizAt(params NewQuizParams, now time.Time) (Quiz, error) {
-	id, err := uuid.NewRandom()
-	if err != nil {
-		return Quiz{}, fmt.Errorf("%w: %v", domain.ErrNewUUIDCreation, err)
+	if len(q.Questions) < count.Min || len(q.Questions) > count.Max {
+		return fmt.Errorf("%w: %d questions, want %d to %d", ErrInvalidQuiz, len(q.Questions), count.Min, count.Max)
 	}
-
-	quiz := Quiz{
-		ID:         id,
-		LessonID:   params.LessonID,
-		Type:       params.Type,
-		Difficulty: params.Difficulty,
-		Title:      textutil.CollapseWhitespace(params.Title),
-		Objective:  textutil.CollapseWhitespace(params.Objective),
-		Questions:  normalizeQuizQuestions(params.Questions),
-		CreatedAt:  now,
-		UpdatedAt:  now,
-	}
-
-	if err := quiz.Validate(); err != nil {
-		return Quiz{}, err
-	}
-	return quiz, nil
-}
-
-func normalizeQuizQuestions(questions []QuizQuestion) []QuizQuestion {
-	normalized := make([]QuizQuestion, 0, len(questions))
-	for _, question := range questions {
-		normalized = append(normalized, normalizeQuizQuestion(question))
-	}
-	return normalized
-}
-
-func normalizeQuizQuestion(question QuizQuestion) QuizQuestion {
-	question.Question = textutil.CollapseWhitespace(question.Question)
-	question.Correction = strings.TrimSpace(question.Correction)
-	question.Options = normalizeQuizOptions(question.Options)
-	question.Answer = normalizeQuizAnswer(question.Answer)
-	return question
-}
-
-func normalizeQuizOptions(options []QuizOption) []QuizOption {
-	normalized := make([]QuizOption, 0, len(options))
-	for _, option := range options {
-		option.Text = textutil.CollapseWhitespace(option.Text)
-		normalized = append(normalized, option)
-	}
-	return normalized
-}
-
-func validateContiguousQuizQuestionOrders(questions []QuizQuestion) error {
-	seen := make(map[int]struct{}, len(questions))
-	for _, question := range questions {
-		if question.Order <= 0 {
-			return fmt.Errorf("%w: quiz question order", domain.ErrInvalidOrder)
+	statements := make(map[string]struct{}, len(q.Questions))
+	for index, question := range q.Questions {
+		if question.Order != index+1 {
+			return fmt.Errorf("%w: question %d has order %d", ErrInvalidQuiz, index+1, question.Order)
 		}
-		if _, ok := seen[question.Order]; ok {
-			return ErrDuplicateQuestionOrder
+		if err := question.Validate(); err != nil {
+			return fmt.Errorf("question %d: %w", index+1, err)
 		}
-		seen[question.Order] = struct{}{}
+		statement := comparableText(question.Question)
+		if _, repeated := statements[statement]; repeated {
+			return fmt.Errorf("%w: question %d is repeated", ErrInvalidQuiz, index+1)
+		}
+		statements[statement] = struct{}{}
 	}
-	for order := 1; order <= len(questions); order++ {
-		if _, ok := seen[order]; !ok {
-			return fmt.Errorf("%w: quiz question orders must start at 1 and be contiguous", domain.ErrInvalidCollection)
+	return nil
+}
+
+func (q QuizQuestion) Validate() error {
+	if !slices.Contains(QuizQuestionTypes(), q.Type) {
+		return fmt.Errorf("%w: type %q", ErrInvalidQuiz, q.Type)
+	}
+	if textutil.CollapseWhitespace(q.Question) == "" || textutil.CollapseWhitespace(q.Explanation) == "" {
+		return fmt.Errorf("%w: blank question or explanation", ErrInvalidQuiz)
+	}
+	if len(q.Options) < 2 || len(q.Options) > maxQuizOptions || (q.Type == QuizQuestionTypeTrueFalse && len(q.Options) != 2) {
+		return fmt.Errorf("%w: %d options", ErrInvalidQuiz, len(q.Options))
+	}
+	ids, texts := make(map[string]struct{}, len(q.Options)), make(map[string]struct{}, len(q.Options))
+	for _, option := range q.Options {
+		text := comparableText(option.Text)
+		if option.ID == "" || option.ID != strings.TrimSpace(option.ID) || text == "" {
+			return fmt.Errorf("%w: blank option", ErrInvalidQuiz)
+		}
+		ids[option.ID], texts[text] = struct{}{}, struct{}{}
+	}
+	if len(ids) != len(q.Options) || len(texts) != len(q.Options) {
+		return fmt.Errorf("%w: duplicate option", ErrInvalidQuiz)
+	}
+	if len(q.Answer) == 0 || (q.Type != QuizQuestionTypeMultipleChoice && len(q.Answer) != 1) {
+		return fmt.Errorf("%w: %d answers for %s", ErrInvalidQuiz, len(q.Answer), q.Type)
+	}
+	answers := make(map[string]struct{}, len(q.Answer))
+	for _, answer := range q.Answer {
+		if _, exists := ids[answer]; !exists {
+			return fmt.Errorf("%w: answer %q is not an option", ErrInvalidQuiz, answer)
+		}
+		answers[answer] = struct{}{}
+	}
+	if len(answers) != len(q.Answer) {
+		return fmt.Errorf("%w: duplicate answer", ErrInvalidQuiz)
+	}
+	return nil
+}
+
+// ValidateNotIn refuses a lesson body that gives a question or its explanation.
+func (q Quiz) ValidateNotIn(content string) error {
+	content = comparableText(content)
+	for _, question := range q.Questions {
+		if strings.Contains(content, comparableText(question.Question)) || strings.Contains(content, comparableText(question.Explanation)) {
+			return fmt.Errorf("%w: the lesson gives question %d", ErrInvalidQuiz, question.Order)
 		}
 	}
 	return nil
 }
 
-func validateContiguousQuizOptionOrders(options []QuizOption) error {
-	seen := make(map[int]struct{}, len(options))
-	for _, option := range options {
-		if option.Order <= 0 {
-			return fmt.Errorf("%w: quiz option order", domain.ErrInvalidOrder)
+// ValidateSources checks that each question names a known lesson and that the
+// questions are spread: groups are lessons for a module quiz, modules for a
+// course quiz. Every group is covered when there are enough questions.
+func (q Quiz) ValidateSources(groups [][]uuid.UUID) error {
+	groupOf := map[uuid.UUID]int{}
+	for index, lessons := range groups {
+		for _, lesson := range lessons {
+			groupOf[lesson] = index
 		}
-		if _, ok := seen[option.Order]; ok {
-			return ErrDuplicateOptionOrder
-		}
-		seen[option.Order] = struct{}{}
 	}
-	for order := 1; order <= len(options); order++ {
-		if _, ok := seen[order]; !ok {
-			return fmt.Errorf("%w: quiz option orders must start at 1 and be contiguous", domain.ErrInvalidCollection)
+	covered := make(map[int]int, len(groups))
+	for _, question := range q.Questions {
+		if question.SourceLessonID == nil {
+			return fmt.Errorf("%w: question %d has no source lesson", ErrInvalidQuiz, question.Order)
 		}
+		group, known := groupOf[*question.SourceLessonID]
+		if !known {
+			return fmt.Errorf("%w: question %d has an unknown source lesson", ErrInvalidQuiz, question.Order)
+		}
+		covered[group]++
+	}
+	if want := min(len(groups), len(q.Questions)); len(covered) < want {
+		return fmt.Errorf("%w: questions cover %d of %d parts", ErrInvalidQuiz, len(covered), want)
 	}
 	return nil
 }
 
-func ParseQuizType(value string) (QuizType, error) {
-	quizType := QuizType(strings.ToLower(strings.TrimSpace(value)))
-	if err := quizType.Validate(); err != nil {
-		return "", err
-	}
-	return quizType, nil
-}
-
-func ParseQuizQuestionType(value string) (QuizQuestionType, error) {
-	questionType := QuizQuestionType(strings.ToLower(strings.TrimSpace(value)))
-	if err := questionType.Validate(); err != nil {
-		return "", err
-	}
-	return questionType, nil
+func comparableText(text string) string {
+	return strings.ToLower(textutil.CollapseWhitespace(text))
 }

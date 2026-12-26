@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import type { components } from '../../src/shared/api/schema.gen'
+
+type Schemas = components['schemas']
 
 const app = 'http://127.0.0.1:4181'
 const issuer = 'https://issuer.identity.test/pool'
@@ -6,7 +9,6 @@ const login = 'https://login.identity.test'
 const clientId = 'test-spa-client'
 const cors = { 'Access-Control-Allow-Origin': app }
 const requestId = '8a443e38-41ba-40f3-aa0b-9b2b2838de7a'
-const roundId = '459c004d-a0d4-44dd-a8b8-bed326f37709'
 const courseId = '8054030e-5a3f-4f48-8201-e21d0c077132'
 
 test('signs in with PKCE and runs the generation chat through the API contract', async ({ page }) => {
@@ -73,16 +75,33 @@ test('signs in with PKCE and runs the generation chat through the API contract',
   let step: 'questions' | 'brief' | 'completed' = 'questions'
   let statusReads = 0
   const startKeys: (string | undefined)[] = []
-  const brief = {
+  const brief: Schemas['TargetBriefResponse'] = {
+    version: 1,
+    confirmedAt: null,
     title: 'Apprendre Go',
     synopsis: 'Construire et tester des services HTTP.',
     subject: 'Go',
-    primaryGoal: 'Écrire une API Go.',
+    goals: ['Écrire une API Go.'],
     currentLevel: 'beginner',
     targetLevel: 'intermediate',
     language: 'fr',
-    scope: { includedTopics: ['HTTP et tests'] },
-    schedule: { sessionDurationMinutes: 45, weeklyAvailabilityMinutes: 90 },
+    learner: { audience: null, role: null, context: null, priorExperience: [], setup: null },
+    prerequisites: [],
+    scope: {
+      includedTopics: ['HTTP et tests'],
+      excludedTopics: [],
+      requiredTechnologies: [{ name: 'Go', version: null, usage: null }],
+      forbiddenTechnologies: [],
+      depth: 'practical',
+    },
+    assessment: { successCriteria: ['Livrer une API testée.'], certification: null },
+    resolution: {
+      confirmedByUser: false,
+      needsDiagnostic: false,
+      assumptions: [],
+      conflicts: [],
+      evidence: [],
+    },
   }
   await page.route(`${app}/api/generations`, async (route) => {
     expect(route.request().method()).toBe('POST')
@@ -104,73 +123,69 @@ test('signs in with PKCE and runs the generation chat through the API contract',
     const confirmation = step === 'brief'
     const complete = step === 'completed'
     const requirementsVersion = questions ? 4 : confirmation ? 8 : complete ? 9 : 1
-    await route.fulfill({
-      json: {
-        requestId,
-        pipelineStatus: complete ? 'completed' : firstPoll ? 'running' : 'awaiting_clarification',
-        courseId: complete ? courseId : null,
-        failureMessage: null,
-        analysis: null,
-        requirements: {
-          version: requirementsVersion,
-          status: questions
-            ? 'awaiting_answer'
-            : confirmation
-              ? 'ready_for_confirmation'
-              : complete
-                ? 'completed'
-                : 'collecting',
-          draftBrief: brief,
-          assumptions: [],
-          conflicts: [],
-          stopReason: null,
-          currentQuestionnaire: questions
-            ? {
-                roundId,
-                sequence: 1,
-                version: 1,
-                questions: [
-                  {
-                    id: 'terminal',
-                    type: 'boolean',
-                    question: 'Pratiques-tu déjà dans un terminal ?',
-                    required: true,
-                    options: [],
-                    dependsOn: null,
-                    maxAnswers: 0,
-                    maxLength: 0,
-                    targetFields: ['constraints.productionContext'],
-                    priority: 1,
-                  },
-                ],
-              }
-            : null,
-        },
-        confirmedBrief: complete ? brief : null,
-        actionRequired: questions
-          ? {
-              type: 'submit_requirements_answers',
-              requirementsVersion,
-              roundId,
-              url: `/api/generations/${requestId}/requirements/answers`,
-            }
+    const json: Schemas['GenerationStatusResponse'] = {
+      requestId,
+      generationAttempt: 1,
+      contentComplete: complete,
+      failureCode: null,
+      courseStatus: null,
+      currentStep: null,
+      pipelineStatus: complete ? 'completed' : firstPoll ? 'running' : 'awaiting_clarification',
+      courseId: complete ? courseId : null,
+      failureMessage: null,
+      analysis: null,
+      requirements: {
+        version: requirementsVersion,
+        status: questions
+          ? 'awaiting_answer'
           : confirmation
-            ? {
-                type: 'confirm_requirements',
-                requirementsVersion,
-                roundId: null,
-                url: `/api/generations/${requestId}/requirements/confirm`,
-              }
-            : null,
+            ? 'ready_for_confirmation'
+            : complete
+              ? 'completed'
+              : 'analyzing',
+        draftBrief: brief,
+        assumptions: [],
+        conflicts: [],
+        questionnaire: questions
+          ? {
+              questions: [
+                {
+                  id: 'terminal',
+                  type: 'boolean',
+                  question: 'Pratiques-tu déjà dans un terminal ?',
+                  required: true,
+                  options: [],
+                  dependsOn: null,
+                  maxAnswers: 0,
+                  targetFields: ['learner.priorExperience'],
+                  priority: 1,
+                },
+              ],
+            }
+          : null,
       },
-    })
+      confirmedBrief: complete ? brief : null,
+      actionRequired: questions
+        ? {
+            type: 'submit_requirements_answers',
+            requirementsVersion,
+            url: `/api/generations/${requestId}/requirements/answers`,
+          }
+        : confirmation
+          ? {
+              type: 'confirm_requirements',
+              requirementsVersion,
+              url: `/api/generations/${requestId}/requirements/confirm`,
+            }
+          : null,
+    }
+    await route.fulfill({ json })
   })
 
   await page.route(`${app}/api/generations/${requestId}/requirements/answers`, async (route) => {
     expect(route.request().method()).toBe('POST')
     expect(route.request().headers().authorization).toBe('Bearer fixture-access-token')
     expect(route.request().postDataJSON()).toEqual({
-      roundId,
       requirementsVersion: 4,
       answers: [{ questionId: 'terminal', boolean: false }],
     })
@@ -180,7 +195,10 @@ test('signs in with PKCE and runs the generation chat through the API contract',
   await page.route(`${app}/api/generations/${requestId}/requirements/confirm`, async (route) => {
     expect(route.request().method()).toBe('POST')
     expect(route.request().headers().authorization).toBe('Bearer fixture-access-token')
-    expect(route.request().postDataJSON()).toEqual({ requirementsVersion: 8 })
+    expect(route.request().postDataJSON()).toEqual({
+      requirementsVersion: 8,
+      overrides: [{ fieldPath: 'targetLevel', value: 'advanced' }],
+    })
     step = 'completed'
     await route.fulfill({ status: 202, json: { requestId } })
   })
@@ -225,6 +243,7 @@ test('signs in with PKCE and runs the generation chat through the API contract',
   await page.getByRole('button', { name: 'Continuer', exact: true }).click()
   await page.getByRole('button', { name: 'Envoyer mes réponses' }).click()
   await expect(page.getByRole('region', { name: 'Brief de formation' })).toBeVisible()
+  await page.getByRole('combobox', { name: 'Niveau visé' }).selectOption('advanced')
   await page.getByRole('button', { name: 'Valider et lancer la génération' }).click()
   await expect(page.getByText('Le serveur HTTP', { exact: true })).toBeVisible()
 

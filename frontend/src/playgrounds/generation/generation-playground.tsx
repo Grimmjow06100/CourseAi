@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Plus,
   Sparkles,
+  X,
 } from 'lucide-react'
 import type { SubmitEvent } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -17,9 +18,9 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { requestErrorMessage } from '@/shared/api/api-client'
 import { ChatBubble } from './chat-bubble'
 import { BriefReview, CompletedPreview } from './generation-brief'
-import { GenerationRequestError } from './generation-transport'
 import type { GenerationTransport } from './generation-transport'
 import { generationPrompt } from './questionnaire'
 import { QuestionnaireChat } from './questionnaire-chat'
@@ -30,6 +31,7 @@ interface PlaygroundProps {
   source: 'mock' | 'api'
   transport: GenerationTransport
   restart: () => void
+  openCourse: (courseId: string) => void
 }
 
 const examples = [
@@ -59,16 +61,18 @@ const phaseLabels: Record<Phase, string> = {
   prompt: 'Prêt à démarrer',
   analysis: 'Analyse du besoin',
   questions: 'Questionnaire en cours',
+  finalizing: 'Finalisation du brief',
   brief: 'Brief à valider',
   generation: 'Génération en cours',
   completed: 'Formation prête',
   partial: 'Formation partielle',
   failed: 'Génération interrompue',
   'out-of-scope': 'Demande hors périmètre',
+  cancelled: 'Demande annulée',
   unavailable: 'État à actualiser',
 }
 
-export function GenerationPlayground({ source, transport, restart }: PlaygroundProps) {
+export function GenerationPlayground({ source, transport, restart, openCourse }: PlaygroundProps) {
   const conversation = useGenerationConversation(transport, source === 'mock' ? 350 : 2500)
   const { phase, requestId, status, commandError, pendingCommand } = conversation
   const [draft, setDraft] = useState('')
@@ -129,19 +133,33 @@ export function GenerationPlayground({ source, transport, restart }: PlaygroundP
               </p>
             </div>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="gen-restart"
-            aria-label="Nouvelle conversation"
-            title="Nouvelle conversation"
-            onClick={restart}
-            disabled={Boolean(pendingCommand)}
-          >
-            <Plus size={17} aria-hidden="true" />
-            <span>Nouvelle conversation</span>
-          </Button>
+          <div className="flex flex-none items-center gap-2">
+            {conversation.canCancel && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={conversation.cancel}
+                disabled={Boolean(pendingCommand)}
+              >
+                <X size={16} aria-hidden="true" />
+                Annuler
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gen-restart"
+              aria-label="Nouvelle conversation"
+              title="Nouvelle conversation"
+              onClick={restart}
+              disabled={Boolean(pendingCommand)}
+            >
+              <Plus size={17} aria-hidden="true" />
+              <span>Nouvelle conversation</span>
+            </Button>
+          </div>
         </header>
 
         <div
@@ -159,8 +177,8 @@ export function GenerationPlayground({ source, transport, restart }: PlaygroundP
             <ChatBubble>
               <p className="gen-bubble-title">Bonjour ! Quel sujet veux-tu apprendre ?</p>
               <p>
-                Décris la formation que tu imagines. Je te poserai quelques questions pour adapter le parcours
-                à ton niveau et à ton objectif.
+                Décris la formation que tu imagines. Précise ton projet, ton contexte et ton niveau. Je te
+                poserai ensuite une seule série de questions, si besoin.
               </p>
             </ChatBubble>
 
@@ -175,7 +193,7 @@ export function GenerationPlayground({ source, transport, restart }: PlaygroundP
               </ChatBubble>
             )}
 
-            <ConversationStep conversation={conversation} />
+            <ConversationStep conversation={conversation} openCourse={openCourse} />
             {commandError && <ChatError message={requestErrorMessage(commandError)} />}
           </div>
         </div>
@@ -288,7 +306,13 @@ export function GenerationPlayground({ source, transport, restart }: PlaygroundP
   )
 }
 
-function ConversationStep({ conversation }: { conversation: Conversation }) {
+function ConversationStep({
+  conversation,
+  openCourse,
+}: {
+  conversation: Conversation
+  openCourse: (courseId: string) => void
+}) {
   const { phase, status, result, pendingCommand } = conversation
   if (status.isError) {
     return <ChatError message={requestErrorMessage(status.error)} retry={() => void status.refetch()} />
@@ -299,13 +323,15 @@ function ConversationStep({ conversation }: { conversation: Conversation }) {
       return pendingCommand?.kind === 'start' ? <AssistantWaiting text="Envoi de la demande…" /> : null
     case 'analysis':
       return <AssistantWaiting text="J’analyse ta demande et prépare la suite…" />
+    case 'finalizing':
+      return <AssistantWaiting text="Merci. Je finalise ton brief…" />
     case 'generation':
       return <AssistantWaiting text="Le brief est validé. Je prépare ta formation…" />
     case 'questions': {
-      const current = snapshot?.requirements.currentQuestionnaire
+      const current = snapshot?.requirements.questionnaire
       return current ? (
         <QuestionnaireChat
-          key={`${current.roundId}:${snapshot.requirements.version}`}
+          key={snapshot.requirements.version}
           questionnaire={current}
           busy={pendingCommand?.kind === 'answers'}
           submit={conversation.submit}
@@ -329,7 +355,7 @@ function ConversationStep({ conversation }: { conversation: Conversation }) {
       }
       return result.data ? (
         <ChatBubble>
-          <CompletedPreview course={result.data} />
+          <CompletedPreview course={result.data} open={openCourse} />
         </ChatBubble>
       ) : (
         <AssistantWaiting text="Je récupère l’aperçu de la formation…" />
@@ -343,6 +369,13 @@ function ConversationStep({ conversation }: { conversation: Conversation }) {
           </p>
         </ChatBubble>
       )
+    case 'cancelled':
+      return (
+        <ChatBubble>
+          <p className="gen-bubble-title">La demande est annulée.</p>
+          <p>Tu peux démarrer une nouvelle conversation quand tu veux.</p>
+        </ChatBubble>
+      )
     case 'partial':
       return (
         <ChatBubble>
@@ -353,11 +386,7 @@ function ConversationStep({ conversation }: { conversation: Conversation }) {
     case 'failed':
       return (
         <ChatBubble>
-          <p className="gen-bubble-title">
-            {snapshot?.requirements.stopReason === 'timeout'
-              ? 'Le questionnaire a expiré.'
-              : 'La génération s’est arrêtée.'}
-          </p>
+          <p className="gen-bubble-title">La génération s’est arrêtée.</p>
           <p>{snapshot?.failureMessage ?? 'Tu peux démarrer une nouvelle conversation.'}</p>
         </ChatBubble>
       )
@@ -379,12 +408,6 @@ function AssistantWaiting({ text }: { text: string }) {
       </p>
     </ChatBubble>
   )
-}
-
-function requestErrorMessage(error: Error) {
-  return error instanceof GenerationRequestError
-    ? error.message
-    : 'La connexion a échoué. Vérifie que le service est disponible puis réessaie.'
 }
 
 function ChatError({ message, retry }: { message: string; retry?: () => void }) {

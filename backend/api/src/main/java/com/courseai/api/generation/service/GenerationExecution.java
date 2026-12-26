@@ -6,6 +6,7 @@ import com.courseai.api.generation.repository.DispatchRepository;
 import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -70,11 +71,11 @@ public class GenerationExecution {
         if (request.status() == PipelineStatus.queued) {
             store.transition(request.id(), PipelineStatus.running, job.kind().name(), null);
         }
-        if (job.kind() == Kind.module_content || job.kind() == Kind.finalize_course) {
+        if (job.kind().local()) {
             applyLocal(request, job);
             dispatch.completed(job);
             dispatch.markPublished(candidate, token);
-            advanceCourse(request);
+            advanceCourse(request, job);
             return null;
         }
         return new Reservation(candidate, token, new Command(2, job.id(), job.requestId(), job.kind(),
@@ -100,26 +101,25 @@ public class GenerationExecution {
             return Outcome.applied;
         }
         switch (job.kind()) {
-            case analysis -> applyAnalysis(request, result.output());
+            case brief_questionnaire, brief_finalize -> applyBrief(request, job.kind(), result.output());
             case architecture -> {
                 for (var module : courses.createArchitecture(request, result.output())) {
                     enqueue(request, Kind.lesson_plan, module, job);
                 }
-                store.transition(request.id(), PipelineStatus.running, "lesson_plan", null);
             }
             case lesson_plan -> {
                 for (var lesson : courses.createLessonPlan(job.targetId(), result.output())) {
                     enqueue(request, Kind.lesson_content, lesson, job);
                 }
                 courses.updateStatus(request.id(), CourseStatus.content_generating);
-                store.transition(request.id(), PipelineStatus.running, "lesson_content", null);
             }
             case lesson_content -> courses.saveLessonContent(job.targetId(), result.output());
+            case module_quiz, course_quiz -> courses.saveQuiz(job.kind(), job.targetId(), result.output());
             default -> throw new IllegalArgumentException("non-compute job in worker result");
         }
         dispatch.completed(job);
-        if (job.kind() != Kind.analysis) {
-            advanceCourse(request);
+        if (!job.kind().brief()) {
+            advanceCourse(request, job);
         }
         return Outcome.applied;
     }
@@ -179,12 +179,14 @@ public class GenerationExecution {
         }
     }
 
-    private void applyAnalysis(Request request, JsonNode output) {
-        var state = requirements.apply(request, requirements.current(request.id()), output);
-        switch (state) {
-            case out_of_scope -> store.transition(request.id(), PipelineStatus.failed, "analysis", "request is outside the course scope");
-            case exhausted -> store.transition(request.id(), PipelineStatus.failed, "analysis", "requirements collection exhausted");
-            default -> store.transition(request.id(), PipelineStatus.awaiting_clarification, "requirements", null);
+    private void applyBrief(Request request, Kind kind, JsonNode output) {
+        var session = requirements.current(request.id());
+        var state = kind == Kind.brief_questionnaire ? requirements.applyQuestionnaire(request, session, output)
+                : requirements.applyFinal(request, session, output);
+        if (state == RequirementsStatus.out_of_scope) {
+            store.transition(request.id(), PipelineStatus.failed, kind.name(), "request is outside the course scope");
+        } else {
+            store.transition(request.id(), PipelineStatus.awaiting_clarification, "requirements", null);
         }
     }
 
@@ -196,16 +198,22 @@ public class GenerationExecution {
         }
     }
 
-    private void advanceCourse(Request request) {
+    /** Queues the quizzes whose lessons are written, then settles the course once no operation is active. */
+    private void advanceCourse(Request request, Job cause) {
         var course = courses.course(request.id()).orElse(null);
         if (course == null) {
             return;
         }
-        var jobs = store.jobs(request).stream().filter(j -> j.isCurrent() && j.generationAttempt() == request.attempt()).toList();
-        if (jobs.stream().anyMatch(j -> j.status().active())) {
-            return;
+        courses.modulesReadyForQuiz(course.id()).forEach(module -> enqueue(request, Kind.module_quiz, module, cause));
+        if (courses.readyForCourseQuiz(course.id())) {
+            enqueue(request, Kind.course_quiz, course.id(), cause);
         }
-        if (course.complete()) {
+        var active = store.jobs(request).stream().filter(j -> j.isCurrent() && j.generationAttempt() == request.attempt()
+                && j.status().active()).map(Job::kind).min(Comparator.naturalOrder());
+        if (active.isPresent()) {
+            // The step is the earliest one still running: parts of later steps may already be done.
+            store.transition(request.id(), PipelineStatus.running, active.get().name(), null);
+        } else if (course.complete()) {
             courses.updateStatus(request.id(), CourseStatus.completed);
             store.transition(request.id(), PipelineStatus.completed, "completed", null);
         } else {
@@ -221,31 +229,23 @@ public class GenerationExecution {
         dispatch.fail(job, code, retry, delay);
         if (retry) {
             store.lockJob(job.id()).ifPresent(updated -> store.outbox(updated, delay));
-        } else if (job.kind() == Kind.analysis || job.kind() == Kind.architecture) {
+        } else if (job.kind().brief() || job.kind() == Kind.architecture) {
+            // A job is abandoned precisely when its session cannot be read.
             var session = store.session(request.id());
-            if (job.kind() == Kind.analysis && session != null) {
+            if (job.kind().brief() && session != null) {
                 requirements.fail(session);
             }
             store.transition(request.id(), PipelineStatus.failed, job.kind().name(), "generation operation failed");
         } else {
-            advanceCourse(request);
+            advanceCourse(request, job);
         }
     }
 
     private JsonNode input(Request request, Job job) {
-        var input = NODES.objectNode();
         return switch (job.kind()) {
-            case analysis -> {
-                input.put("initialUserPrompt", request.prompt());
-                input.set("session", requirements.current(request.id()).payload());
-                store.latestAnalysis(request.id()).ifPresent(analysis -> input.set("previousAnalysis", analysis.payload()));
-                yield input;
-            }
-            case architecture -> {
-                input.put("requestId", request.id().toString());
-                input.set("brief", request.confirmedBrief());
-                yield input;
-            }
+            case brief_questionnaire, brief_finalize -> requirements.input(request, job.kind());
+            case architecture -> NODES.objectNode().put("requestId", request.id().toString())
+                    .set("brief", request.confirmedBrief());
             default -> courses.input(request, job);
         };
     }

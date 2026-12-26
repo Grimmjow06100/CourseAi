@@ -7,7 +7,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -18,7 +17,17 @@ public final class GenerationModels {
     private GenerationModels() {}
 
     public enum Kind {
-        analysis, architecture, lesson_plan, lesson_content, module_content, finalize_course
+        brief_questionnaire, brief_finalize, architecture, lesson_plan, lesson_content, module_quiz, course_quiz,
+        module_content, finalize_course;
+
+        /** The API settles these jobs itself: it never sends them to the worker. */
+        public boolean local() {
+            return this == module_content || this == finalize_course;
+        }
+
+        public boolean brief() {
+            return this == brief_questionnaire || this == brief_finalize;
+        }
     }
 
     // Constant names are the wire and database values, as for Kind. StatusVocabularyTests and GenerationFlowTests
@@ -41,7 +50,12 @@ public final class GenerationModels {
     }
 
     public enum RequirementsStatus {
-        collecting, awaiting_answer, ready_for_confirmation, completed, out_of_scope, exhausted, failed
+        analyzing, awaiting_answer, finalizing, ready_for_confirmation, completed, out_of_scope, cancelled, failed;
+
+        /** The request ended without a course and cannot be retried. */
+        public boolean closed() {
+            return this == out_of_scope || this == cancelled;
+        }
     }
 
     public enum ResultStatus {
@@ -68,13 +82,13 @@ public final class GenerationModels {
     }
 
     public record Start(@NotBlank @Size(max = 4000) String prompt) {}
-    public record Confirmation(@Positive int requirementsVersion) {}
-    public record Answers(@NotNull UUID roundId, @Positive int requirementsVersion,
-                   @NotEmpty @Size(max = 100) List<@NotNull @Valid Answer> answers) {}
-    public record Answer(@NotBlank @Size(max = 200) String questionId, @Size(max = 5) List<@Size(max = 200) String> selectedValues,
-                  @Size(max = 2000) String text, Long number, @Positive Integer durationMinutes,
+    public record Confirmation(@Positive int requirementsVersion,
+                   @Size(max = 6) List<@NotNull @Valid BriefOverride> overrides) {}
+    /** A correction of one closed field of the brief, see {@code BriefOverrides}. */
+    public record BriefOverride(@NotBlank @Size(max = 100) String fieldPath, @NotNull JsonNode value) {}
+    public record Answers(@Positive int requirementsVersion, @NotNull @Size(max = 100) List<@NotNull @Valid Answer> answers) {}
+    public record Answer(@NotBlank @Size(max = 200) String questionId, @Size(max = 50) List<@NotNull @Size(max = 500) String> selectedValues,
                   @JsonProperty("boolean") Boolean booleanValue) {}
-
     public record Session(UUID id, UUID requestId, int version, RequirementsStatus status, JsonNode payload) {}
     public record Analysis(UUID id, int version, String decision, JsonNode payload) {}
     /** The worker drops a command received after {@code expiresAt}: its result would be ignored. */

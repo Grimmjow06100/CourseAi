@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "maxChars": 40000,
+  "maxComponents": 30,
+  "maxDepth": 3,
+  "codeLanguages": ["bash", "terminal", "go", "java", "python", "javascript", "typescript", "json", "yaml", "sql", "dockerfile", "hcl", "text", "mermaid"],
+  "components": [
+    {
+      "name": "Callout",
+      "guidance": "Encadré court pour une information, un conseil, une mise en garde ou un danger réel. N'en abuse pas : un par section au plus.",
+      "example": "<Callout type=\"warning\" title=\"Sauvegarde d'abord\">\n\nCette commande écrase le fichier de destination sans confirmation.\n\n</Callout>",
+      "attrs": [
+        { "name": "type", "required": true, "values": ["info", "tip", "warning", "danger"] },
+        { "name": "title", "required": false, "maxLen": 80 }
+      ],
+      "content": "markdown"
+    },
+    {
+      "name": "Steps",
+      "guidance": "Procédure pas à pas ou mini-lab guidé, quand l'ordre compte. Contient seulement des Step.",
+      "example": "<Steps>\n\n<Step title=\"Créer le dossier\">\n\n```bash\nmkdir demo\n```\n\n</Step>\n\n<Step title=\"Entrer dans le dossier\">\n\n```bash\ncd demo\n```\n\n</Step>\n\n</Steps>",
+      "attrs": [],
+      "children": ["Step"],
+      "minChildren": 2,
+      "maxChildren": 10,
+      "content": "components"
+    },
+    {
+      "name": "Step",
+      "guidance": "Une étape de Steps. Son titre est une action à l'infinitif.",
+      "attrs": [{ "name": "title", "required": true, "maxLen": 80 }],
+      "parents": ["Steps"],
+      "children": ["Callout", "Reveal"],
+      "content": "markdown"
+    },
+    {
+      "name": "Tabs",
+      "guidance": "Variantes équivalentes d'une même action, par exemple selon le système ou l'outil. Contient seulement des Tab.",
+      "example": "<Tabs>\n\n<Tab label=\"Linux\">\n\n```bash\nsudo apt install jq\n```\n\n</Tab>\n\n<Tab label=\"macOS\">\n\n```bash\nbrew install jq\n```\n\n</Tab>\n\n</Tabs>",
+      "attrs": [],
+      "children": ["Tab"],
+      "minChildren": 2,
+      "maxChildren": 5,
+      "content": "components"
+    },
+    {
+      "name": "Tab",
+      "guidance": "Une variante de Tabs, nommée par un libellé court.",
+      "attrs": [{ "name": "label", "required": true, "maxLen": 30 }],
+      "parents": ["Tabs"],
+      "children": ["Callout", "Reveal"],
+      "content": "markdown"
+    },
+    {
+      "name": "Reveal",
+      "guidance": "Contenu masqué que l'apprenant ouvre lui-même : un indice, un détail avancé ou une solution.",
+      "example": "<Reveal title=\"Voir l'indice\">\n\nL'option `-r` rend la commande récursive.\n\n</Reveal>",
+      "attrs": [{ "name": "title", "required": true, "maxLen": 80 }],
+      "content": "markdown"
+    },
+    {
+      "name": "CheckPoint",
+      "guidance": "Question de réflexion non notée, après une notion importante. Le contenu est la réponse, sans aucun composant.",
+      "example": "<CheckPoint question=\"Pourquoi le script échoue-t-il sans droit d'exécution ?\">\n\nLe noyau refuse de lancer un fichier qui n'a pas le droit `x`.\n\n</CheckPoint>",
+      "attrs": [{ "name": "question", "required": true, "maxLen": 200 }],
+      "content": "markdown"
+    },
+    {
+      "name": "Exercise",
+      "guidance": "Mini-exercice pratique non noté. Écris l'énoncé, puis exactement un Reveal avec la solution.",
+      "example": "<Exercise title=\"Compter les erreurs\" level=\"easy\">\n\nCompte les lignes qui contiennent `ERROR` dans `app.log`.\n\n<Reveal title=\"Voir la solution\">\n\n```bash\ngrep -c ERROR app.log\n```\n\n</Reveal>\n\n</Exercise>",
+      "attrs": [
+        { "name": "title", "required": true, "maxLen": 80 },
+        { "name": "level", "required": true, "values": ["easy", "medium", "hard"] }
+      ],
+      "children": ["Reveal"],
+      "minChildren": 1,
+      "maxChildren": 1,
+      "maxPerDoc": 2,
+      "content": "markdown"
+    },
+    {
+      "name": "DoDont",
+      "guidance": "Bonne et mauvaise pratique côte à côte. Contient exactement un Do et un Dont.",
+      "example": "<DoDont>\n\n<Do>\n\nLis le mot de passe dans une variable d'environnement.\n\n</Do>\n\n<Dont>\n\nÉcris le mot de passe dans le dépôt Git.\n\n</Dont>\n\n</DoDont>",
+      "attrs": [],
+      "children": ["Do", "Dont"],
+      "minChildren": 2,
+      "maxChildren": 2,
+      "uniqueChildren": true,
+      "content": "components"
+    },
+    {
+      "name": "Do",
+      "guidance": "La bonne pratique d'un DoDont.",
+      "attrs": [],
+      "parents": ["DoDont"],
+      "content": "markdown"
+    },
+    {
+      "name": "Dont",
+      "guidance": "La pratique à éviter d'un DoDont.",
+      "attrs": [],
+      "parents": ["DoDont"],
+      "content": "markdown"
+    },
+    {
+      "name": "ProsCons",
+      "guidance": "Avantages et limites d'un choix technique. Contient exactement un Pros et un Cons.",
+      "example": "<ProsCons title=\"Une base managée\">\n\n<Pros>\n\n- Sauvegardes automatiques\n- Mises à jour gérées\n\n</Pros>\n\n<Cons>\n\n- Coût plus élevé\n- Moins de réglages accessibles\n\n</Cons>\n\n</ProsCons>",
+      "attrs": [{ "name": "title", "required": false, "maxLen": 80 }],
+      "children": ["Pros", "Cons"],
+      "minChildren": 2,
+      "maxChildren": 2,
+      "uniqueChildren": true,
+      "content": "components"
+    },
+    {
+      "name": "Pros",
+      "guidance": "Les avantages d'un ProsCons, seulement sous forme de liste.",
+      "attrs": [],
+      "parents": ["ProsCons"],
+      "content": "list"
+    },
+    {
+      "name": "Cons",
+      "guidance": "Les limites d'un ProsCons, seulement sous forme de liste.",
+      "attrs": [],
+      "parents": ["ProsCons"],
+      "content": "list"
+    },
+    {
+      "name": "FileTree",
+      "guidance": "Arborescence d'un projet : une seule liste imbriquée. Un nom terminé par / est un dossier, le texte après « — » est un commentaire. Ni code en ligne ni lien.",
+      "example": "<FileTree>\n\n- cmd/\n  - api/\n    - main.go — point d'entrée\n- go.mod\n\n</FileTree>",
+      "attrs": [],
+      "content": "tree"
+    },
+    {
+      "name": "Definition",
+      "guidance": "Terme clé de la leçon et sa définition en un paragraphe court.",
+      "example": "<Definition term=\"Idempotence\">\n\nPropriété d'une opération qui donne le même résultat, qu'elle soit exécutée une ou plusieurs fois.\n\n</Definition>",
+      "attrs": [{ "name": "term", "required": true, "maxLen": 60 }],
+      "content": "paragraph"
+    },
+    {
+      "name": "Flashcards",
+      "guidance": "Paquet de cartes mémoire pour réviser, en fin de leçon. Contient seulement des Flashcard.",
+      "example": "<Flashcards>\n\n<Flashcard front=\"Que fait chmod +x ?\">\n\nElle ajoute le droit d'exécution au fichier.\n\n</Flashcard>\n\n<Flashcard front=\"Que contient $? ?\">\n\nLe code de retour de la dernière commande.\n\n</Flashcard>\n\n</Flashcards>",
+      "attrs": [],
+      "children": ["Flashcard"],
+      "minChildren": 2,
+      "maxChildren": 8,
+      "maxPerDoc": 1,
+      "content": "components"
+    },
+    {
+      "name": "Flashcard",
+      "guidance": "Une carte de Flashcards : la question au recto, la réponse au verso en un paragraphe court.",
+      "attrs": [{ "name": "front", "required": true, "maxLen": 80 }],
+      "parents": ["Flashcards"],
+      "content": "paragraph"
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+En Go, une erreur est une valeur. Une fonction la renvoie, et l'appelant décide quoi en faire. Cette leçon montre comment garder le contexte sans perdre l'erreur d'origine.
+
+## Renvoyer une erreur
+
+Le type `map[string]error` et l'expression `if err != nil { return err }` restent dans du code en ligne. Un texte comme a \< b ou \{ x \} est échappé.
+
+```go
+func load(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return parse(data)
+}
+```
+
+## Choisir une stratégie
+
+1. Ajoute du contexte à chaque niveau.
+2. Teste l'erreur avec `errors.Is`.
+
+   ```go
+   if errors.Is(err, os.ErrNotExist) {
+   	return defaultConfig(), nil
+   }
+   ```
+
+3. Journalise une seule fois.
+
+### Comparer les approches
+
+<ProsCons title="Erreurs sentinelles">
+
+<Pros>
+
+- Simples à tester avec `errors.Is`
+- Faciles à documenter
+
+</Pros>
+
+<Cons>
+
+- Couplent l'appelant au paquet
+  qui les déclare
+
+</Cons>
+
+</ProsCons>
+
+<FileTree>
+
+- internal/
+  - config/
+    - load.go — lecture du fichier
+    - errors.go — erreurs exportées
+- go.mod
+
+</FileTree>
+
+<Exercise title="Ajouter du contexte" level="medium">
+
+Modifie `parse` pour indiquer la **ligne** fautive.
+
+- [ ] Compter les lignes
+- [ ] Envelopper l'erreur
+
+<Reveal title="Voir la solution">
+
+```go
+return nil, fmt.Errorf("line %d: %w", line, err)
+```
+
+</Reveal>
+
+</Exercise>
+
+Consulte la [documentation du paquet errors](https://pkg.go.dev/errors) pour aller plus loin.

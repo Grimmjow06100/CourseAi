@@ -1,0 +1,91 @@
+Sous Linux, chaque fichier appartient à un utilisateur et à un groupe. Les droits disent qui peut lire, écrire ou exécuter ce fichier. Tu vas apprendre à les lire, puis à les corriger.
+
+## Lire les droits
+
+La commande `ls -l` affiche les droits en tête de ligne :
+
+```terminal
+$ ls -l deploy.sh
+-rw-r--r-- 1 samira dev 120 deploy.sh
+```
+
+| Bloc | Concerne |
+| --- | --- |
+| `rw-` | le propriétaire |
+| `r--` | le groupe, puis les autres |
+
+<Callout type="info" title="Trois blocs de trois lettres">
+
+Le premier caractère donne le **type** : `-` pour un fichier, `d` pour un dossier.
+
+</Callout>
+
+<Definition term="umask">
+
+Masque appliqué à la création d'un fichier pour retirer des droits par défaut.
+
+</Definition>
+
+## Changer les droits
+
+<Steps>
+
+<Step title="Ajouter le droit d'exécution">
+
+```bash
+chmod u+x deploy.sh
+```
+
+</Step>
+
+<Step title="Vérifier le résultat">
+
+Relance `ls -l` et cherche le `x`.
+
+<Callout type="warning">
+
+Évite `chmod 777` : tout le monde pourrait modifier le script.
+
+</Callout>
+
+</Step>
+
+</Steps>
+
+<DoDont>
+
+<Do>
+
+Donne le droit au propriétaire seulement.
+
+</Do>
+
+<Dont>
+
+Donne tous les droits à tout le monde.
+
+</Dont>
+
+</DoDont>
+
+<CheckPoint question="Pourquoi le script refuse-t-il de se lancer ?">
+
+Il lui manque le droit `x` pour l'utilisateur courant.
+
+</CheckPoint>
+
+<Flashcards>
+
+<Flashcard front="Que signifie r-x ?">
+
+Lecture et exécution, sans écriture.
+
+</Flashcard>
+
+<Flashcard front="Quelle commande change le propriétaire ?">
+
+La commande chown change le propriétaire et le groupe.
+
+</Flashcard>
+
+</Flashcards>

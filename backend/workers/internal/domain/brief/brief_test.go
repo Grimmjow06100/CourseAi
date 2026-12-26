@@ -5,70 +5,60 @@ import (
 	"testing"
 )
 
-func TestTargetBriefValidateCompleteRequiresFeasibleTrainingContext(t *testing.T) {
-	t.Parallel()
-
-	targetAudience := "Developers backend"
-	os := "Linux"
-	brief := TargetBrief{
-		Title:          "Go pour le backend",
-		Synopsis:       "Construire un service Go maintenable.",
-		Subject:        "Developpement backend en Go",
-		CurrentLevel:   LevelBeginner,
-		TargetLevel:    LevelIntermediate,
-		Goals:          []string{"Construire une API HTTP"},
-		Language:       CourseLanguageFR,
-		TargetAudience: &targetAudience,
-		Scope: ScopeDefinition{
-			IncludedTopics: []string{"HTTP", "tests"},
-			Depth:          ScopeDepthProfessional,
-		},
-		Schedule: ScheduleConstraints{
-			Mode: ScheduleModeFlexible,
-			Pace: LearningPaceStandard,
-		},
-		Pedagogy: PedagogyPreferences{
-			Format:           LearningFormatPractice,
-			IncludeExercises: true,
-			IncludeCodeLabs:  true,
-			FeedbackMode:     FeedbackOnDemand,
-		},
-		Environment: &TechnicalEnvironment{OperatingSystem: &os},
-		Assessment: AssessmentDefinition{
-			Methods:         []AssessmentMethod{AssessmentExercise},
-			SuccessCriteria: []string{"Une API testee est livree"},
-		},
-	}
-
-	if err := brief.ValidateComplete(); err != nil {
-		t.Fatalf("valid complete brief rejected: %v", err)
-	}
-
-	brief.CurrentLevel = LevelIntermediate
-	brief.TargetLevel = LevelBeginner
-	if err := brief.ValidateComplete(); !errors.Is(err, ErrInvalidTargetBrief) {
-		t.Fatalf("backward level progression error = %v", err)
-	}
-
-	brief.CurrentLevel = LevelBeginner
-	brief.TargetLevel = LevelIntermediate
-	brief.Environment = nil
-	if err := brief.ValidateComplete(); !errors.Is(err, ErrInvalidTargetBrief) {
-		t.Fatalf("missing environment error = %v", err)
+func completeBrief() TargetBrief {
+	audience := "Développeurs backend"
+	return TargetBrief{
+		Title: "Go pour le backend", Synopsis: "Construire un service Go maintenable.", Subject: "Développement backend en Go",
+		Language: CourseLanguageFR, CurrentLevel: LevelBeginner, TargetLevel: LevelIntermediate,
+		Goals:      []string{"Construire une API HTTP"},
+		Learner:    LearnerProfile{Audience: &audience},
+		Scope:      ScopeDefinition{IncludedTopics: []string{"HTTP", "tests"}, Depth: ScopeDepthProfessional},
+		Assessment: AssessmentDefinition{SuccessCriteria: []string{"Une API testée est livrée"}},
 	}
 }
 
-func TestScheduleConstraintsRejectFixedTotalDurationMode(t *testing.T) {
-	t.Parallel()
+func TestTargetBriefValidateCompleteAcceptsTheMinimalBrief(t *testing.T) {
+	if err := completeBrief().ValidateComplete(); err != nil {
+		t.Fatalf("valid complete brief rejected: %v", err)
+	}
+}
 
-	schedule := ScheduleConstraints{Mode: ScheduleMode("fixed"), Pace: LearningPaceStandard}
-	if err := schedule.Validate(); !errors.Is(err, ErrInvalidTargetBrief) {
-		t.Fatalf("fixed total-duration mode must be rejected, error = %v", err)
+func TestTargetBriefValidateCompleteRequiresEveryMandatoryField(t *testing.T) {
+	for name, remove := range map[string]func(*TargetBrief){
+		"title":            func(b *TargetBrief) { b.Title = " " },
+		"synopsis":         func(b *TargetBrief) { b.Synopsis = "" },
+		"subject":          func(b *TargetBrief) { b.Subject = "" },
+		"language":         func(b *TargetBrief) { b.Language = "" },
+		"current level":    func(b *TargetBrief) { b.CurrentLevel = "" },
+		"unknown level":    func(b *TargetBrief) { b.TargetLevel = LevelUnknown },
+		"level regression": func(b *TargetBrief) { b.CurrentLevel = LevelExpert },
+		"goals":            func(b *TargetBrief) { b.Goals = []string{" "} },
+		"audience":         func(b *TargetBrief) { b.Learner.Audience = nil },
+		"depth":            func(b *TargetBrief) { b.Scope.Depth = "" },
+		"success criteria": func(b *TargetBrief) { b.Assessment.SuccessCriteria = nil },
+		"certification":    func(b *TargetBrief) { b.Assessment.Certification = &CertificationTarget{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := completeBrief()
+			remove(&candidate)
+			if err := candidate.ValidateComplete(); !errors.Is(err, ErrInvalidTargetBrief) {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestDiagnosticAllowsAnUnknownLevel(t *testing.T) {
+	candidate := completeBrief()
+	candidate.CurrentLevel = LevelUnknown
+	candidate.Resolution.NeedsDiagnostic = true
+	if err := candidate.ValidateComplete(); err != nil {
+		t.Fatalf("brief with a diagnostic rejected: %v", err)
 	}
 }
 
 func TestFieldPathsMustBeCanonical(t *testing.T) {
-	for _, path := range []BriefFieldPath{"", " currentLevel", "unknown.field", "schedule.totalDurationMinutes"} {
+	for _, path := range []BriefFieldPath{"", " currentLevel", "unknown.field", "primaryGoal", "schedule.mode"} {
 		if err := path.Validate(); !errors.Is(err, ErrInvalidFieldPath) {
 			t.Errorf("path %q error = %v", path, err)
 		}

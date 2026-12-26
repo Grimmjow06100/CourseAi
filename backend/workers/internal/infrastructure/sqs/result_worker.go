@@ -186,38 +186,34 @@ func (w *ResultWorker) computeInTime(ctx context.Context, cmd command) (any, err
 
 func (w *ResultWorker) compute(ctx context.Context, cmd command) (any, error) {
 	switch cmd.Kind {
-	case job.KindAnalysis:
-		var input contract.RequirementsAnalysisInput
-		if err := json.Unmarshal(cmd.Input, &input); err != nil {
-			return nil, err
-		}
-		output, err := w.generator.AnalyzeRequirements(ctx, input)
-		return output, err
+	case job.KindBriefQuestionnaire:
+		return generate(ctx, cmd, w.generator.ProposeBriefQuestionnaire)
+	case job.KindBriefFinalize:
+		return generate(ctx, cmd, w.generator.FinalizeBrief)
 	case job.KindArchitecture:
-		var input contract.ArchitectureInput
-		if err := json.Unmarshal(cmd.Input, &input); err != nil {
-			return nil, err
-		}
-		if input.RequestID != cmd.RequestID {
-			return nil, errors.New("architecture command request identity mismatch")
-		}
-		output, err := w.generator.GenerateArchitecture(ctx, input)
-		return output, err
+		return generate(ctx, cmd, func(ctx context.Context, input contract.ArchitectureInput) (contract.ArchitectureOutput, error) {
+			if input.RequestID != cmd.RequestID {
+				return contract.ArchitectureOutput{}, errors.New("architecture command request identity mismatch")
+			}
+			return w.generator.GenerateArchitecture(ctx, input)
+		})
 	case job.KindLessonPlan:
-		var input contract.LessonPlanInput
-		if err := json.Unmarshal(cmd.Input, &input); err != nil {
-			return nil, err
-		}
-		output, err := w.generator.GenerateLessonPlan(ctx, input)
-		return output, err
+		return generate(ctx, cmd, w.generator.GenerateLessonPlan)
 	case job.KindLessonContent:
-		var input contract.LessonContentInput
-		if err := json.Unmarshal(cmd.Input, &input); err != nil {
-			return nil, err
-		}
-		output, err := w.generator.GenerateLessonContent(ctx, input)
-		return output, err
+		return generate(ctx, cmd, w.generator.GenerateLessonContent)
+	case job.KindModuleQuiz:
+		return generate(ctx, cmd, w.generator.GenerateModuleQuiz)
+	case job.KindCourseQuiz:
+		return generate(ctx, cmd, w.generator.GenerateCourseQuiz)
 	default:
 		return nil, errors.New("unsupported generation command kind")
 	}
+}
+
+func generate[I, O any](ctx context.Context, cmd command, step func(context.Context, I) (O, error)) (any, error) {
+	var input I
+	if err := json.Unmarshal(cmd.Input, &input); err != nil {
+		return nil, err
+	}
+	return step(ctx, input)
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { levelsAreOrdered } from './brief'
 import type { Answer, Question } from './generation-transport'
 
 export interface AnswerStep {
@@ -6,12 +7,13 @@ export interface AnswerStep {
   response: { answer: Answer; label: string } | null
 }
 
-export interface AnswerDraft {
-  selections: string[]
-  value: string
-}
+/** Answers by question, kept while the learner moves back and forth. */
+export type AnswerMemory = Readonly<Record<string, AnswerStep['response']>>
 
 const promptLimit = 4000
+
+/** Reserved by the worker for "no preference": never combined with another option. */
+const neutralOptions = new Set(['no_preference', 'unknown', 'none'])
 
 export const generationPrompt = z
   .string()
@@ -23,7 +25,14 @@ export const generationPrompt = z
   )
 
 export function selectionLimit(question: Question) {
-  return question.type === 'multi_choice' ? Math.min(question.maxAnswers || question.options.length, 5) : 1
+  return question.type === 'multi_choice' ? question.maxAnswers || question.options.length : 1
+}
+
+export function toggleSelection(question: Question, selections: string[], value: string, checked: boolean) {
+  if (!checked) return selections.filter((selected) => selected !== value)
+  if (neutralOptions.has(value)) return [value]
+  const kept = selections.filter((selected) => !neutralOptions.has(selected) && selected !== value)
+  return kept.length < selectionLimit(question) ? [...kept, value] : selections
 }
 
 export function nextQuestion(questions: Question[], steps: AnswerStep[]) {
@@ -42,54 +51,59 @@ export function nextQuestion(questions: Question[], steps: AnswerStep[]) {
   })
 }
 
+/** Remembers an answer and forgets those of its follow-up questions when it changed. */
+export function rememberAnswer(
+  questions: Question[],
+  memory: AnswerMemory,
+  questionId: string,
+  response: AnswerStep['response'],
+): AnswerMemory {
+  if (JSON.stringify(memory[questionId]?.answer) === JSON.stringify(response?.answer)) {
+    return { ...memory, [questionId]: response }
+  }
+  const stale = new Set([questionId])
+  // A question always comes after the one it depends on.
+  for (const question of questions) {
+    if (question.dependsOn && stale.has(question.dependsOn.questionId)) stale.add(question.id)
+  }
+  const kept = Object.entries(memory).filter(([id]) => !stale.has(id))
+  return { ...Object.fromEntries(kept), [questionId]: response }
+}
+
 export function answerFor(
   question: Question,
-  draft: AnswerDraft,
+  selections: string[],
 ): NonNullable<AnswerStep['response']> | { error: string } {
   const questionId = question.id
-  switch (question.type) {
-    case 'single_choice':
-    case 'multi_choice': {
-      const selectedValues = [...new Set(draft.selections)]
-      const selected = question.options.filter((option) => selectedValues.includes(option.value))
-      if (
-        selected.length !== selectedValues.length ||
-        !selected.length ||
-        selected.length > selectionLimit(question)
-      ) {
-        return { error: 'Choisis une réponse parmi les options proposées.' }
-      }
-      return {
-        answer: { questionId, selectedValues },
-        label: selected.map((option) => option.label).join(', '),
-      }
-    }
-    case 'boolean': {
-      const selected = draft.selections[0]
-      if (selected !== 'true' && selected !== 'false') return { error: 'Choisis oui ou non.' }
-      return {
-        answer: { questionId, boolean: selected === 'true' },
-        label: selected === 'true' ? 'Oui' : 'Non',
-      }
-    }
-    case 'free_text': {
-      const max = Math.min(question.maxLength || 2000, 2000)
-      const text = draft.value.trim()
-      if (!text || Array.from(text).length > max)
-        return { error: `Écris une réponse de 1 à ${max} caractères.` }
-      return { answer: { questionId, text }, label: text }
-    }
-    case 'duration':
-    case 'number': {
-      const value = draft.value.trim()
-      const parsed = z.int().safeParse(value ? Number(value) : Number.NaN)
-      if (question.type === 'duration') {
-        if (!parsed.success || parsed.data <= 0)
-          return { error: 'Indique une durée positive en minutes entières.' }
-        return { answer: { questionId, durationMinutes: parsed.data }, label: `${parsed.data} min` }
-      }
-      if (!parsed.success) return { error: 'Indique un nombre entier.' }
-      return { answer: { questionId, number: parsed.data }, label: String(parsed.data) }
+  if (question.type === 'boolean') {
+    const selected = selections[0]
+    if (selected !== 'true' && selected !== 'false') return { error: 'Choisis oui ou non.' }
+    return {
+      answer: { questionId, boolean: selected === 'true' },
+      label: selected === 'true' ? 'Oui' : 'Non',
     }
   }
+  const selectedValues = [...new Set(selections)]
+  const selected = question.options.filter((option) => selectedValues.includes(option.value))
+  if (
+    selected.length !== selectedValues.length ||
+    !selected.length ||
+    selected.length > selectionLimit(question)
+  ) {
+    return { error: 'Choisis une réponse parmi les options proposées.' }
+  }
+  return { answer: { questionId, selectedValues }, label: selected.map((option) => option.label).join(', ') }
+}
+
+/** The server refuses a target level below the current one: tell the learner at once. */
+export function levelError(steps: AnswerStep[], question: Question, answer: Answer) {
+  const level = (field: string) => {
+    const step = [...steps, { question, response: { answer, label: '' } }].find((candidate) =>
+      candidate.question.targetFields.includes(field),
+    )
+    return step?.response?.answer.selectedValues?.[0] ?? ''
+  }
+  return levelsAreOrdered(level('currentLevel'), level('targetLevel'))
+    ? undefined
+    : 'Le niveau visé ne peut pas être inférieur à ton niveau actuel.'
 }

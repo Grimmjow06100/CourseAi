@@ -34,7 +34,11 @@
     },
     {
       "name": "Lessons",
-      "description": "Lecture des leçons et de leur contenu structuré"
+      "description": "Lecture des leçons et du catalogue de leurs composants"
+    },
+    {
+      "name": "Quizzes",
+      "description": "Quiz de leçon, de module et de formation corrigés par le serveur"
     }
   ],
   "paths": {
@@ -296,7 +300,7 @@
         "tags": ["Generations"],
         "operationId": "submitGenerationRequirementsAnswers",
         "summary": "Soumettre les reponses au questionnaire actif",
-        "description": "Valide les reponses contre le round et la version persistes, puis enfile un nouveau job d'analyse. Cette operation ne confirme pas le brief et ne genere pas encore l'architecture.",
+        "description": "Valide l'unique soumission du questionnaire contre la version persistée, puis enfile la finalisation du brief. Répéter la même soumission renvoie le même job. Cette opération ne confirme pas le brief.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestID"
@@ -310,7 +314,6 @@
                 "$ref": "#/components/schemas/SubmitRequirementsAnswersRequest"
               },
               "example": {
-                "roundId": "9de7e45a-4e1b-4f94-90a7-2633fe9b0f86",
                 "requirementsVersion": 4,
                 "answers": [
                   {
@@ -358,7 +361,7 @@
         "tags": ["Generations"],
         "operationId": "confirmGenerationRequirements",
         "summary": "Confirmer le brief de formation",
-        "description": "Confirme exactement la version courante du brief puis enfile le job d'architecture. Une version obsolete est rejetee avec 409.",
+        "description": "Confirme exactement la version courante du brief, avec les corrections éventuelles de ses champs fermés, puis enfile le job d'architecture. Une version obsolète est rejetée avec 409.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestID"
@@ -372,7 +375,8 @@
                 "$ref": "#/components/schemas/ConfirmRequirementsRequest"
               },
               "example": {
-                "requirementsVersion": 6
+                "requirementsVersion": 6,
+                "overrides": [{ "fieldPath": "targetLevel", "value": "advanced" }]
               }
             }
           }
@@ -384,6 +388,25 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
           "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/generations/{requestID}/requirements/cancel": {
+      "post": {
+        "tags": ["Generations"],
+        "operationId": "cancelGenerationRequirements",
+        "summary": "Abandonner une demande avant sa confirmation",
+        "description": "Arrête le calcul en cours et clôt définitivement la demande. Répéter l'annulation ne change rien. Une demande confirmée ou déjà arrêtée est refusée avec 409.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestID" }],
+        "responses": {
+          "204": { "description": "Demande annulée." },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
@@ -1038,7 +1061,7 @@
         "tags": ["Lessons"],
         "operationId": "getLesson",
         "summary": "Récupérer une leçon complète",
-        "description": "Retourne le Markdown, les exercices structurés et les quiz de la leçon.",
+        "description": "Retourne le MDX restreint de la leçon, la version du catalogue de composants à utiliser pour l'afficher et l'identifiant de son quiz.",
         "parameters": [
           {
             "$ref": "#/components/parameters/LessonID"
@@ -1073,83 +1096,95 @@
         }
       }
     },
-    "/api/lessons/{lessonID}/complete": {
-      "post": {
-        "tags": ["Lessons"],
-        "operationId": "completeLesson",
-        "summary": "Marquer une leçon comme terminée",
-        "description": "Marque la leçon comme terminée si son contenu a été généré. La complétion d'un module et d'une formation est dérivée de celle de toutes leurs leçons.",
+    "/api/quizzes/{quizID}": {
+      "get": {
+        "tags": ["Quizzes"],
+        "operationId": "getQuiz",
+        "summary": "Récupérer un quiz sans ses réponses",
+        "description": "L'ordre des options change à chaque lecture : ne pas recharger le quiz pendant une tentative. Un quiz de module ou final encore verrouillé est refusé avec 409 et le code quiz_locked.",
         "parameters": [
           {
-            "$ref": "#/components/parameters/LessonID"
+            "name": "quizID",
+            "in": "path",
+            "required": true,
+            "description": "Identifiant du quiz.",
+            "schema": { "type": "string", "format": "uuid" }
           }
         ],
         "responses": {
           "200": {
-            "description": "Leçon marquée comme terminée.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LessonResponse"
-                }
-              }
-            }
+            "description": "Quiz trouvé.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuizResponse" } } }
           },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
-    "/api/lessons/{lessonID}/solutions": {
-      "get": {
-        "tags": ["Lessons"],
-        "operationId": "getLessonSolutions",
-        "summary": "Révéler les solutions d'une leçon",
-        "description": "Retourne explicitement les corrections des exercices et les réponses des quiz. Les endpoints ordinaires n'exposent jamais ces données.",
+    "/api/quizzes/{quizID}/attempts": {
+      "post": {
+        "tags": ["Quizzes"],
+        "operationId": "submitQuizAttempt",
+        "summary": "Corriger une tentative",
+        "description": "Corrige toutes les réponses côté serveur et enregistre la tentative. Le quiz est réussi à partir de 80 %. Les tentatives sont illimitées et un quiz réussi le reste.",
         "parameters": [
           {
-            "$ref": "#/components/parameters/LessonID"
+            "name": "quizID",
+            "in": "path",
+            "required": true,
+            "description": "Identifiant du quiz.",
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubmitQuizAttemptRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Tentative corrigée.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttemptResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/mdx-catalog/{version}": {
+      "get": {
+        "tags": ["Lessons"],
+        "operationId": "getMdxCatalog",
+        "summary": "Récupérer une version du catalogue de composants MDX",
+        "description": "Une version publiée ne change jamais : la réponse peut être gardée en cache un an.",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "description": "Version du catalogue, donnée par la leçon.",
+            "schema": { "type": "integer", "minimum": 1 }
           }
         ],
         "responses": {
           "200": {
-            "description": "Solutions de la leçon.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LessonSolutionsResponse"
-                }
-              }
-            }
+            "description": "Catalogue trouvé.",
+            "headers": { "Cache-Control": { "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MdxCatalogResponse" } } }
           },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -1158,7 +1193,7 @@
         "tags": ["Generations"],
         "operationId": "getGenerationTracking",
         "summary": "Suivi cohérent et léger de la génération",
-        "description": "Projection des opérations courantes, modules et leçons sans contenu Markdown, solutions ni diagnostics internes. Lecture sans effet de bord. Mise à jour recommandée toutes les deux secondes seulement pendant le travail actif.",
+        "description": "Projection des opérations courantes, modules et leçons sans contenu MDX, questions ni diagnostics internes. Lecture sans effet de bord. Mise à jour recommandée toutes les deux secondes seulement pendant le travail actif.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestID"
@@ -1692,71 +1727,58 @@
       },
       "SubmitRequirementsAnswersRequest": {
         "type": "object",
-        "required": ["roundId", "requirementsVersion", "answers"],
+        "required": ["requirementsVersion", "answers"],
         "properties": {
-          "roundId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "requirementsVersion": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "answers": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "$ref": "#/components/schemas/QuestionnaireAnswerRequest"
-            }
-          }
+          "requirementsVersion": { "type": "integer", "minimum": 1 },
+          "answers": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/QuestionnaireAnswerRequest" } }
         }
       },
       "ConfirmRequirementsRequest": {
         "type": "object",
         "required": ["requirementsVersion"],
         "properties": {
-          "requirementsVersion": {
-            "type": "integer",
-            "minimum": 1
+          "requirementsVersion": { "type": "integer", "minimum": 1 },
+          "overrides": { "type": "array", "maxItems": 6, "items": { "$ref": "#/components/schemas/BriefOverrideRequest" } }
+        }
+      },
+      "BriefOverrideRequest": {
+        "type": "object",
+        "description": "Correction d'un champ fermé du brief. Les champs rédigés, titre compris, ne sont pas modifiables.",
+        "required": ["fieldPath", "value"],
+        "properties": {
+          "fieldPath": {
+            "type": "string",
+            "enum": [
+              "currentLevel",
+              "targetLevel",
+              "language",
+              "scope.depth",
+              "scope.requiredTechnologies",
+              "scope.forbiddenTechnologies"
+            ]
+          },
+          "value": {
+            "description": "Niveau, langue ou profondeur : une valeur du vocabulaire. Technologies exigées : la liste complète. Technologies exclues : la liste complète de noms.",
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "array",
+                "maxItems": 20,
+                "items": { "$ref": "#/components/schemas/TechnologyRequirementResponse" }
+              },
+              { "type": "array", "maxItems": 20, "items": { "type": "string" } }
+            ]
           }
         }
       },
       "QuestionnaireAnswerRequest": {
         "type": "object",
+        "description": "selectedValues pour une question à choix, boolean pour une question oui ou non.",
         "required": ["questionId"],
         "properties": {
-          "questionId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "selectedValues": {
-            "type": "array",
-            "maxItems": 5,
-            "items": {
-              "type": "string",
-              "maxLength": 200
-            }
-          },
-          "text": {
-            "type": "string",
-            "maxLength": 2000,
-            "nullable": true
-          },
-          "number": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
-          },
-          "durationMinutes": {
-            "type": "integer",
-            "minimum": 1,
-            "nullable": true
-          },
-          "boolean": {
-            "type": "boolean",
-            "nullable": true
-          }
+          "questionId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "selectedValues": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 500 } },
+          "boolean": { "type": "boolean", "nullable": true }
         }
       },
       "GenerationStartedResponse": {
@@ -1883,7 +1905,7 @@
           },
           "requirementsStatus": {
             "type": "string",
-            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "failed"]
+            "enum": ["analyzing", "awaiting_answer", "finalizing", "ready_for_confirmation", "completed", "out_of_scope", "cancelled", "failed"]
           },
           "courseStatus": {
             "allOf": [
@@ -2134,51 +2156,39 @@
       },
       "GenerationAnalysisResponse": {
         "type": "object",
-        "required": ["version", "decision", "fieldsToClarify", "outOfScopeReason", "warningMessage"],
+        "required": ["version", "decision", "outOfScopeReason", "warningMessage"],
         "properties": {
           "version": { "type": "integer", "minimum": 1 },
-          "decision": {
-            "type": "string",
-            "enum": ["ask_questions", "ready_for_confirmation", "out_of_scope"]
-          },
-          "fieldsToClarify": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
+          "decision": { "type": "string", "enum": ["ask_questions", "ready_for_confirmation", "out_of_scope"] },
           "outOfScopeReason": { "type": "string", "nullable": true },
           "warningMessage": { "type": "string", "nullable": true }
         }
       },
       "RequirementsCollectionResponse": {
         "type": "object",
-        "required": ["version", "status", "stopReason", "draftBrief", "missingRequiredFields", "assumptions", "conflicts", "currentQuestionnaire"],
+        "required": ["version", "status", "draftBrief", "assumptions", "conflicts", "questionnaire"],
         "properties": {
-          "stopReason": {
-            "type": "string",
-            "nullable": true,
-            "enum": ["brief_complete", "user_confirmed", "out_of_scope", "max_forms_reached", "max_questions_reached", "max_agent_turns_reached", "timeout", "unresolved_conflict", "user_cancelled", null]
-          },
-          "version": { "type": "integer", "minimum": 1 },
+          "version": { "type": "integer", "minimum": 0 },
           "status": {
             "type": "string",
-            "enum": ["collecting", "awaiting_answer", "ready_for_confirmation", "out_of_scope", "exhausted", "completed", "failed"]
+            "enum": [
+              "analyzing",
+              "awaiting_answer",
+              "finalizing",
+              "ready_for_confirmation",
+              "completed",
+              "out_of_scope",
+              "cancelled",
+              "failed"
+            ]
           },
           "draftBrief": { "$ref": "#/components/schemas/TargetBriefResponse" },
-          "missingRequiredFields": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
-          "assumptions": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/BriefAssumptionResponse" }
-          },
-          "conflicts": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/BriefConflictResponse" }
-          },
-          "currentQuestionnaire": {
-            "allOf": [{ "$ref": "#/components/schemas/ActiveQuestionnaireResponse" }],
-            "nullable": true
+          "assumptions": { "type": "array", "items": { "$ref": "#/components/schemas/BriefAssumptionResponse" } },
+          "conflicts": { "type": "array", "items": { "$ref": "#/components/schemas/BriefConflictResponse" } },
+          "questionnaire": {
+            "allOf": [{ "$ref": "#/components/schemas/QuestionnaireResponse" }],
+            "nullable": true,
+            "description": "Présent seulement tant que les réponses sont attendues."
           }
         }
       },
@@ -2201,42 +2211,26 @@
           "resolved": { "type": "boolean" }
         }
       },
-      "ActiveQuestionnaireResponse": {
+      "QuestionnaireResponse": {
         "type": "object",
-        "required": ["roundId", "sequence", "version", "questions"],
+        "required": ["questions"],
         "properties": {
-          "roundId": { "type": "string", "format": "uuid" },
-          "sequence": { "type": "integer", "minimum": 1 },
-          "version": { "type": "integer", "minimum": 1 },
-          "questions": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/QuestionnaireQuestionResponse" }
-          }
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionnaireQuestionResponse" } }
         }
       },
       "QuestionnaireQuestionResponse": {
         "type": "object",
-        "required": ["id", "targetFields", "type", "question", "required", "priority", "options", "dependsOn", "maxAnswers", "maxLength"],
+        "required": ["id", "targetFields", "type", "question", "required", "priority", "options", "dependsOn", "maxAnswers"],
         "properties": {
           "id": { "type": "string" },
           "targetFields": { "type": "array", "items": { "type": "string" } },
-          "type": {
-            "type": "string",
-            "enum": ["single_choice", "multi_choice", "free_text", "duration", "number", "boolean"]
-          },
+          "type": { "type": "string", "enum": ["single_choice", "multi_choice", "boolean"] },
           "question": { "type": "string" },
           "required": { "type": "boolean" },
           "priority": { "type": "integer", "minimum": 0 },
-          "options": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/QuestionnaireOptionResponse" }
-          },
-          "dependsOn": {
-            "allOf": [{ "$ref": "#/components/schemas/QuestionConditionResponse" }],
-            "nullable": true
-          },
-          "maxAnswers": { "type": "integer", "minimum": 0 },
-          "maxLength": { "type": "integer", "minimum": 0 }
+          "options": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionnaireOptionResponse" } },
+          "dependsOn": { "allOf": [{ "$ref": "#/components/schemas/QuestionConditionResponse" }], "nullable": true },
+          "maxAnswers": { "type": "integer", "minimum": 0 }
         }
       },
       "QuestionnaireOptionResponse": {
@@ -2257,13 +2251,23 @@
       },
       "TargetBriefResponse": {
         "type": "object",
-        "description": "Brief cible canonique. La duree totale n'est pas fournie par l'utilisateur; elle est derivee des lecons generees.",
+        "description": "Brief cible canonique. resolution.evidence donne l'origine de chaque champ. La durée totale est dérivée des leçons générées.",
         "additionalProperties": false,
         "required": [
-          "version", "confirmedAt", "title", "synopsis", "subject", "currentLevel", "targetLevel",
-          "goals", "primaryGoal", "secondaryGoals", "language", "targetAudience", "targetRole",
-          "professionalContext", "useCase", "priorExperience", "prerequisites", "scope", "schedule",
-          "pedagogy", "environment", "assessment", "finalProject", "constraints", "freshness", "resolution"
+          "version",
+          "confirmedAt",
+          "title",
+          "synopsis",
+          "subject",
+          "language",
+          "currentLevel",
+          "targetLevel",
+          "goals",
+          "learner",
+          "prerequisites",
+          "scope",
+          "assessment",
+          "resolution"
         ],
         "properties": {
           "version": { "type": "integer", "minimum": 0 },
@@ -2271,33 +2275,27 @@
           "title": { "type": "string" },
           "synopsis": { "type": "string" },
           "subject": { "type": "string" },
+          "language": { "type": "string", "enum": ["", "fr", "en"] },
           "currentLevel": { "type": "string", "enum": ["", "beginner", "intermediate", "advanced", "expert", "unknown"] },
           "targetLevel": { "type": "string", "enum": ["", "beginner", "intermediate", "advanced", "expert", "unknown"] },
           "goals": { "type": "array", "items": { "type": "string" } },
-          "primaryGoal": { "type": "string" },
-          "secondaryGoals": { "type": "array", "items": { "type": "string" } },
-          "language": { "type": "string", "enum": ["", "fr", "en"] },
-          "targetAudience": { "type": "string", "nullable": true },
-          "targetRole": { "type": "string", "nullable": true },
-          "professionalContext": { "type": "string", "nullable": true },
-          "useCase": { "type": "string", "nullable": true },
-          "priorExperience": { "type": "array", "items": { "type": "string" } },
+          "learner": { "$ref": "#/components/schemas/LearnerProfileResponse" },
           "prerequisites": { "type": "array", "items": { "type": "string" } },
           "scope": { "$ref": "#/components/schemas/ScopeDefinitionResponse" },
-          "schedule": { "$ref": "#/components/schemas/ScheduleConstraintsResponse" },
-          "pedagogy": { "$ref": "#/components/schemas/PedagogyPreferencesResponse" },
-          "environment": {
-            "allOf": [{ "$ref": "#/components/schemas/TechnicalEnvironmentResponse" }],
-            "nullable": true
-          },
           "assessment": { "$ref": "#/components/schemas/AssessmentDefinitionResponse" },
-          "finalProject": {
-            "allOf": [{ "$ref": "#/components/schemas/FinalProjectBriefResponse" }],
-            "nullable": true
-          },
-          "constraints": { "$ref": "#/components/schemas/CourseConstraintsResponse" },
-          "freshness": { "$ref": "#/components/schemas/FreshnessRequirementsResponse" },
           "resolution": { "$ref": "#/components/schemas/BriefResolutionResponse" }
+        }
+      },
+      "LearnerProfileResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["audience", "role", "context", "priorExperience", "setup"],
+        "properties": {
+          "audience": { "type": "string", "nullable": true },
+          "role": { "type": "string", "nullable": true },
+          "context": { "type": "string", "nullable": true },
+          "priorExperience": { "type": "array", "items": { "type": "string" } },
+          "setup": { "type": "string", "nullable": true }
         }
       },
       "ScopeDefinitionResponse": {
@@ -2325,86 +2323,13 @@
           "usage": { "type": "string", "nullable": true }
         }
       },
-      "ScheduleConstraintsResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["mode", "weeklyAvailabilityMinutes", "sessionDurationMinutes", "deadline", "pace"],
-        "properties": {
-          "mode": { "type": "string", "enum": ["", "flexible", "deadline"] },
-          "weeklyAvailabilityMinutes": { "type": "integer", "minimum": 0 },
-          "sessionDurationMinutes": { "type": "integer", "minimum": 0 },
-          "deadline": { "type": "string", "format": "date-time", "nullable": true },
-          "pace": { "type": "string", "enum": ["", "relaxed", "standard", "intensive"] }
-        }
-      },
-      "PedagogyPreferencesResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "format", "theoryPracticeRatio", "learningModes", "projectBased", "includeQuizzes",
-          "includeExercises", "includeCodeLabs", "feedbackMode"
-        ],
-        "properties": {
-          "format": { "type": "string", "enum": ["", "balanced", "theory", "practice", "project", "assessment"] },
-          "theoryPracticeRatio": { "type": "string", "nullable": true },
-          "learningModes": {
-            "type": "array",
-            "items": { "type": "string", "enum": ["explanation", "guided_practice", "hands_on", "troubleshooting", "quiz", "project"] }
-          },
-          "projectBased": { "type": "boolean" },
-          "includeQuizzes": { "type": "boolean" },
-          "includeExercises": { "type": "boolean" },
-          "includeCodeLabs": { "type": "boolean" },
-          "feedbackMode": { "type": "string", "enum": ["", "immediate", "on_demand", "final"] }
-        }
-      },
-      "TechnicalEnvironmentResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "operatingSystem", "architecture", "runtimeVersions", "tools", "cloudProvider", "database",
-          "executionMode", "canInstallTools", "hasInternetAccess"
-        ],
-        "properties": {
-          "operatingSystem": { "type": "string", "nullable": true },
-          "architecture": { "type": "string", "nullable": true },
-          "runtimeVersions": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/RuntimeRequirementResponse" }
-          },
-          "tools": { "type": "array", "items": { "type": "string" } },
-          "cloudProvider": { "type": "string", "nullable": true },
-          "database": { "type": "string", "nullable": true },
-          "executionMode": { "type": "string", "nullable": true },
-          "canInstallTools": { "type": "boolean" },
-          "hasInternetAccess": { "type": "boolean" }
-        }
-      },
-      "RuntimeRequirementResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["name", "version"],
-        "properties": {
-          "name": { "type": "string" },
-          "version": { "type": "string", "nullable": true }
-        }
-      },
       "AssessmentDefinitionResponse": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["methods", "successCriteria", "passingCriteria", "finalAssessmentRequired", "certification"],
+        "required": ["successCriteria", "certification"],
         "properties": {
-          "methods": {
-            "type": "array",
-            "items": { "type": "string", "enum": ["quiz", "exercise", "project", "self_check", "interview"] }
-          },
           "successCriteria": { "type": "array", "items": { "type": "string" } },
-          "passingCriteria": { "type": "array", "items": { "type": "string" } },
-          "finalAssessmentRequired": { "type": "boolean" },
-          "certification": {
-            "allOf": [{ "$ref": "#/components/schemas/CertificationTargetResponse" }],
-            "nullable": true
-          }
+          "certification": { "allOf": [{ "$ref": "#/components/schemas/CertificationTargetResponse" }], "nullable": true }
         }
       },
       "CertificationTargetResponse": {
@@ -2415,46 +2340,6 @@
           "name": { "type": "string" },
           "version": { "type": "string", "nullable": true },
           "referenceUrl": { "type": "string", "format": "uri", "nullable": true }
-        }
-      },
-      "FinalProjectBriefResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["title", "description", "deliverables", "constraints", "requiredSkills"],
-        "properties": {
-          "title": { "type": "string" },
-          "description": { "type": "string" },
-          "deliverables": { "type": "array", "items": { "type": "string" } },
-          "constraints": { "type": "array", "items": { "type": "string" } },
-          "requiredSkills": { "type": "array", "items": { "type": "string" } }
-        }
-      },
-      "CourseConstraintsResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "allowedTools", "forbiddenTools", "accessibilityNeeds", "securityConstraints",
-          "productionContext", "privacyConstraints", "other"
-        ],
-        "properties": {
-          "allowedTools": { "type": "array", "items": { "type": "string" } },
-          "forbiddenTools": { "type": "array", "items": { "type": "string" } },
-          "accessibilityNeeds": { "type": "array", "items": { "type": "string" } },
-          "securityConstraints": { "type": "array", "items": { "type": "string" } },
-          "productionContext": { "type": "boolean" },
-          "privacyConstraints": { "type": "array", "items": { "type": "string" } },
-          "other": { "type": "array", "items": { "type": "string" } }
-        }
-      },
-      "FreshnessRequirementsResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["requiresCurrentInformation", "referenceDate", "officialSourcesOnly", "targetRelease"],
-        "properties": {
-          "requiresCurrentInformation": { "type": "boolean" },
-          "referenceDate": { "type": "string", "format": "date-time", "nullable": true },
-          "officialSourcesOnly": { "type": "boolean" },
-          "targetRelease": { "type": "string", "nullable": true }
         }
       },
       "BriefResolutionResponse": {
@@ -2475,7 +2360,7 @@
         "required": ["fieldPath", "source", "confidence", "confirmed", "updatedAt"],
         "properties": {
           "fieldPath": { "type": "string" },
-          "source": { "type": "string", "enum": ["explicit", "clarification", "inferred", "default"] },
+          "source": { "type": "string", "enum": ["explicit", "clarification", "inferred", "default", "user_edit"] },
           "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
           "confirmed": { "type": "boolean" },
           "updatedAt": { "type": "string", "format": "date-time" }
@@ -2483,25 +2368,11 @@
       },
       "GenerationActionRequiredResponse": {
         "type": "object",
-        "required": ["type", "url", "requirementsVersion", "roundId"],
+        "required": ["type", "url", "requirementsVersion"],
         "properties": {
-          "type": {
-            "type": "string",
-            "enum": ["submit_requirements_answers", "confirm_requirements"]
-          },
-          "url": {
-            "type": "string",
-            "format": "uri-reference"
-          },
-          "requirementsVersion": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "roundId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          }
+          "type": { "type": "string", "enum": ["submit_requirements_answers", "confirm_requirements"] },
+          "url": { "type": "string", "format": "uri-reference" },
+          "requirementsVersion": { "type": "integer", "minimum": 1 }
         }
       },
       "GenerationResultResponse": {
@@ -2705,12 +2576,10 @@
           "prerequisites",
           "goals",
           "acquiredSkills",
-          "finalProjectTitle",
-          "finalProjectDescription",
-          "finalProjectConstraints",
-          "totalDurationMinutes",
+          "estimatedMinutes",
           "progressPercent",
           "modules",
+          "quiz",
           "completed",
           "createdAt",
           "updatedAt"
@@ -2767,21 +2636,7 @@
               "type": "string"
             }
           },
-          "finalProjectTitle": {
-            "type": "string",
-            "nullable": true
-          },
-          "finalProjectDescription": {
-            "type": "string",
-            "nullable": true
-          },
-          "finalProjectConstraints": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "totalDurationMinutes": {
+          "estimatedMinutes": {
             "type": "integer",
             "minimum": 0,
             "description": "Somme calculée des durées estimées des leçons."
@@ -2790,7 +2645,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100,
-            "description": "Pourcentage de leçons terminées parmi toutes les leçons de la formation. Les leçons sans contenu restent comptées dans le total."
+            "description": "Part des quiz réussis parmi ceux de toutes les leçons, de tous les modules et le quiz final."
           },
           "modules": {
             "type": "array",
@@ -2798,8 +2653,14 @@
               "$ref": "#/components/schemas/ModuleResponse"
             }
           },
+          "quiz": {
+            "allOf": [{ "$ref": "#/components/schemas/QuizStateResponse" }],
+            "nullable": true,
+            "description": "Quiz final, absent tant qu'il n'est pas généré."
+          },
           "completed": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Vrai quand le quiz final est réussi."
           },
           "createdAt": {
             "type": "string",
@@ -2820,8 +2681,9 @@
           "title",
           "description",
           "keyLearningPoints",
-          "totalDurationMinutes",
+          "estimatedMinutes",
           "lessons",
+          "quiz",
           "completed",
           "createdAt",
           "updatedAt"
@@ -2851,7 +2713,7 @@
               "type": "string"
             }
           },
-          "totalDurationMinutes": {
+          "estimatedMinutes": {
             "type": "integer",
             "minimum": 0,
             "description": "Somme calculée des durées estimées des leçons du module."
@@ -2862,8 +2724,14 @@
               "$ref": "#/components/schemas/LessonResponse"
             }
           },
+          "quiz": {
+            "allOf": [{ "$ref": "#/components/schemas/QuizStateResponse" }],
+            "nullable": true,
+            "description": "Quiz du module, absent tant qu'il n'est pas généré."
+          },
           "completed": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Vrai quand le quiz du module est réussi."
           },
           "createdAt": {
             "type": "string",
@@ -2882,239 +2750,113 @@
           "moduleId",
           "order",
           "title",
-          "type",
-          "estimatedDurationMinutes",
           "learningGoal",
-          "requiresDiagram",
+          "estimatedMinutes",
           "technicalKeywords",
-          "contentMarkdown",
-          "exercises",
-          "quizzes",
-          "hasContent",
-          "hasStructuredActivities",
+          "content",
+          "componentsVersion",
+          "keyTakeaways",
+          "quizId",
           "completed",
-          "completedAt",
           "createdAt",
           "updatedAt"
         ],
         "properties": {
-          "id": {
+          "id": { "type": "string", "format": "uuid" },
+          "moduleId": { "type": "string", "format": "uuid" },
+          "order": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "learningGoal": { "type": "string" },
+          "estimatedMinutes": { "type": "integer", "minimum": 1 },
+          "technicalKeywords": { "type": "array", "items": { "type": "string" } },
+          "content": {
             "type": "string",
-            "format": "uuid"
+            "nullable": true,
+            "description": "MDX restreint, à afficher avec le catalogue componentsVersion. Absent tant que la leçon n'est pas rédigée."
           },
-          "moduleId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "order": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "title": {
-            "type": "string"
-          },
-          "type": {
-            "$ref": "#/components/schemas/LessonType"
-          },
-          "estimatedDurationMinutes": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "learningGoal": {
-            "type": "string"
-          },
-          "requiresDiagram": {
-            "type": "boolean"
-          },
-          "technicalKeywords": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "contentMarkdown": {
-            "type": "string",
-            "nullable": true
-          },
-          "exercises": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ExerciseResponse"
-            }
-          },
-          "quizzes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/QuizResponse"
-            }
-          },
-          "hasContent": {
-            "type": "boolean"
-          },
-          "hasStructuredActivities": {
-            "type": "boolean"
-          },
-          "completed": {
-            "type": "boolean"
-          },
-          "completedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
+          "componentsVersion": { "type": "integer", "minimum": 1 },
+          "keyTakeaways": { "type": "array", "items": { "type": "string" } },
+          "quizId": { "type": "string", "format": "uuid", "nullable": true },
+          "completed": { "type": "boolean", "description": "Vrai quand le quiz de la leçon est réussi." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
         }
       },
-      "ExerciseResponse": {
+      "QuizStateResponse": {
         "type": "object",
-        "required": [
-          "id",
-          "lessonId",
-          "type",
-          "difficulty",
-          "title",
-          "objective",
-          "instructionsMarkdown",
-          "contentMarkdown",
-          "payload",
-          "createdAt",
-          "updatedAt"
-        ],
+        "required": ["id", "unlocked", "passed"],
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "lessonId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "type": {
-            "$ref": "#/components/schemas/ExerciseType"
-          },
-          "difficulty": {
-            "$ref": "#/components/schemas/Difficulty"
-          },
-          "title": {
-            "type": "string"
-          },
-          "objective": {
-            "type": "string"
-          },
-          "instructionsMarkdown": {
-            "type": "string"
-          },
-          "contentMarkdown": {
-            "type": "string"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/ExercisePayloadResponse"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
+          "id": { "type": "string", "format": "uuid" },
+          "unlocked": { "type": "boolean" },
+          "passed": { "type": "boolean" }
         }
       },
-      "ExercisePayloadResponse": {
+      "MdxCatalogResponse": {
         "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "tasks",
-          "resources",
-          "starterCode",
-          "expectedOutput",
-          "hints"
-        ],
+        "required": ["version", "maxChars", "maxComponents", "maxDepth", "codeLanguages", "components"],
         "properties": {
-          "tasks": {
+          "version": { "type": "integer", "minimum": 1 },
+          "maxChars": { "type": "integer", "minimum": 1 },
+          "maxComponents": { "type": "integer", "minimum": 1 },
+          "maxDepth": { "type": "integer", "minimum": 1 },
+          "codeLanguages": { "type": "array", "items": { "type": "string" } },
+          "components": { "type": "array", "items": { "$ref": "#/components/schemas/MdxComponentResponse" } }
+        }
+      },
+      "MdxComponentResponse": {
+        "type": "object",
+        "required": ["name", "content"],
+        "properties": {
+          "name": { "type": "string" },
+          "guidance": { "type": "string" },
+          "example": { "type": "string" },
+          "attrs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": { "type": "string" },
+                "required": { "type": "boolean" },
+                "values": { "type": "array", "items": { "type": "string" }, "nullable": true },
+                "maxLen": { "type": "integer", "minimum": 0 }
+              }
             }
           },
-          "resources": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "starterCode": {
-            "type": "string",
-            "nullable": true
-          },
-          "expectedOutput": {
-            "type": "string",
-            "nullable": true
-          },
-          "hints": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
+          "parents": { "type": "array", "items": { "type": "string" } },
+          "children": { "type": "array", "items": { "type": "string" } },
+          "minChildren": { "type": "integer", "minimum": 0 },
+          "maxChildren": { "type": "integer", "minimum": 0 },
+          "uniqueChildren": { "type": "boolean" },
+          "content": { "type": "string", "enum": ["markdown", "components", "list", "tree", "paragraph"] },
+          "maxPerDoc": { "type": "integer", "minimum": 0 }
         }
       },
       "QuizResponse": {
         "type": "object",
         "required": [
           "id",
+          "courseId",
+          "moduleId",
           "lessonId",
-          "type",
-          "difficulty",
+          "scope",
           "title",
           "objective",
-          "questions",
-          "createdAt",
-          "updatedAt"
+          "passingScorePercent",
+          "passed",
+          "questions"
         ],
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "lessonId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "type": {
-            "$ref": "#/components/schemas/QuizType"
-          },
-          "difficulty": {
-            "$ref": "#/components/schemas/Difficulty"
-          },
-          "title": {
-            "type": "string"
-          },
-          "objective": {
-            "type": "string"
-          },
-          "questions": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "$ref": "#/components/schemas/QuizQuestionResponse"
-            }
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
+          "id": { "type": "string", "format": "uuid" },
+          "courseId": { "type": "string", "format": "uuid" },
+          "moduleId": { "type": "string", "format": "uuid", "nullable": true },
+          "lessonId": { "type": "string", "format": "uuid", "nullable": true },
+          "scope": { "type": "string", "enum": ["lesson", "module", "course"] },
+          "title": { "type": "string" },
+          "objective": { "type": "string" },
+          "passingScorePercent": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "passed": { "type": "boolean" },
+          "questions": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/QuizQuestionResponse" } }
         }
       },
       "QuizQuestionResponse": {
@@ -3141,99 +2883,64 @@
       },
       "QuizOptionResponse": {
         "type": "object",
-        "required": ["order", "text"],
-        "properties": {
-          "order": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "text": {
-            "type": "string"
-          }
-        }
+        "required": ["id", "text"],
+        "properties": { "id": { "type": "string" }, "text": { "type": "string" } }
       },
-      "QuizAnswerResponse": {
+      "SubmitQuizAttemptRequest": {
         "type": "object",
-        "required": ["answer", "answers"],
+        "description": "Une réponse pour chaque question du quiz.",
+        "required": ["answers"],
         "properties": {
-          "answer": {
-            "type": "string",
-            "nullable": true
-          },
           "answers": {
             "type": "array",
-            "items": {
-              "type": "string"
-            }
+            "minItems": 1,
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/QuizAnswerRequest" }
           }
         }
       },
-      "LessonSolutionsResponse": {
+      "QuizAnswerRequest": {
         "type": "object",
-        "required": ["lessonId", "exercises", "quizzes"],
+        "required": ["questionOrder", "selectedOptionIds"],
         "properties": {
-          "lessonId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "exercises": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ExerciseSolutionResponse"
-            }
-          },
-          "quizzes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/QuizSolutionResponse"
-            }
+          "questionOrder": { "type": "integer", "minimum": 1 },
+          "selectedOptionIds": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "maxLength": 100 } }
+        }
+      },
+      "QuizAttemptResponse": {
+        "type": "object",
+        "required": ["id", "quizId", "scorePercent", "passingScorePercent", "passed", "correctCount", "questions", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "quizId": { "type": "string", "format": "uuid" },
+          "scorePercent": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "passingScorePercent": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "passed": { "type": "boolean" },
+          "correctCount": { "type": "integer", "minimum": 0 },
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/QuizQuestionResultResponse" } },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "QuizQuestionResultResponse": {
+        "type": "object",
+        "required": ["order", "correct", "selectedOptionIds", "correctOptionIds", "explanation", "lessonToReview"],
+        "properties": {
+          "order": { "type": "integer", "minimum": 1 },
+          "correct": { "type": "boolean" },
+          "selectedOptionIds": { "type": "array", "items": { "type": "string" } },
+          "correctOptionIds": { "type": "array", "items": { "type": "string" } },
+          "explanation": { "type": "string" },
+          "lessonToReview": {
+            "allOf": [{ "$ref": "#/components/schemas/LessonReferenceResponse" }],
+            "nullable": true,
+            "description": "Leçon à revoir, pour un quiz de module ou le quiz final."
           }
         }
       },
-      "ExerciseSolutionResponse": {
+      "LessonReferenceResponse": {
         "type": "object",
-        "required": ["exerciseId", "correctionMarkdown"],
-        "properties": {
-          "exerciseId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "correctionMarkdown": {
-            "type": "string"
-          }
-        }
-      },
-      "QuizSolutionResponse": {
-        "type": "object",
-        "required": ["quizId", "questions"],
-        "properties": {
-          "quizId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "questions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/QuizQuestionSolutionResponse"
-            }
-          }
-        }
-      },
-      "QuizQuestionSolutionResponse": {
-        "type": "object",
-        "required": ["order", "answer", "correction"],
-        "properties": {
-          "order": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "answer": {
-            "$ref": "#/components/schemas/QuizAnswerResponse"
-          },
-          "correction": {
-            "type": "string"
-          }
-        }
+        "required": ["id", "title"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "title": { "type": "string" } }
       },
       "Language": {
         "type": "string",
@@ -3243,44 +2950,12 @@
         "type": "string",
         "enum": ["beginner", "intermediate", "advanced", "expert", "unknown"]
       },
-      "LessonType": {
-        "type": "string",
-        "enum": ["theory", "practice", "mixed", "quiz"]
-      },
-      "Difficulty": {
-        "type": "string",
-        "enum": ["beginner", "intermediate", "advanced"]
-      },
-      "ExerciseType": {
-        "type": "string",
-        "enum": [
-          "guided_lab",
-          "coding",
-          "debugging",
-          "configuration",
-          "scenario",
-          "written_answer",
-          "command_line",
-          "mixed"
-        ]
-      },
-      "QuizType": {
-        "type": "string",
-        "enum": [
-          "single_choice",
-          "multiple_choice",
-          "true_false",
-          "short_answer",
-          "mixed"
-        ]
-      },
       "QuizQuestionType": {
         "type": "string",
         "enum": [
           "single_choice",
           "multiple_choice",
-          "true_false",
-          "short_answer"
+          "true_false"
         ]
       },
       "PipelineStatus": {
@@ -3318,10 +2993,13 @@
       "JobKind": {
         "type": "string",
         "enum": [
-          "analysis",
+          "brief_questionnaire",
+          "brief_finalize",
           "architecture",
           "lesson_plan",
           "lesson_content",
+          "module_quiz",
+          "course_quiz",
           "module_content",
           "finalize_course"
         ]
@@ -3350,7 +3028,7 @@
       "TrackingModule": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "title", "order", "lessons"],
+        "required": ["id", "title", "order", "hasQuiz", "lessons"],
         "properties": {
           "id": {
             "type": "string",
@@ -3362,6 +3040,9 @@
           "order": {
             "type": "integer",
             "minimum": 0
+          },
+          "hasQuiz": {
+            "type": "boolean"
           },
           "lessons": {
             "type": "array",
@@ -3472,8 +3153,10 @@
           "createdAt",
           "completedAt",
           "isOutOfScope",
+          "requirementsStatus",
           "historyComplete",
           "contentComplete",
+          "hasCourseQuiz",
           "contentAvailability",
           "hasActiveWork",
           "reconciliation",
@@ -3523,10 +3206,18 @@
           "isOutOfScope": {
             "type": "boolean"
           },
+          "requirementsStatus": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["analyzing", "awaiting_answer", "finalizing", "ready_for_confirmation", "completed", "out_of_scope", "cancelled", "failed"]
+          },
           "historyComplete": {
             "type": "boolean"
           },
           "contentComplete": {
+            "type": "boolean"
+          },
+          "hasCourseQuiz": {
             "type": "boolean"
           },
           "contentAvailability": {

@@ -1,58 +1,53 @@
 package com.courseai.api.generation.service;
 
 import com.courseai.api.generation.config.GenerationProperties;
-import com.courseai.api.generation.repository.GenerationRepository;
+import com.courseai.api.generation.model.BriefOverrides;
 import com.courseai.api.generation.model.TargetBriefJson;
+import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import com.courseai.api.common.http.ApiException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static com.courseai.api.generation.model.GenerationJson.*;
 import static com.courseai.api.generation.model.GenerationModels.*;
 
+/**
+ * Collects the requirements of one request: a draft with at most one questionnaire, one submission, a finalization,
+ * then the confirmation of the learner. The bounds are frozen in the session when the request is created.
+ */
 @Service
 public class RequirementsWorkflow {
 
-    public static final class Expired extends ApiException {
-        Expired() {
-            super(HttpStatus.CONFLICT, "requirements_expired", "requirements collection has expired");
-        }
-    }
+    /** Option values the worker reserves for "no preference", see neutralOptions in the worker vocabulary. */
+    static final Set<String> NEUTRAL_OPTIONS = Set.of("no_preference", "unknown", "none");
 
     private final GenerationRepository repository;
-    private final GenerationProperties.Requirements limits;
+    private final JsonNode policy;
 
     RequirementsWorkflow(GenerationRepository repository, GenerationProperties properties) {
         this.repository = repository;
-        this.limits = properties.requirements();
+        var limits = properties.requirements();
+        this.policy = NODES.objectNode().put("maxRootQuestions", limits.maxRootQuestions())
+                .put("maxQuestions", limits.maxQuestions()).put("maxDependencyDepth", limits.maxDependencyDepth())
+                .put("maxOptionsPerQuestion", limits.maxOptionsPerQuestion())
+                .put("maxQuestionLength", limits.maxQuestionLength()).put("maxOptionLength", limits.maxOptionLength());
     }
 
     public void initialize(Request request) {
-        var id = UUID.randomUUID();
-        var now = Instant.now().toString();
-        var policy = NODES.objectNode().put("version", "v2").put("unlimitedCollection", !limits.limitsEnabled())
-                .put("maxForms", limits.maxForms()).put("maxQuestionsPerForm", limits.maxQuestionsPerForm())
-                .put("maxQuestionsTotal", limits.maxQuestionsTotal())
-                .put("maxRequiredQuestionsTotal", limits.maxRequiredQuestions())
-                .put("maxOptionalQuestionsTotal", limits.maxOptionalQuestions())
-                .put("maxAgentTurns", limits.maxAnalyses()).put("maxCollectionTime", limits.maxCollectionTime().toNanos())
-                .put("maxDependencyDepth", 2).put("maxOptionsPerQuestion", 5)
-                .put("maxQuestionLength", 300).put("maxOptionLength", 150).put("maxAnswerLength", 2000);
-        var data = NODES.objectNode().put("id", id.toString()).put("requestId", request.id().toString())
-                .put("version", 1).put("status", RequirementsStatus.collecting.name()).put("createdAt", now).put("updatedAt", now);
+        var data = NODES.objectNode();
         data.set("policy", policy);
-        data.set("usage", NODES.objectNode().put("startedAt", now).put("lastActivityAt", now));
-        data.set("draftBrief", NODES.objectNode());
-        repository.saveSession(new Session(id, request.id(), 1, RequirementsStatus.collecting, data));
+        repository.saveSession(new Session(UUID.randomUUID(), request.id(), 1, RequirementsStatus.analyzing, data));
     }
 
     public Session current(UUID request) {
@@ -63,27 +58,46 @@ public class RequirementsWorkflow {
         return session;
     }
 
+    /** Input of the brief computation that the session waits for. */
+    public JsonNode input(Request request, Kind kind) {
+        var data = current(request.id()).payload();
+        var input = NODES.objectNode().put("initialUserPrompt", request.prompt());
+        if (kind == Kind.brief_questionnaire) {
+            input.set("policy", field(data, "policy"));
+            return input;
+        }
+        for (var name : List.of("draftBrief", "questionnaire", "answers")) {
+            input.set(name, field(data, name));
+        }
+        return input;
+    }
+
+    /** Reports whether these answers were already accepted, for a client that repeats its submission. */
+    public boolean alreadySubmitted(Session session, Answers submission) {
+        return session.status() == RequirementsStatus.finalizing
+                && session.version() - 1 == submission.requirementsVersion()
+                && field(session.payload(), "answers").equals(answerNodes(submission.answers()));
+    }
+
+    /** Stores the only submission of the questionnaire. */
     public void submit(Session session, Answers submission) {
         requireVersion(session, submission.requirementsVersion());
-        var data = copy(session.payload());
-        var round = copy(field(data, "currentRound"));
-        if (session.status() != RequirementsStatus.awaiting_answer || !submission.roundId().toString().equals(value(round, "id"))) {
+        if (session.status() != RequirementsStatus.awaiting_answer) {
             throw ApiException.conflict("generation_not_awaiting_requirements", "questionnaire is no longer active");
         }
-        requireUnexpired(session);
+        var data = copy(session.payload());
         var answers = new HashMap<String, Answer>();
         for (var answer : submission.answers()) {
             if (answers.putIfAbsent(answer.questionId(), answer) != null) {
                 throw ApiException.badRequest("duplicate questionnaire answer");
             }
         }
-        var previous = array(data, "answers");
-        var usage = copy(field(data, "usage"));
-        var resolved = new HashMap<String, Answer>();
-        for (var question : array(round, "questions")) {
-            var key = value(question, "id");
-            var answer = answers.remove(key);
-            boolean visible = visible(question, resolved);
+        var accepted = new HashMap<String, Answer>();
+        var levels = new HashMap<String, String>();
+        for (var question : array(field(data, "questionnaire"), "questions")) {
+            var id = value(question, "id");
+            var answer = answers.remove(id);
+            boolean visible = visible(question, accepted);
             if (answer == null) {
                 if (visible && field(question, "required").asBoolean()) {
                     throw ApiException.badRequest("missing required questionnaire answer");
@@ -93,174 +107,119 @@ public class RequirementsWorkflow {
             if (!visible || !validAnswer(question, answer)) {
                 throw ApiException.badRequest("invalid questionnaire answer");
             }
-            resolved.put(key, answer);
-            previous.add(answerNode(submission.roundId(), answer));
+            accepted.put(id, answer);
+            if (answer.booleanValue() == null) {
+                array(question, "targetFields").forEach(path -> levels.put(path.asString(), answer.selectedValues().getFirst()));
+            }
         }
         if (!answers.isEmpty()) {
             throw ApiException.badRequest("unknown questionnaire answer");
         }
-        var now = Instant.now().toString();
-        round.put("status", "answered").put("answeredAt", now);
-        var rounds = array(data, "rounds");
-        rounds.set(rounds.size() - 1, round);
-        data.set("rounds", rounds);
-        data.set("currentRound", round);
-        data.set("answers", previous);
-        data.put("lastAnswerSubmittedAt", now);
-        usage.put("questionsAnswered", previous.size()).put("lastActivityAt", now);
-        data.set("usage", usage);
-        save(session, data, RequirementsStatus.collecting);
+        BriefOverrides.requireOrderedLevels(levels.get("currentLevel"), levels.get("targetLevel"));
+        data.set("answers", answerNodes(submission.answers()));
+        save(session, data, RequirementsStatus.finalizing);
     }
 
-    public JsonNode confirm(Session session, int version) {
-        requireVersion(session, version);
-        requireUnexpired(session);
+    public JsonNode confirm(Session session, Confirmation input) {
+        requireVersion(session, input.requirementsVersion());
         if (session.status() != RequirementsStatus.ready_for_confirmation) {
             throw ApiException.conflict("requirements_confirmation_required", "requirements are incomplete");
         }
         var data = copy(session.payload());
-        var brief = TargetBriefJson.confirmed(field(data, "draftBrief"), field(data, "assumptions"),
-                field(data, "conflicts"), Instant.now().toString());
-        data.put("stopReason", "user_confirmed");
-        finishUsage(data);
+        var now = Instant.now().toString();
+        var overrides = input.overrides() == null ? List.<BriefOverride>of() : input.overrides();
+        // The learner replaced these assumptions with a decision.
+        var corrected = overrides.stream().map(BriefOverride::fieldPath).toList();
+        var assumptions = NODES.arrayNode();
+        array(data, "assumptions").valueStream().filter(item -> !corrected.contains(value(item, "field")))
+                .forEach(assumptions::add);
+        var brief = TargetBriefJson.confirmed(field(data, "draftBrief"), assumptions, field(data, "conflicts"), now);
+        BriefOverrides.apply(brief, overrides, now);
         save(session, data, RequirementsStatus.completed);
         return brief;
     }
 
-    public RequirementsStatus apply(Request request, Session session, JsonNode output) {
-        if (session.status() != RequirementsStatus.collecting) {
-            throw new IllegalStateException("analysis result for a closed requirements turn");
-        }
-        var data = copy(session.payload());
-        var usage = copy(field(data, "usage"));
-        var policy = field(data, "policy");
-        var now = Instant.now().toString();
-        String decision = value(output, "decision");
-        if (!Set.of("ask_questions", "ready_for_confirmation", "out_of_scope").contains(decision)) {
-            throw new IllegalArgumentException("invalid analysis decision");
-        }
-        var analysisId = UUID.randomUUID();
-        int version = repository.latestAnalysis(request.id()).map(Analysis::version).orElse(0) + 1;
-        var analysis = NODES.objectNode().put("id", analysisId.toString()).put("requestId", request.id().toString())
-                .put("version", version).put("basedOnRequirementsVersion", session.version()).put("decision", decision)
-                .put("completedAt", now).put("promptVersion", value(output, "promptVersion"));
-        for (var field : Set.of("fieldsToClarify", "outOfScopeReason", "warningMessage", "proposedChanges")) {
-            analysis.set(field, orNull(field(output, field)));
-        }
-        var raw = field(output, "raw");
-        repository.saveAnalysis(request.id(), session.version(), new Analysis(analysisId, version, decision, analysis),
-                raw.isMissingNode() ? analysis : raw, value(output, "promptVersion"));
-        data.put("latestAnalysisId", analysisId.toString());
-        var update = field(output, "update");
-        data.set("draftBrief", TargetBriefJson.draft(field(data, "draftBrief"), field(update, "draftBrief"),
-                field(output, "proposedChanges"), now));
-        for (var key : Set.of("missingRequiredFields", "assumptions", "conflicts")) {
-            data.set(key, orNull(field(update, key)));
-        }
-        int agentTurns = field(usage, "agentTurns").asInt() + 1;
-        usage.put("agentTurns", agentTurns).put("lastActivityAt", now);
-        data.set("usage", usage);
-        if ("out_of_scope".equals(decision)) {
-            data.put("stopReason", "out_of_scope");
-            finishUsage(data);
-            save(session, data, RequirementsStatus.out_of_scope);
-            return RequirementsStatus.out_of_scope;
-        }
-        if ("ready_for_confirmation".equals(decision)) {
-            if (!array(update, "missingRequiredFields").isEmpty()
-                    || array(update, "conflicts").valueStream().anyMatch(c -> !field(c, "resolved").asBoolean())) {
-                throw new IllegalArgumentException("analysis cannot confirm an unresolved brief");
+    /** Applies the first computation: a questionnaire, a complete brief or a refusal. */
+    public RequirementsStatus applyQuestionnaire(Request request, Session session, JsonNode output) {
+        requireStatus(session, RequirementsStatus.analyzing);
+        var data = draft(request, session, output);
+        return switch (value(output, "decision")) {
+            case "ask_questions" -> {
+                var questions = array(field(output, "questionnaire"), "questions");
+                var ids = new HashSet<String>();
+                if (questions.isEmpty() || !questions.valueStream()
+                        .allMatch(question -> !value(question, "id").isBlank() && ids.add(value(question, "id")))) {
+                    throw new IllegalArgumentException("invalid questionnaire");
+                }
+                data.putObject("questionnaire").set("questions", questions);
+                yield save(session, data, RequirementsStatus.awaiting_answer);
             }
-            data.put("stopReason", "brief_complete");
-            save(session, data, RequirementsStatus.ready_for_confirmation);
-            return RequirementsStatus.ready_for_confirmation;
+            case "ready_for_confirmation" -> save(session, data, RequirementsStatus.ready_for_confirmation);
+            default -> save(session, data, RequirementsStatus.out_of_scope);
+        };
+    }
+
+    /** Applies the second computation. It never asks another question. */
+    public RequirementsStatus applyFinal(Request request, Session session, JsonNode output) {
+        requireStatus(session, RequirementsStatus.finalizing);
+        if ("ask_questions".equals(value(output, "decision"))) {
+            throw new IllegalArgumentException("the finalization cannot ask questions");
         }
-        var draft = field(output, "questionnaire");
-        var questions = array(draft, "questions");
-        var asked = array(data, "askedQuestionIds");
-        var rounds = array(data, "rounds");
-        int required = (int) questions.valueStream().filter(q -> field(q, "required").asBoolean()).count();
-        int optional = questions.size() - required;
-        if (!field(policy, "unlimitedCollection").asBoolean()) {
-            String reason = limitReached(policy, usage, questions.size(), required, optional);
-            if (reason != null) {
-                data.put("stopReason", reason);
-                finishUsage(data);
-                save(session, data, RequirementsStatus.exhausted);
-                return RequirementsStatus.exhausted;
-            }
-        }
-        var id = UUID.randomUUID().toString();
-        var round = NODES.objectNode().put("id", id).put("requestId", request.id().toString())
-                .put("sourceAnalysisId", analysisId.toString()).put("sequence", rounds.size() + 1)
-                .put("version", field(draft, "version").asInt()).put("status", "awaiting_answer")
-                .put("createdAt", now).put("promptVersion", value(draft, "promptVersion"))
-                .put("rawOutput", value(draft, "rawOutput"));
-        var seen = new HashSet<>(strings(asked));
-        if (questions.isEmpty()) {
-            throw new IllegalArgumentException("analysis did not provide a questionnaire");
-        }
-        for (var question : questions) {
-            var questionId = value(question, "id");
-            if (questionId.isBlank() || !seen.add(questionId)) {
-                throw new IllegalArgumentException("invalid or duplicate questionnaire question");
-            }
-            asked.add(questionId);
-        }
-        round.set("questions", questions);
-        rounds.add(round);
-        data.set("rounds", rounds);
-        data.set("currentRound", round);
-        data.set("askedQuestionIds", asked);
-        usage.put("formsGenerated", rounds.size()).put("questionsGenerated", asked.size())
-                .put("requiredGenerated", field(usage, "requiredGenerated").asInt() + required)
-                .put("optionalGenerated", field(usage, "optionalGenerated").asInt() + optional);
-        save(session, data, RequirementsStatus.awaiting_answer);
-        return RequirementsStatus.awaiting_answer;
+        var data = draft(request, session, output);
+        return save(session, data, "out_of_scope".equals(value(output, "decision"))
+                ? RequirementsStatus.out_of_scope : RequirementsStatus.ready_for_confirmation);
     }
 
     public void fail(Session session) {
+        save(session, copy(session.payload()), RequirementsStatus.failed);
+    }
+
+    public void cancel(Session session) {
+        save(session, copy(session.payload()), RequirementsStatus.cancelled);
+    }
+
+    /** Resumes a failed collection where it stopped and returns the computation to run. */
+    public Kind reopen(Session session) {
+        boolean answered = field(session.payload(), "answers") instanceof ArrayNode;
+        save(session, copy(session.payload()), answered ? RequirementsStatus.finalizing : RequirementsStatus.analyzing);
+        return answered ? Kind.brief_finalize : Kind.brief_questionnaire;
+    }
+
+    /** Records the analysis and returns the session document with its new draft. */
+    private ObjectNode draft(Request request, Session session, JsonNode output) {
+        var decision = value(output, "decision");
+        if (!Set.of("ask_questions", "ready_for_confirmation", "out_of_scope").contains(decision)) {
+            throw new IllegalArgumentException("invalid analysis decision");
+        }
+        var conflicts = array(output, "conflicts");
+        if ("ready_for_confirmation".equals(decision)
+                && conflicts.valueStream().anyMatch(conflict -> !field(conflict, "resolved").asBoolean())) {
+            throw new IllegalArgumentException("analysis cannot confirm an unresolved brief");
+        }
+        int version = repository.latestAnalysis(request.id()).map(Analysis::version).orElse(0) + 1;
+        var analysis = NODES.objectNode();
+        for (var name : List.of("outOfScopeReason", "warningMessage")) {
+            analysis.set(name, orNull(field(output, name)));
+        }
+        repository.saveAnalysis(request.id(), session.version(), new Analysis(UUID.randomUUID(), version, decision, analysis),
+                orNull(field(output, "raw")), value(output, "promptVersion"));
         var data = copy(session.payload());
-        finishUsage(data);
-        save(session, data, RequirementsStatus.failed);
+        data.set("draftBrief", TargetBriefJson.draft(field(data, "draftBrief"), field(output, "draftBrief"),
+                field(output, "deductions"), Instant.now().toString()));
+        data.set("assumptions", array(output, "assumptions"));
+        data.set("conflicts", conflicts);
+        return data;
     }
 
-    public void reopen(Session session) {
-        var data = copy(session.payload());
-        var usage = copy(field(data, "usage"));
-        usage.remove("completedAt");
-        data.set("usage", usage);
-        data.remove("stopReason");
-        save(session, data, RequirementsStatus.collecting);
+    private RequirementsStatus save(Session session, ObjectNode data, RequirementsStatus status) {
+        repository.saveSession(new Session(session.id(), session.requestId(), session.version() + 1, status, data));
+        return status;
     }
 
-    private String limitReached(JsonNode policy, JsonNode usage, int questions, int required, int optional) {
-        if (field(usage, "agentTurns").asInt() >= field(policy, "maxAgentTurns").asInt()) {
-            return "max_agent_turns_reached";
+    private static void requireStatus(Session session, RequirementsStatus status) {
+        if (session.status() != status) {
+            throw new IllegalStateException("brief result for a session that is " + session.status());
         }
-        if (field(usage, "formsGenerated").asInt() >= field(policy, "maxForms").asInt()) {
-            return "max_forms_reached";
-        }
-        if (questions > field(policy, "maxQuestionsPerForm").asInt()
-                || questions + field(usage, "questionsGenerated").asInt() > field(policy, "maxQuestionsTotal").asInt()
-                || required + field(usage, "requiredGenerated").asInt() > field(policy, "maxRequiredQuestionsTotal").asInt()
-                || optional + field(usage, "optionalGenerated").asInt() > field(policy, "maxOptionalQuestionsTotal").asInt()) {
-            return "max_questions_reached";
-        }
-        return null;
-    }
-
-    private void save(Session session, ObjectNode data, RequirementsStatus status) {
-        int version = session.version() + 1;
-        data.put("version", version).put("status", status.name()).put("updatedAt", Instant.now().toString());
-        repository.saveSession(new Session(session.id(), session.requestId(), version, status, data));
-    }
-
-    private static void finishUsage(ObjectNode data) {
-        var usage = copy(field(data, "usage"));
-        var now = Instant.now().toString();
-        usage.put("completedAt", now).put("lastActivityAt", now);
-        data.set("usage", usage);
     }
 
     private static void requireVersion(Session session, int version) {
@@ -269,30 +228,7 @@ public class RequirementsWorkflow {
         }
     }
 
-    private void requireUnexpired(Session session) {
-        var policy = field(session.payload(), "policy");
-        var usage = field(session.payload(), "usage");
-        if (!field(policy, "unlimitedCollection").asBoolean()
-                && Instant.now().isAfter(Instant.parse(value(usage, "startedAt"))
-                        .plusNanos(field(policy, "maxCollectionTime").asLong()))) {
-            var data = copy(session.payload());
-            var round = copy(field(data, "currentRound"));
-            if ("awaiting_answer".equals(value(round, "status"))) {
-                var rounds = array(data, "rounds");
-                round.put("status", "expired");
-                rounds.set(rounds.size() - 1, round);
-                data.set("rounds", rounds);
-                data.set("currentRound", round);
-            }
-            data.put("stopReason", "timeout");
-            finishUsage(data);
-            save(session, data, RequirementsStatus.exhausted);
-            repository.transition(session.requestId(), PipelineStatus.failed, "requirements", "requirements collection has expired");
-            throw new Expired();
-        }
-    }
-
-    private static boolean visible(JsonNode question, java.util.Map<String, Answer> answers) {
+    private static boolean visible(JsonNode question, Map<String, Answer> answers) {
         var condition = field(question, "dependsOn");
         if (condition.isMissingNode() || condition.isNull()) {
             return true;
@@ -302,41 +238,34 @@ public class RequirementsWorkflow {
             return false;
         }
         var allowed = strings(array(condition, "allowedValues"));
-        return previous.selectedValues() != null && previous.selectedValues().stream().anyMatch(allowed::contains)
-                || previous.booleanValue() != null && allowed.contains(previous.booleanValue().toString());
+        return previous.booleanValue() != null ? allowed.contains(previous.booleanValue().toString())
+                : previous.selectedValues().stream().anyMatch(allowed::contains);
     }
 
     private static boolean validAnswer(JsonNode question, Answer answer) {
-        var selected = answer.selectedValues();
-        int populated = (selected != null && !selected.isEmpty() ? 1 : 0) + (answer.text() != null ? 1 : 0)
-                + (answer.number() != null ? 1 : 0) + (answer.durationMinutes() != null ? 1 : 0)
-                + (answer.booleanValue() != null ? 1 : 0);
-        if (populated != 1) {
-            return false;
+        var selected = answer.selectedValues() == null ? List.<String>of() : answer.selectedValues();
+        var type = value(question, "type");
+        if ("boolean".equals(type)) {
+            return answer.booleanValue() != null && selected.isEmpty();
         }
-        return switch (value(question, "type")) {
-            case "single_choice", "multi_choice" -> selected != null && !selected.isEmpty()
-                    && selected.size() <= Math.max(1, field(question, "maxAnswers").asInt())
-                    && new HashSet<>(selected).size() == selected.size()
-                    && selected.stream().allMatch(item -> array(question, "options").valueStream()
-                            .anyMatch(option -> value(option, "value").equals(item)));
-            case "free_text" -> answer.text() != null && !answer.text().isBlank()
-                    && answer.text().strip().length() <= field(question, "maxLength").asInt(2000);
-            case "duration" -> answer.durationMinutes() != null && answer.durationMinutes() > 0;
-            case "number" -> answer.number() != null;
-            case "boolean" -> answer.booleanValue() != null;
-            default -> false;
-        };
+        var options = array(question, "options").valueStream().map(option -> value(option, "value")).toList();
+        int maximum = "single_choice".equals(type) ? 1 : field(question, "maxAnswers").asInt();
+        return answer.booleanValue() == null && !selected.isEmpty()
+                && selected.size() <= (maximum > 0 ? maximum : options.size())
+                && new HashSet<>(selected).size() == selected.size() && options.containsAll(selected)
+                && (selected.size() == 1 || selected.stream().noneMatch(NEUTRAL_OPTIONS::contains));
     }
 
-    private static ObjectNode answerNode(UUID round, Answer answer) {
-        var data = NODES.objectNode().put("roundId", round.toString()).put("questionId", answer.questionId());
-        var values = data.putArray("selectedValues");
-        if (answer.selectedValues() != null) {
-            answer.selectedValues().forEach(values::add);
+    private static ArrayNode answerNodes(List<Answer> answers) {
+        var result = NODES.arrayNode();
+        for (var answer : answers) {
+            var node = result.addObject().put("questionId", answer.questionId());
+            var values = node.putArray("selectedValues");
+            if (answer.selectedValues() != null) {
+                answer.selectedValues().forEach(values::add);
+            }
+            node.put("boolean", answer.booleanValue());
         }
-        data.put("text", answer.text()).put("number", answer.number()).put("durationMinutes", answer.durationMinutes())
-                .put("boolean", answer.booleanValue());
-        return data;
+        return result;
     }
 }

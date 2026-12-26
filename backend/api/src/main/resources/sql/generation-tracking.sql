@@ -4,13 +4,15 @@ SELECT jsonb_build_object(
   'pipelineStatus', r.pipeline_status, 'title', COALESCE(c.title, r.confirmed_brief->>'title', ''),
   'courseId', c.id, 'createdAt', r.created_at,
   'completedAt', r.completed_at,
-  'isOutOfScope', (COALESCE(rs.status, 'collecting') = 'out_of_scope'), 'historyComplete', r.history_complete,
+  'isOutOfScope', (COALESCE(rs.status, '') = 'out_of_scope'), 'requirementsStatus', rs.status, 'historyComplete', r.history_complete,
   'contentComplete', COALESCE(cs.content_complete, false),
+  'hasCourseQuiz', EXISTS (SELECT 1 FROM quizzes q WHERE q.course_id = c.id AND q.scope = 'course'),
   'modules', COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'id', m.id, 'title', m.title, 'order', m.module_order,
+    'hasQuiz', EXISTS (SELECT 1 FROM quizzes q WHERE q.module_id = m.id),
     'lessons', COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'id', l.id, 'title', l.title, 'order', l.lesson_order,
-      'hasContent', lesson_has_content(l.id, l.content_markdown)
+      'hasContent', lesson_has_content(l.content_mdx)
     ) ORDER BY l.lesson_order) FROM lessons l WHERE l.module_id = m.id), '[]'::jsonb)
   ) ORDER BY m.module_order) FROM modules m WHERE m.course_id = c.id), '[]'::jsonb),
   'operations', COALESCE((SELECT jsonb_agg(jsonb_build_object(

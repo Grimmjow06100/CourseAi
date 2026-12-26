@@ -1,0 +1,91 @@
+Le terminal ne montre pas de dossiers à cliquer : il faut lui demander où l'on est. Deux commandes suffisent pour se repérer, et une troisième pour chercher un fichier.
+
+## Savoir où l'on est
+
+La commande `pwd` affiche le répertoire courant, et `ls` liste ses entrées.
+
+```terminal
+$ pwd
+/home/samira/projets
+$ ls
+notes.txt  scripts
+```
+
+<Callout type="tip" title="Un repère fiable">
+
+En cas de doute, lance `pwd` avant une commande qui modifie des fichiers.
+
+</Callout>
+
+| Chemin | Départ |
+| --- | --- |
+| `/home/samira` | la racine du système |
+| `scripts/run.sh` | le répertoire courant |
+
+<Tabs>
+
+<Tab label="Linux">
+
+```bash
+ls --color=auto
+```
+
+</Tab>
+
+<Tab label="macOS">
+
+```bash
+ls -G
+```
+
+</Tab>
+
+</Tabs>
+
+## Chercher un fichier
+
+```mermaid
+flowchart LR
+  A[Répertoire courant] --> B{notes.txt ?}
+  B -->|oui| C[Chemin affiché]
+  B -->|non| D[Sous-répertoire suivant]
+```
+
+<Steps>
+
+<Step title="Choisir le point de départ">
+
+Le point `.` désigne le répertoire courant.
+
+</Step>
+
+<Step title="Lancer la recherche">
+
+```bash
+find . -name notes.txt
+```
+
+</Step>
+
+</Steps>
+
+<Exercise title="Retrouver notes.txt" level="easy">
+
+Affiche le répertoire courant, puis cherche `notes.txt`.
+
+<Reveal title="Voir la solution">
+
+```bash
+pwd
+find . -name notes.txt
+```
+
+</Reveal>
+
+</Exercise>
+
+<CheckPoint question="Pourquoi find peut-elle être lente depuis la racine ?">
+
+Elle parcourt alors tous les répertoires du système.
+
+</CheckPoint>

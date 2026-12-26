@@ -49,27 +49,30 @@ test('runs the complete mock chat without sending API requests', async ({ page }
   await transcript.getByRole('button', { name: 'Continuer', exact: true }).click()
   await transcript.getByRole('radio', { name: 'Oui', exact: true }).click()
   await transcript.getByRole('button', { name: 'Continuer', exact: true }).click()
-  await expect(transcript.getByText('Quel projet aimerais-tu réaliser ?', { exact: true })).toBeVisible()
+  const usage = transcript.getByText('Dans quelles situations vas-tu t’en servir ?', { exact: true })
+  await expect(usage).toBeVisible()
+  const local = transcript.getByRole('checkbox', { name: 'Développer en local' })
+  await local.press('Space')
+  await expect(local).toBeChecked()
+  await transcript.getByRole('checkbox', { name: 'Déployer en production' }).click()
+  await expect(transcript.getByRole('checkbox', { name: 'Diagnostiquer des pannes' })).toBeDisabled()
+  await transcript.getByRole('checkbox', { name: 'Sans préférence' }).click()
+  await expect(local).not.toBeChecked()
   await transcript.getByRole('button', { name: 'Revenir', exact: true }).click()
   await expect(transcript.getByRole('radio', { name: 'Oui', exact: true })).toBeChecked()
   await transcript.getByRole('radio', { name: 'Non', exact: true }).click()
   await transcript.getByRole('button', { name: 'Continuer', exact: true }).click()
-  await expect(transcript.getByText('Quel projet aimerais-tu réaliser ?', { exact: true })).toHaveCount(0)
-  await transcript.getByRole('button', { name: 'Envoyer mes réponses' }).click()
-
-  const exercises = transcript.getByRole('checkbox', { name: 'Exercices guidés' })
-  await exercises.press('Space')
-  await expect(exercises).toBeChecked()
-  await transcript.getByRole('checkbox', { name: 'Quiz rapides' }).click()
-  await expect(transcript.getByRole('checkbox', { name: 'Projet concret' })).toBeDisabled()
-  await transcript.getByRole('button', { name: 'Continuer', exact: true }).click()
-  await transcript.getByRole('spinbutton', { name: 'Durée en minutes' }).fill('45')
-  await transcript.getByRole('button', { name: 'Continuer', exact: true }).click()
+  await expect(usage).toHaveCount(0)
   await transcript.getByRole('button', { name: 'Passer' }).click()
   await transcript.getByRole('button', { name: 'Envoyer mes réponses' }).click()
 
-  await expect(transcript.getByRole('region', { name: 'Brief de formation' })).toBeVisible()
-  await expect(transcript.getByText('45 min', { exact: true }).last()).toBeVisible()
+  const brief = transcript.getByRole('region', { name: 'Brief de formation' })
+  await expect(brief).toBeVisible()
+  await expect(brief.getByText('ta réponse', { exact: true }).first()).toBeVisible()
+  await brief.getByRole('combobox', { name: 'Langue' }).selectOption('en')
+  await expect(brief.getByText('modifié par toi', { exact: true })).toBeVisible()
+  const briefAccessibility = await new AxeBuilder({ page }).analyze()
+  expect(briefAccessibility.violations).toEqual([])
   await transcript.getByRole('button', { name: 'Valider et lancer la génération' }).click()
   await expect(transcript.getByRole('region', { name: 'Aperçu de la formation' })).toBeVisible()
   await expect(transcript.getByText(/^Brief proposé/)).toContainText('Docker en pratique')
@@ -116,4 +119,80 @@ test('follows the system until a theme is selected and restores that choice on r
   await expect(root).toHaveCSS('color-scheme', 'dark')
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(root).toHaveCSS('color-scheme', 'light')
+})
+
+test('cancels a request before the brief is confirmed', async ({ page }) => {
+  await page.goto('/playground')
+  const prompt = page.getByRole('textbox', { name: 'Ta demande de formation' })
+  await prompt.fill('Apprendre Git')
+  await prompt.press('Enter')
+  await expect(page.getByRole('radio', { name: 'Je débute' })).toBeVisible()
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click()
+
+  await expect(page.getByText('La demande est annulée.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Annuler', exact: true })).toHaveCount(0)
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`reads every lesson component in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/playground')
+    await page.getByRole('button', { name: 'Lecteur', exact: true }).click()
+
+    for (const lesson of [
+      'Comprendre les droits Linux',
+      'Créer un index utile',
+      'Gérer les erreurs en Go',
+      'Configurer les sondes Kubernetes',
+    ]) {
+      await page.getByRole('button', { name: lesson }).click()
+      await expect(page.getByRole('heading', { level: 1, name: lesson })).toBeVisible()
+      if (lesson.includes('Kubernetes')) {
+        await expect(page.getByRole('img', { name: 'Diagramme' }).locator('svg')).toBeVisible()
+      }
+      for (const trigger of await page.getByRole('button', { name: /^Voir |^Pourquoi / }).all()) {
+        await trigger.click()
+      }
+      const accessibility = await new AxeBuilder({ page }).analyze()
+      expect(accessibility.violations).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    }
+  })
+}
+
+test('fails then passes a quiz, which unlocks the next one', async ({ page }) => {
+  await page.goto('/playground')
+  await page.getByRole('button', { name: 'Lecteur', exact: true }).click()
+  const outline = page.getByRole('navigation', { name: 'Sommaire de la formation' })
+  const moduleQuiz = outline.getByRole('button', { name: /^Quiz du module/ }).first()
+  await expect(moduleQuiz).toBeDisabled()
+
+  const submit = page.getByRole('button', { name: 'Valider mes réponses' })
+  await page.getByRole('button', { name: 'Passer le quiz de la leçon' }).click()
+  await page.getByRole('radio', { name: 'ls -l deploy.sh' }).click()
+  await page.getByRole('radio', { name: 'Faux' }).click()
+  await expect(submit).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Lire' }).click()
+  await submit.click()
+  await expect(page.getByRole('heading', { name: 'Pas encore réussi : 33 %' })).toBeFocused()
+  await expect(page.getByText('Le tiret à la place du w retire l’écriture.')).toBeVisible()
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+
+  await page.getByRole('button', { name: 'Refaire le quiz' }).click()
+  await page.getByRole('radio', { name: 'chmod u+x deploy.sh' }).click()
+  await page.getByRole('radio', { name: 'Faux' }).click()
+  await page.getByRole('checkbox', { name: 'Lire' }).click()
+  await page.getByRole('checkbox', { name: 'Exécuter' }).click()
+  await submit.click()
+  await expect(page.getByRole('heading', { name: 'Quiz réussi : 100 %' })).toBeVisible()
+  await expect(outline.getByText('14 % terminé')).toBeVisible()
+  await expect(moduleQuiz).toBeDisabled()
+
+  await outline.getByRole('button', { name: /Créer un index utile/ }).click()
+  await page.getByRole('button', { name: 'Passer le quiz de la leçon' }).click()
+  await page.getByRole('radio', { name: 'Vrai' }).click()
+  await page.getByRole('radio', { name: 'Toute la table est lue' }).click()
+  await page.getByRole('radio', { name: 'Mesurer la requête' }).click()
+  await submit.click()
+  await expect(moduleQuiz).toBeEnabled()
 })

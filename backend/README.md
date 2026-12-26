@@ -9,8 +9,8 @@ dans une file SQS. Le worker publie un résultat dans une deuxième file.
 
 | Composant | Responsabilité |
 | --- | --- |
-| [API Java 25](api/) | Contrôleurs MVC, services métier, repositories PostgreSQL, Cognito, outbox et consommateur de résultats. |
-| [Worker Go](workers/) | Calcul du questionnaire, de l’architecture, des plans de leçons et de leur contenu. |
+| [API Java 25](api/) | Contrôleurs MVC, services métier, repositories PostgreSQL, Cognito, quiz et progression, outbox et consommateur de résultats. |
+| [Worker Go](workers/) | Calcul du questionnaire, du brief, de l’architecture, des plans, des leçons MDX et des quiz. |
 | [Contrat HTTP](api/src/main/resources/static/openapi.json) | Source de la documentation et des types React. |
 | [Flyway](api/src/main/resources/db/migration/) | Historique des migrations PostgreSQL et propriété du schéma. |
 | [Infrastructure locale](infrastructure/) | Variables PostgreSQL du Compose, scripts de sauvegarde et collecte OTLP locale. |
@@ -55,16 +55,56 @@ s’écrivent comme des mots (`requestId`, `referenceUrl`). Les types Go échang
 déclarent ces noms par un tag `json`, et l’API les lit sans conversion. Les
 tables et colonnes SQL restent en snake_case. Des tests Go et Java vérifient
 ces noms des deux côtés. L’API et le worker se déploient ensemble quand un nom
-change. Le worker refuse une
-analyse dont le brouillon ne respecte pas les règles du domaine. Il refuse
-aussi un brief proposé à la confirmation s’il est incomplet, puis une
-architecture sans brief confirmé et complet. Spring possède `version`,
+change.
+
+## Parcours de génération
+
+| Étape | Job | Résultat |
+| --- | --- | --- |
+| Analyse du prompt | `brief_questionnaire` | Un questionnaire, un brief prêt à confirmer ou un refus hors sujet. |
+| Finalisation | `brief_finalize` | Le brief complet, à partir des réponses. |
+| Architecture | `architecture` | Modules de la formation, après confirmation. |
+| Plans | `lesson_plan` | Leçons d’un module. |
+| Leçons | `lesson_content` | Leçon MDX, points à retenir et quiz de la leçon. |
+| Quiz | `module_quiz`, `course_quiz` | Quiz d’un module écrit, puis quiz final. |
+
+**Questionnaire.** Une demande reçoit au plus un questionnaire, avec des
+questions fermées et des questions dépendantes. L’utilisateur répond une
+seule fois. Spring envoie les bornes (`REQUIREMENTS_MAX_*`) dans la commande
+et le worker refuse un questionnaire qui les dépasse, avec
+`invalid_model_output`. Spring vérifie ensuite les réponses : question
+visible, option existante, réponse obligatoire et option neutre seule. Il n’y
+a pas de délai de réponse. `POST /api/generations/{requestID}/requirements/cancel`
+abandonne une demande non confirmée.
+
+**Brief.** À la confirmation, l’utilisateur peut corriger les champs fermés
+avec `overrides`. Le titre n’est pas modifiable. Spring possède `version`,
 `confirmedAt` et `resolution` : il numérote les brouillons, construit
-`resolution.evidence` à partir des propositions de l’analyse et fige
-hypothèses, conflits et confirmation à la validation. Les vocabulaires
-fermés et les chemins de champ viennent de
+`resolution.evidence` et fige hypothèses, conflits et confirmation. Le worker
+refuse un brief incomplet et une architecture sans brief confirmé. Les
+vocabulaires fermés et les chemins de champ viennent de
 `workers/internal/domain/brief/vocabulary.go`. Un test Go les compare au
 contrat OpenAPI.
+
+**Leçons.** Le contenu est du MDX restreint : Markdown et composants du
+catalogue, sans import, expression ni HTML. Le worker normalise la leçon puis
+la valide. En cas de refus, il renvoie les erreurs au modèle une seule fois,
+puis le job échoue sans relance automatique. Le catalogue est versionné dans `mdx_catalog_versions`. Une version
+activée ne change plus et chaque leçon garde la version avec laquelle elle a
+été écrite. `GET /api/mdx-catalog/{version}` la donne au frontend. Les cas
+valides et invalides de `workers/internal/domain/course/testdata/mdx/` servent
+aux tests Go et frontend.
+
+Le compteur `courseai.lesson_mdx.validations` donne le taux de leçons valides
+après normalisation : `outcome` vaut `valid_raw`, `valid_normalized` ou
+`invalid`.
+
+**Quiz et progression.** Spring corrige les quiz. Il faut 80 % de bonnes
+réponses et les tentatives sont illimitées sur le même quiz. Les réponses et
+les explications ne sont renvoyées qu’après une tentative. Un quiz verrouillé
+répond 409 : le quiz final reste fermé tant que les quiz précédents ne sont
+pas réussis. Les variables `QUIZ_*_MIN_QUESTIONS` et `QUIZ_*_MAX_QUESTIONS`
+fixent le nombre de questions générées.
 
 ## Configuration locale
 
@@ -91,8 +131,9 @@ aux clients SQS. Le worker lit `OPENAI_API_KEY` et `OPENAI_MODEL` dans
 Démarrer ensuite le frontend en suivant son [guide](../frontend/README.md).
 Le fournisseur LLM est câblé dans `newLLMProvider`
 (`workers/cmd/worker/app.go`). Pour travailler sans appel OpenAI, y renvoyer
-`mockllm.Provider{}` : il génère un parcours Linux qui passe par une
-question, la confirmation du brief et le contenu du cours. Les deux
+`mockllm.Provider{}` : il génère un parcours Linux avec questionnaire,
+brief, leçons MDX et quiz. Un prompt contenant « sans question » passe
+directement à la confirmation du brief. Les deux
 processus peuvent s’exécuter avec `-QueueName` identique pour isoler un
 autre environnement local.
 
@@ -128,6 +169,12 @@ des colonnes inutilisées et leurs données. V026 reconstruit
 (`lessons_generating`, `content_generating`, `completed`, `failed`,
 `partial`) ; les cours restés sur un ancien statut passent à l’étape
 courante la plus proche.
+
+**V027 supprime toutes les demandes de génération et leurs formations.** Le
+questionnaire, le brief et les jobs changent de forme et le projet repart de
+bases vides. V028 crée les quiz et leurs tentatives, V029 le catalogue MDX et
+V030 retire les anciens exercices et quiz. Sauvegarder la base avant ces
+migrations si son contenu compte.
 
 L’API purge elle-même l’historique de génération, toutes les heures et
 par lots : événements publics (90 jours), outbox publiée (7 jours), inbox

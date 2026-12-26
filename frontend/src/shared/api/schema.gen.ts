@@ -127,7 +127,7 @@ export interface paths {
         put?: never;
         /**
          * Soumettre les reponses au questionnaire actif
-         * @description Valide les reponses contre le round et la version persistes, puis enfile un nouveau job d'analyse. Cette operation ne confirme pas le brief et ne genere pas encore l'architecture.
+         * @description Valide l'unique soumission du questionnaire contre la version persistée, puis enfile la finalisation du brief. Répéter la même soumission renvoie le même job. Cette opération ne confirme pas le brief.
          */
         post: operations["submitGenerationRequirementsAnswers"];
         delete?: never;
@@ -147,9 +147,29 @@ export interface paths {
         put?: never;
         /**
          * Confirmer le brief de formation
-         * @description Confirme exactement la version courante du brief puis enfile le job d'architecture. Une version obsolete est rejetee avec 409.
+         * @description Confirme exactement la version courante du brief, avec les corrections éventuelles de ses champs fermés, puis enfile le job d'architecture. Une version obsolète est rejetée avec 409.
          */
         post: operations["confirmGenerationRequirements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/generations/{requestID}/requirements/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abandonner une demande avant sa confirmation
+         * @description Arrête le calcul en cours et clôt définitivement la demande. Répéter l'annulation ne change rien. Une demande confirmée ou déjà arrêtée est refusée avec 409.
+         */
+        post: operations["cancelGenerationRequirements"];
         delete?: never;
         options?: never;
         head?: never;
@@ -440,7 +460,7 @@ export interface paths {
         };
         /**
          * Récupérer une leçon complète
-         * @description Retourne le Markdown, les exercices structurés et les quiz de la leçon.
+         * @description Retourne le MDX restreint de la leçon, la version du catalogue de composants à utiliser pour l'afficher et l'identifiant de son quiz.
          */
         get: operations["getLesson"];
         put?: never;
@@ -451,7 +471,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/lessons/{lessonID}/complete": {
+    "/api/quizzes/{quizID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Récupérer un quiz sans ses réponses
+         * @description L'ordre des options change à chaque lecture : ne pas recharger le quiz pendant une tentative. Un quiz de module ou final encore verrouillé est refusé avec 409 et le code quiz_locked.
+         */
+        get: operations["getQuiz"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quizzes/{quizID}/attempts": {
         parameters: {
             query?: never;
             header?: never;
@@ -461,17 +501,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Marquer une leçon comme terminée
-         * @description Marque la leçon comme terminée si son contenu a été généré. La complétion d'un module et d'une formation est dérivée de celle de toutes leurs leçons.
+         * Corriger une tentative
+         * @description Corrige toutes les réponses côté serveur et enregistre la tentative. Le quiz est réussi à partir de 80 %. Les tentatives sont illimitées et un quiz réussi le reste.
          */
-        post: operations["completeLesson"];
+        post: operations["submitQuizAttempt"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/lessons/{lessonID}/solutions": {
+    "/api/mdx-catalog/{version}": {
         parameters: {
             query?: never;
             header?: never;
@@ -479,10 +519,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Révéler les solutions d'une leçon
-         * @description Retourne explicitement les corrections des exercices et les réponses des quiz. Les endpoints ordinaires n'exposent jamais ces données.
+         * Récupérer une version du catalogue de composants MDX
+         * @description Une version publiée ne change jamais : la réponse peut être gardée en cache un an.
          */
-        get: operations["getLessonSolutions"];
+        get: operations["getMdxCatalog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -500,7 +540,7 @@ export interface paths {
         };
         /**
          * Suivi cohérent et léger de la génération
-         * @description Projection des opérations courantes, modules et leçons sans contenu Markdown, solutions ni diagnostics internes. Lecture sans effet de bord. Mise à jour recommandée toutes les deux secondes seulement pendant le travail actif.
+         * @description Projection des opérations courantes, modules et leçons sans contenu MDX, questions ni diagnostics internes. Lecture sans effet de bord. Mise à jour recommandée toutes les deux secondes seulement pendant le travail actif.
          */
         get: operations["getGenerationTracking"];
         put?: never;
@@ -595,21 +635,24 @@ export interface components {
             prompt: string;
         };
         SubmitRequirementsAnswersRequest: {
-            /** Format: uuid */
-            roundId: string;
             requirementsVersion: number;
             answers: components["schemas"]["QuestionnaireAnswerRequest"][];
         };
         ConfirmRequirementsRequest: {
             requirementsVersion: number;
+            overrides?: components["schemas"]["BriefOverrideRequest"][];
         };
+        /** @description Correction d'un champ fermé du brief. Les champs rédigés, titre compris, ne sont pas modifiables. */
+        BriefOverrideRequest: {
+            /** @enum {string} */
+            fieldPath: "currentLevel" | "targetLevel" | "language" | "scope.depth" | "scope.requiredTechnologies" | "scope.forbiddenTechnologies";
+            /** @description Niveau, langue ou profondeur : une valeur du vocabulaire. Technologies exigées : la liste complète. Technologies exclues : la liste complète de noms. */
+            value: string | components["schemas"]["TechnologyRequirementResponse"][] | string[];
+        };
+        /** @description selectedValues pour une question à choix, boolean pour une question oui ou non. */
         QuestionnaireAnswerRequest: {
             questionId: string;
             selectedValues?: string[];
-            text?: string | null;
-            /** Format: int64 */
-            number?: number | null;
-            durationMinutes?: number | null;
             boolean?: boolean | null;
         };
         GenerationStartedResponse: {
@@ -644,7 +687,7 @@ export interface components {
             title: string;
             pipelineStatus: components["schemas"]["PipelineStatus"];
             /** @enum {string} */
-            requirementsStatus: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "failed";
+            requirementsStatus: "analyzing" | "awaiting_answer" | "finalizing" | "ready_for_confirmation" | "completed" | "out_of_scope" | "cancelled" | "failed";
             courseStatus: components["schemas"]["CourseStatus"] | null;
             currentStep: string | null;
             isOutOfScope: boolean;
@@ -720,21 +763,18 @@ export interface components {
             version: number;
             /** @enum {string} */
             decision: "ask_questions" | "ready_for_confirmation" | "out_of_scope";
-            fieldsToClarify: string[];
             outOfScopeReason: string | null;
             warningMessage: string | null;
         };
         RequirementsCollectionResponse: {
-            /** @enum {string|null} */
-            stopReason: "brief_complete" | "user_confirmed" | "out_of_scope" | "max_forms_reached" | "max_questions_reached" | "max_agent_turns_reached" | "timeout" | "unresolved_conflict" | "user_cancelled" | null;
             version: number;
             /** @enum {string} */
-            status: "collecting" | "awaiting_answer" | "ready_for_confirmation" | "out_of_scope" | "exhausted" | "completed" | "failed";
+            status: "analyzing" | "awaiting_answer" | "finalizing" | "ready_for_confirmation" | "completed" | "out_of_scope" | "cancelled" | "failed";
             draftBrief: components["schemas"]["TargetBriefResponse"];
-            missingRequiredFields: string[];
             assumptions: components["schemas"]["BriefAssumptionResponse"][];
             conflicts: components["schemas"]["BriefConflictResponse"][];
-            currentQuestionnaire: components["schemas"]["ActiveQuestionnaireResponse"] | null;
+            /** @description Présent seulement tant que les réponses sont attendues. */
+            questionnaire: components["schemas"]["QuestionnaireResponse"] | null;
         };
         BriefAssumptionResponse: {
             field: string;
@@ -747,25 +787,20 @@ export interface components {
             message: string;
             resolved: boolean;
         };
-        ActiveQuestionnaireResponse: {
-            /** Format: uuid */
-            roundId: string;
-            sequence: number;
-            version: number;
+        QuestionnaireResponse: {
             questions: components["schemas"]["QuestionnaireQuestionResponse"][];
         };
         QuestionnaireQuestionResponse: {
             id: string;
             targetFields: string[];
             /** @enum {string} */
-            type: "single_choice" | "multi_choice" | "free_text" | "duration" | "number" | "boolean";
+            type: "single_choice" | "multi_choice" | "boolean";
             question: string;
             required: boolean;
             priority: number;
             options: components["schemas"]["QuestionnaireOptionResponse"][];
             dependsOn: components["schemas"]["QuestionConditionResponse"] | null;
             maxAnswers: number;
-            maxLength: number;
         };
         QuestionnaireOptionResponse: {
             value: string;
@@ -775,7 +810,7 @@ export interface components {
             questionId: string;
             allowedValues: string[];
         };
-        /** @description Brief cible canonique. La duree totale n'est pas fournie par l'utilisateur; elle est derivee des lecons generees. */
+        /** @description Brief cible canonique. resolution.evidence donne l'origine de chaque champ. La durée totale est dérivée des leçons générées. */
         TargetBriefResponse: {
             version: number;
             /** Format: date-time */
@@ -784,29 +819,24 @@ export interface components {
             synopsis: string;
             subject: string;
             /** @enum {string} */
+            language: "" | "fr" | "en";
+            /** @enum {string} */
             currentLevel: "" | "beginner" | "intermediate" | "advanced" | "expert" | "unknown";
             /** @enum {string} */
             targetLevel: "" | "beginner" | "intermediate" | "advanced" | "expert" | "unknown";
             goals: string[];
-            primaryGoal: string;
-            secondaryGoals: string[];
-            /** @enum {string} */
-            language: "" | "fr" | "en";
-            targetAudience: string | null;
-            targetRole: string | null;
-            professionalContext: string | null;
-            useCase: string | null;
-            priorExperience: string[];
+            learner: components["schemas"]["LearnerProfileResponse"];
             prerequisites: string[];
             scope: components["schemas"]["ScopeDefinitionResponse"];
-            schedule: components["schemas"]["ScheduleConstraintsResponse"];
-            pedagogy: components["schemas"]["PedagogyPreferencesResponse"];
-            environment: components["schemas"]["TechnicalEnvironmentResponse"] | null;
             assessment: components["schemas"]["AssessmentDefinitionResponse"];
-            finalProject: components["schemas"]["FinalProjectBriefResponse"] | null;
-            constraints: components["schemas"]["CourseConstraintsResponse"];
-            freshness: components["schemas"]["FreshnessRequirementsResponse"];
             resolution: components["schemas"]["BriefResolutionResponse"];
+        };
+        LearnerProfileResponse: {
+            audience: string | null;
+            role: string | null;
+            context: string | null;
+            priorExperience: string[];
+            setup: string | null;
         };
         ScopeDefinitionResponse: {
             includedTopics: string[];
@@ -821,48 +851,8 @@ export interface components {
             version: string | null;
             usage: string | null;
         };
-        ScheduleConstraintsResponse: {
-            /** @enum {string} */
-            mode: "" | "flexible" | "deadline";
-            weeklyAvailabilityMinutes: number;
-            sessionDurationMinutes: number;
-            /** Format: date-time */
-            deadline: string | null;
-            /** @enum {string} */
-            pace: "" | "relaxed" | "standard" | "intensive";
-        };
-        PedagogyPreferencesResponse: {
-            /** @enum {string} */
-            format: "" | "balanced" | "theory" | "practice" | "project" | "assessment";
-            theoryPracticeRatio: string | null;
-            learningModes: ("explanation" | "guided_practice" | "hands_on" | "troubleshooting" | "quiz" | "project")[];
-            projectBased: boolean;
-            includeQuizzes: boolean;
-            includeExercises: boolean;
-            includeCodeLabs: boolean;
-            /** @enum {string} */
-            feedbackMode: "" | "immediate" | "on_demand" | "final";
-        };
-        TechnicalEnvironmentResponse: {
-            operatingSystem: string | null;
-            architecture: string | null;
-            runtimeVersions: components["schemas"]["RuntimeRequirementResponse"][];
-            tools: string[];
-            cloudProvider: string | null;
-            database: string | null;
-            executionMode: string | null;
-            canInstallTools: boolean;
-            hasInternetAccess: boolean;
-        };
-        RuntimeRequirementResponse: {
-            name: string;
-            version: string | null;
-        };
         AssessmentDefinitionResponse: {
-            methods: ("quiz" | "exercise" | "project" | "self_check" | "interview")[];
             successCriteria: string[];
-            passingCriteria: string[];
-            finalAssessmentRequired: boolean;
             certification: components["schemas"]["CertificationTargetResponse"] | null;
         };
         CertificationTargetResponse: {
@@ -870,29 +860,6 @@ export interface components {
             version: string | null;
             /** Format: uri */
             referenceUrl: string | null;
-        };
-        FinalProjectBriefResponse: {
-            title: string;
-            description: string;
-            deliverables: string[];
-            constraints: string[];
-            requiredSkills: string[];
-        };
-        CourseConstraintsResponse: {
-            allowedTools: string[];
-            forbiddenTools: string[];
-            accessibilityNeeds: string[];
-            securityConstraints: string[];
-            productionContext: boolean;
-            privacyConstraints: string[];
-            other: string[];
-        };
-        FreshnessRequirementsResponse: {
-            requiresCurrentInformation: boolean;
-            /** Format: date-time */
-            referenceDate: string | null;
-            officialSourcesOnly: boolean;
-            targetRelease: string | null;
         };
         BriefResolutionResponse: {
             confirmedByUser: boolean;
@@ -904,7 +871,7 @@ export interface components {
         BriefFieldEvidenceResponse: {
             fieldPath: string;
             /** @enum {string} */
-            source: "explicit" | "clarification" | "inferred" | "default";
+            source: "explicit" | "clarification" | "inferred" | "default" | "user_edit";
             /** @enum {string} */
             confidence: "low" | "medium" | "high";
             confirmed: boolean;
@@ -917,8 +884,6 @@ export interface components {
             /** Format: uri-reference */
             url: string;
             requirementsVersion: number;
-            /** Format: uuid */
-            roundId: string | null;
         };
         GenerationResultResponse: {
             request: components["schemas"]["GenerationRequestResponse"];
@@ -985,14 +950,14 @@ export interface components {
             prerequisites: string[];
             goals: string[];
             acquiredSkills: string[];
-            finalProjectTitle: string | null;
-            finalProjectDescription: string | null;
-            finalProjectConstraints: string[];
             /** @description Somme calculée des durées estimées des leçons. */
-            totalDurationMinutes: number;
-            /** @description Pourcentage de leçons terminées parmi toutes les leçons de la formation. Les leçons sans contenu restent comptées dans le total. */
+            estimatedMinutes: number;
+            /** @description Part des quiz réussis parmi ceux de toutes les leçons, de tous les modules et le quiz final. */
             progressPercent: number;
             modules: components["schemas"]["ModuleResponse"][];
+            /** @description Quiz final, absent tant qu'il n'est pas généré. */
+            quiz: components["schemas"]["QuizStateResponse"] | null;
+            /** @description Vrai quand le quiz final est réussi. */
             completed: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -1009,8 +974,11 @@ export interface components {
             description: string;
             keyLearningPoints: string[];
             /** @description Somme calculée des durées estimées des leçons du module. */
-            totalDurationMinutes: number;
+            estimatedMinutes: number;
             lessons: components["schemas"]["LessonResponse"][];
+            /** @description Quiz du module, absent tant qu'il n'est pas généré. */
+            quiz: components["schemas"]["QuizStateResponse"] | null;
+            /** @description Vrai quand le quiz du module est réussi. */
             completed: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -1024,62 +992,71 @@ export interface components {
             moduleId: string;
             order: number;
             title: string;
-            type: components["schemas"]["LessonType"];
-            estimatedDurationMinutes: number;
             learningGoal: string;
-            requiresDiagram: boolean;
+            estimatedMinutes: number;
             technicalKeywords: string[];
-            contentMarkdown: string | null;
-            exercises: components["schemas"]["ExerciseResponse"][];
-            quizzes: components["schemas"]["QuizResponse"][];
-            hasContent: boolean;
-            hasStructuredActivities: boolean;
+            /** @description MDX restreint, à afficher avec le catalogue componentsVersion. Absent tant que la leçon n'est pas rédigée. */
+            content: string | null;
+            componentsVersion: number;
+            keyTakeaways: string[];
+            /** Format: uuid */
+            quizId: string | null;
+            /** @description Vrai quand le quiz de la leçon est réussi. */
             completed: boolean;
             /** Format: date-time */
-            completedAt: string | null;
-            /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
         };
-        ExerciseResponse: {
+        QuizStateResponse: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            lessonId: string;
-            type: components["schemas"]["ExerciseType"];
-            difficulty: components["schemas"]["Difficulty"];
-            title: string;
-            objective: string;
-            instructionsMarkdown: string;
-            contentMarkdown: string;
-            payload: components["schemas"]["ExercisePayloadResponse"];
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
+            unlocked: boolean;
+            passed: boolean;
         };
-        ExercisePayloadResponse: {
-            tasks: string[];
-            resources: string[];
-            starterCode: string | null;
-            expectedOutput: string | null;
-            hints: string[];
+        MdxCatalogResponse: {
+            version: number;
+            maxChars: number;
+            maxComponents: number;
+            maxDepth: number;
+            codeLanguages: string[];
+            components: components["schemas"]["MdxComponentResponse"][];
+        };
+        MdxComponentResponse: {
+            name: string;
+            guidance?: string;
+            example?: string;
+            attrs?: {
+                name: string;
+                required?: boolean;
+                values?: string[] | null;
+                maxLen?: number;
+            }[];
+            parents?: string[];
+            children?: string[];
+            minChildren?: number;
+            maxChildren?: number;
+            uniqueChildren?: boolean;
+            /** @enum {string} */
+            content: "markdown" | "components" | "list" | "tree" | "paragraph";
+            maxPerDoc?: number;
         };
         QuizResponse: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
-            lessonId: string;
-            type: components["schemas"]["QuizType"];
-            difficulty: components["schemas"]["Difficulty"];
+            courseId: string;
+            /** Format: uuid */
+            moduleId: string | null;
+            /** Format: uuid */
+            lessonId: string | null;
+            /** @enum {string} */
+            scope: "lesson" | "module" | "course";
             title: string;
             objective: string;
+            passingScorePercent: number;
+            passed: boolean;
             questions: components["schemas"]["QuizQuestionResponse"][];
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
         };
         QuizQuestionResponse: {
             order: number;
@@ -1088,48 +1065,50 @@ export interface components {
             options: components["schemas"]["QuizOptionResponse"][];
         };
         QuizOptionResponse: {
-            order: number;
+            id: string;
             text: string;
         };
-        QuizAnswerResponse: {
-            answer: string | null;
-            answers: string[];
+        /** @description Une réponse pour chaque question du quiz. */
+        SubmitQuizAttemptRequest: {
+            answers: components["schemas"]["QuizAnswerRequest"][];
         };
-        LessonSolutionsResponse: {
+        QuizAnswerRequest: {
+            questionOrder: number;
+            selectedOptionIds: string[];
+        };
+        QuizAttemptResponse: {
             /** Format: uuid */
-            lessonId: string;
-            exercises: components["schemas"]["ExerciseSolutionResponse"][];
-            quizzes: components["schemas"]["QuizSolutionResponse"][];
-        };
-        ExerciseSolutionResponse: {
-            /** Format: uuid */
-            exerciseId: string;
-            correctionMarkdown: string;
-        };
-        QuizSolutionResponse: {
+            id: string;
             /** Format: uuid */
             quizId: string;
-            questions: components["schemas"]["QuizQuestionSolutionResponse"][];
+            scorePercent: number;
+            passingScorePercent: number;
+            passed: boolean;
+            correctCount: number;
+            questions: components["schemas"]["QuizQuestionResultResponse"][];
+            /** Format: date-time */
+            createdAt: string;
         };
-        QuizQuestionSolutionResponse: {
+        QuizQuestionResultResponse: {
             order: number;
-            answer: components["schemas"]["QuizAnswerResponse"];
-            correction: string;
+            correct: boolean;
+            selectedOptionIds: string[];
+            correctOptionIds: string[];
+            explanation: string;
+            /** @description Leçon à revoir, pour un quiz de module ou le quiz final. */
+            lessonToReview: components["schemas"]["LessonReferenceResponse"] | null;
+        };
+        LessonReferenceResponse: {
+            /** Format: uuid */
+            id: string;
+            title: string;
         };
         /** @enum {string} */
         Language: "fr" | "en";
         /** @enum {string} */
         Level: "beginner" | "intermediate" | "advanced" | "expert" | "unknown";
         /** @enum {string} */
-        LessonType: "theory" | "practice" | "mixed" | "quiz";
-        /** @enum {string} */
-        Difficulty: "beginner" | "intermediate" | "advanced";
-        /** @enum {string} */
-        ExerciseType: "guided_lab" | "coding" | "debugging" | "configuration" | "scenario" | "written_answer" | "command_line" | "mixed";
-        /** @enum {string} */
-        QuizType: "single_choice" | "multiple_choice" | "true_false" | "short_answer" | "mixed";
-        /** @enum {string} */
-        QuizQuestionType: "single_choice" | "multiple_choice" | "true_false" | "short_answer";
+        QuizQuestionType: "single_choice" | "multiple_choice" | "true_false";
         /** @enum {string} */
         PipelineStatus: "queued" | "running" | "awaiting_clarification" | "completed" | "failed" | "partial";
         /** @enum {string} */
@@ -1137,7 +1116,7 @@ export interface components {
         /** @enum {string} */
         JobStatus: "queued" | "running" | "retry_scheduled" | "completed" | "failed" | "cancelled";
         /** @enum {string} */
-        JobKind: "analysis" | "architecture" | "lesson_plan" | "lesson_content" | "module_content" | "finalize_course";
+        JobKind: "brief_questionnaire" | "brief_finalize" | "architecture" | "lesson_plan" | "lesson_content" | "module_quiz" | "course_quiz" | "module_content" | "finalize_course";
         TrackingLesson: {
             /** Format: uuid */
             id: string;
@@ -1150,6 +1129,7 @@ export interface components {
             id: string;
             title: string;
             order: number;
+            hasQuiz: boolean;
             lessons: components["schemas"]["TrackingLesson"][];
         };
         TrackingOperation: {
@@ -1193,8 +1173,11 @@ export interface components {
             /** Format: date-time */
             completedAt: string | null;
             isOutOfScope: boolean;
+            /** @enum {string|null} */
+            requirementsStatus: "analyzing" | "awaiting_answer" | "finalizing" | "ready_for_confirmation" | "completed" | "out_of_scope" | "cancelled" | "failed" | null;
             historyComplete: boolean;
             contentComplete: boolean;
+            hasCourseQuiz: boolean;
             /** @enum {string} */
             contentAvailability: "none" | "partial" | "complete";
             hasActiveWork: boolean;
@@ -1641,7 +1624,6 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "roundId": "9de7e45a-4e1b-4f94-90a7-2633fe9b0f86",
                  *       "requirementsVersion": 4,
                  *       "answers": [
                  *         {
@@ -1682,7 +1664,13 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "requirementsVersion": 6
+                 *       "requirementsVersion": 6,
+                 *       "overrides": [
+                 *         {
+                 *           "fieldPath": "targetLevel",
+                 *           "value": "advanced"
+                 *         }
+                 *       ]
                  *     }
                  */
                 "application/json": components["schemas"]["ConfirmRequirementsRequest"];
@@ -1695,6 +1683,34 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    cancelGenerationRequirements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant UUID de la demande de génération. */
+                requestID: components["parameters"]["RequestID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Demande annulée. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -2121,25 +2137,25 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
-    completeLesson: {
+    getQuiz: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description Identifiant UUID de la leçon. */
-                lessonID: components["parameters"]["LessonID"];
+                /** @description Identifiant du quiz. */
+                quizID: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Leçon marquée comme terminée. */
+            /** @description Quiz trouvé. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LessonResponse"];
+                    "application/json": components["schemas"]["QuizResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2150,31 +2166,67 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
-    getLessonSolutions: {
+    submitQuizAttempt: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description Identifiant UUID de la leçon. */
-                lessonID: components["parameters"]["LessonID"];
+                /** @description Identifiant du quiz. */
+                quizID: string;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitQuizAttemptRequest"];
+            };
+        };
         responses: {
-            /** @description Solutions de la leçon. */
+            /** @description Tentative corrigée. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LessonSolutionsResponse"];
+                    "application/json": components["schemas"]["QuizAttemptResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getMdxCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Version du catalogue, donnée par la leçon. */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Catalogue trouvé. */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MdxCatalogResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getGenerationTracking: {

@@ -28,8 +28,8 @@ class TargetBriefJsonTests {
                 {"title":"Linux","version":7,"confirmedAt":"2026-01-01T00:00:00Z",
                  "resolution":{"confirmedByUser":true,"assumptions":[{"field":"title"}]}}
                 """), json.readTree("""
-                [{"fieldPath":"title","source":"explicit","confidence":"high","status":"known"},
-                 {"fieldPath":"subject","source":"inferred","confidence":"low","status":"known"}]
+                [{"fieldPath":"title","source":"explicit","confidence":"high"},
+                 {"fieldPath":"subject","source":"inferred","confidence":"low"}]
                 """), "2026-12-19T10:00:00Z");
         assertThat(first.path("version").asInt()).isEqualTo(1);
         assertThat(first.path("confirmedAt").isNull()).isTrue();
@@ -38,13 +38,15 @@ class TargetBriefJsonTests {
         assertThat(first.path("resolution").path("evidence").size()).isEqualTo(2);
 
         var second = TargetBriefJson.draft(first, json.readTree("{\"title\":\"Linux\"}"), json.readTree("""
-                [{"fieldPath":"subject","source":"inferred","confidence":"low","status":"ambiguous"}]
+                [{"fieldPath":"subject","source":"clarification","confidence":"high"}]
                 """), "2026-12-19T11:00:00Z");
         assertThat(second.path("version").asInt()).isEqualTo(2);
         var evidence = second.path("resolution").path("evidence");
-        assertThat(evidence.size()).isEqualTo(1);
+        assertThat(evidence.size()).isEqualTo(2);
         assertThat(evidence.get(0).path("fieldPath").asString()).isEqualTo("title");
         assertThat(evidence.get(0).path("updatedAt").asString()).isEqualTo("2026-12-19T10:00:00Z");
+        assertThat(evidence.get(1).path("source").asString()).isEqualTo("clarification");
+        assertThat(evidence.get(1).path("updatedAt").asString()).isEqualTo("2026-12-19T11:00:00Z");
 
         var confirmed = TargetBriefJson.confirmed(second, json.readTree("""
                 [{"field":"title","value":"Linux","reason":"prompt","acceptedByUser":false}]

@@ -54,14 +54,22 @@ app:
       rate-limit-requests: ${GENERATION_RATE_LIMIT_REQUESTS:10}
       rate-limit-window: ${GENERATION_RATE_LIMIT_WINDOW:1m}
     requirements:
-      limits-enabled: ${REQUIREMENTS_LIMITS_ENABLED:false}
-      max-analyses: ${REQUIREMENTS_MAX_ANALYSES:4}
-      max-collection-time: ${REQUIREMENTS_MAX_COLLECTION_TIME:30m}
-      max-forms: ${REQUIREMENTS_MAX_FORMS:3}
-      max-optional-questions: ${REQUIREMENTS_MAX_OPTIONAL_QUESTIONS:2}
-      max-questions-per-form: ${REQUIREMENTS_MAX_QUESTIONS_PER_FORM:4}
-      max-questions-total: ${REQUIREMENTS_MAX_QUESTIONS_TOTAL:10}
-      max-required-questions: ${REQUIREMENTS_MAX_REQUIRED_QUESTIONS:8}
+      max-root-questions: ${REQUIREMENTS_MAX_ROOT_QUESTIONS:8}
+      max-questions: ${REQUIREMENTS_MAX_QUESTIONS:16}
+      max-dependency-depth: ${REQUIREMENTS_MAX_DEPENDENCY_DEPTH:2}
+      max-options-per-question: ${REQUIREMENTS_MAX_OPTIONS_PER_QUESTION:5}
+      max-question-length: ${REQUIREMENTS_MAX_QUESTION_LENGTH:300}
+      max-option-length: ${REQUIREMENTS_MAX_OPTION_LENGTH:150}
+    quiz-questions:
+      lesson:
+        min: ${QUIZ_LESSON_MIN_QUESTIONS:3}
+        max: ${QUIZ_LESSON_MAX_QUESTIONS:5}
+      module:
+        min: ${QUIZ_MODULE_MIN_QUESTIONS:8}
+        max: ${QUIZ_MODULE_MAX_QUESTIONS:12}
+      course:
+        min: ${QUIZ_COURSE_MIN_QUESTIONS:20}
+        max: ${QUIZ_COURSE_MAX_QUESTIONS:30}
     retention:
       enabled: ${GENERATION_RETENTION_ENABLED:true}
       interval: ${GENERATION_RETENTION_INTERVAL:PT1H}

@@ -1,101 +1,55 @@
 package course
 
 import (
-	"encoding/json"
 	"fmt"
-	"strings"
-	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain"
+	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
 )
-
-type Lesson struct {
-	ID                       uuid.UUID       `json:"id"`
-	ModuleID                 uuid.UUID       `json:"moduleId"`
-	Order                    int             `json:"order"`
-	Title                    string          `json:"title"`
-	Type                     LessonType      `json:"type"`
-	EstimatedDurationMinutes int             `json:"estimatedDurationMinutes"`
-	LearningGoal             string          `json:"learningGoal"`
-	RequiresDiagram          bool            `json:"requiresDiagram"`
-	TechnicalKeywords        []string        `json:"technicalKeywords"`
-	ContentMarkdown          *string         `json:"contentMarkdown"`
-	RawContentOutput         json.RawMessage `json:"rawContentOutput"`
-	CompletedAt              *time.Time      `json:"completedAt"`
-	Exercises                []Exercise      `json:"exercises"`
-	Quizzes                  []Quiz          `json:"quizzes"`
-	CreatedAt                time.Time       `json:"createdAt"`
-	UpdatedAt                time.Time       `json:"updatedAt"`
-}
-
-func (l *Lesson) AttachContent(markdown string) error {
-	markdown = strings.TrimSpace(markdown)
-	if markdown == "" {
-		return fmt.Errorf("%w: content markdown", domain.ErrBlankField)
-	}
-	l.ContentMarkdown = &markdown
-	l.CompletedAt = nil
-	l.UpdatedAt = time.Now()
-	return nil
-}
-
-type LessonType string
 
 const (
-	LessonTypeTheory   LessonType = "theory"
-	LessonTypePractice LessonType = "practice"
-	LessonTypeMixed    LessonType = "mixed"
-	LessonTypeQuiz     LessonType = "quiz"
+	MinLessonMinutes  = 5
+	MaxLessonMinutes  = 45
+	minKeyTakeaways   = 3
+	maxKeyTakeaways   = 6
+	maxTakeawayLength = 200
 )
 
-func (t LessonType) Validate() error {
-	switch t {
-	case LessonTypeTheory, LessonTypePractice, LessonTypeMixed, LessonTypeQuiz:
-		return nil
-	default:
-		return fmt.Errorf("%w: %s", ErrInvalidLessonType, t)
+// ValidateLessonPlan checks the ordered lessons of one module.
+func ValidateLessonPlan(lessons []Lesson) error {
+	if len(lessons) == 0 {
+		return fmt.Errorf("%w: lessons", domain.ErrInvalidCollection)
 	}
-}
-
-func ValidateLessonActivitiesForType(lessonType LessonType, exercises []Exercise, quizzes []Quiz) error {
-	if err := lessonType.Validate(); err != nil {
-		return err
-	}
-
-	switch lessonType {
-	case LessonTypePractice:
-		if len(exercises) == 0 {
-			return fmt.Errorf("%w: practice lesson must include at least one exercise", domain.ErrInvalidCollection)
+	for index, lesson := range lessons {
+		if lesson.Order != index+1 {
+			return fmt.Errorf("%w: lesson %d has order %d", domain.ErrInvalidOrder, index+1, lesson.Order)
 		}
-		if len(quizzes) > 0 {
-			return fmt.Errorf("%w: practice lesson must not include quizzes", domain.ErrInvalidCollection)
+		if err := domain.RequireNotBlank("lesson title", lesson.Title); err != nil {
+			return err
 		}
-	case LessonTypeQuiz:
-		if len(quizzes) == 0 {
-			return fmt.Errorf("%w: quiz lesson must include at least one quiz", domain.ErrInvalidCollection)
+		if err := domain.RequireNotBlank("lesson learning goal", lesson.LearningGoal); err != nil {
+			return err
 		}
-		if len(exercises) > 0 {
-			return fmt.Errorf("%w: quiz lesson must not include exercises", domain.ErrInvalidCollection)
-		}
-	case LessonTypeMixed:
-		if len(exercises) == 0 || len(quizzes) == 0 {
-			return fmt.Errorf("%w: mixed lesson must include at least one exercise and one quiz", domain.ErrInvalidCollection)
-		}
-	case LessonTypeTheory:
-		if len(exercises) > 0 {
-			return fmt.Errorf("%w: theory lesson must not include exercises", domain.ErrInvalidCollection)
+		if err := domain.ValidatePositiveInt("lesson estimated minutes", lesson.EstimatedMinutes); err != nil {
+			return err
 		}
 	}
-
 	return nil
 }
 
-func ParseLessonType(value string) (LessonType, error) {
-	lessonType := LessonType(strings.ToLower(strings.TrimSpace(value)))
-	if err := lessonType.Validate(); err != nil {
-		return "", err
+// ValidateLessonMetadata checks the final duration and the takeaways that feed
+// the module and course quizzes.
+func ValidateLessonMetadata(estimatedMinutes int, keyTakeaways []string) error {
+	if estimatedMinutes < MinLessonMinutes || estimatedMinutes > MaxLessonMinutes {
+		return fmt.Errorf("%w: %d estimated minutes, want %d to %d", ErrInvalidLesson, estimatedMinutes, MinLessonMinutes, MaxLessonMinutes)
 	}
-	return lessonType, nil
+	if len(keyTakeaways) < minKeyTakeaways || len(keyTakeaways) > maxKeyTakeaways {
+		return fmt.Errorf("%w: %d key takeaways, want %d to %d", ErrInvalidLesson, len(keyTakeaways), minKeyTakeaways, maxKeyTakeaways)
+	}
+	for index, takeaway := range keyTakeaways {
+		if textutil.CollapseWhitespace(takeaway) == "" || len([]rune(takeaway)) > maxTakeawayLength {
+			return fmt.Errorf("%w: key takeaway %d", ErrInvalidLesson, index+1)
+		}
+	}
+	return nil
 }

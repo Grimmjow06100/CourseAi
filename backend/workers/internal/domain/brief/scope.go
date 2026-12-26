@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Grimmjow06100/course-ai/backend/internal/shared/textutil"
 )
@@ -82,49 +81,6 @@ type TechnologyRequirement struct {
 	Name    string  `json:"name"`
 	Version *string `json:"version"`
 	Usage   *string `json:"usage"`
-}
-
-type CourseConstraints struct {
-	AllowedTools        []string `json:"allowedTools"`
-	ForbiddenTools      []string `json:"forbiddenTools"`
-	AccessibilityNeeds  []string `json:"accessibilityNeeds"`
-	SecurityConstraints []string `json:"securityConstraints"`
-	ProductionContext   bool     `json:"productionContext"`
-	PrivacyConstraints  []string `json:"privacyConstraints"`
-	Other               []string `json:"other"`
-}
-
-func (c CourseConstraints) Validate() error {
-	if err := validateStringCollection("allowed tools", c.AllowedTools); err != nil {
-		return err
-	}
-	if err := validateStringCollection("forbidden tools", c.ForbiddenTools); err != nil {
-		return err
-	}
-	if err := validateStringCollection("accessibility needs", c.AccessibilityNeeds); err != nil {
-		return err
-	}
-	if err := validateStringCollection("security constraints", c.SecurityConstraints); err != nil {
-		return err
-	}
-	if err := validateStringCollection("privacy constraints", c.PrivacyConstraints); err != nil {
-		return err
-	}
-	return validateStringCollection("other constraints", c.Other)
-}
-
-type FreshnessRequirements struct {
-	RequiresCurrentInformation bool       `json:"requiresCurrentInformation"`
-	ReferenceDate              *time.Time `json:"referenceDate"`
-	OfficialSourcesOnly        bool       `json:"officialSourcesOnly"`
-	TargetRelease              *string    `json:"targetRelease"`
-}
-
-func (f FreshnessRequirements) Validate() error {
-	if f.TargetRelease != nil && textutil.CollapseWhitespace(*f.TargetRelease) == "" {
-		return fmt.Errorf("%w: target release", ErrInvalidTargetBrief)
-	}
-	return nil
 }
 
 func validateStringCollection(name string, values []string) error {

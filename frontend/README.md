@@ -31,8 +31,9 @@ L’accueil de l’atelier permet de décrire une formation, de compléter le
 questionnaire dans le dialogue, puis de valider le brief. Le chat suit la
 génération et affiche un aperçu des modules une fois le résultat disponible.
 
-- **Données mock.** Le scénario local couvre deux tours de questions et
-  les réponses conditionnelles. Avec Cognito déjà configuré en
+- **Données mock.** Le scénario local couvre un questionnaire avec
+  réponses conditionnelles, le brief à corriger et l’annulation. Un message
+  contenant « sans question » passe directement au brief. Avec Cognito déjà configuré en
   développement, le lien « Ouvrir le playground en mode mock » sur
   l’écran de connexion ouvre le même atelier à `/playground?source=mock`.
   Pour la configuration HTTPS locale, l’adresse directe est
@@ -43,6 +44,12 @@ génération et affiche un aperçu des modules une fois le résultat disponible.
 
 « Nouvelle conversation » et le changement de source ouvrent un nouveau
 fil local. L’API conserve les demandes de génération déjà acceptées.
+
+## Playground du lecteur
+
+« Lecteur », en haut de l’atelier, ouvre une formation d’exemple avec ses
+leçons MDX, ses quiz et sa progression. En mode API, il ouvre la formation
+générée depuis le chat.
 
 ## Connexion Cognito
 

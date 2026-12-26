@@ -47,11 +47,36 @@ sans session. Le mode API reçoit le jeton de la session vérifiée.
 
 La création transmet une clé d’idempotence. L’API détermine ensuite la
 prochaine action. Le chat présente les questions applicables une par une,
-puis envoie les réponses du tour avec l’identifiant du questionnaire et
-la version des spécifications. La confirmation du brief lance la génération.
+puis envoie toutes les réponses en une fois avec la version des
+spécifications. Le brief indique l’origine des champs déduits et permet de
+corriger les champs fermés. Sa confirmation lance la génération. « Annuler »
+abandonne une demande non confirmée.
 Les requêtes de statut et de résultat utilisent les types OpenAPI. Le suivi
 s’interrompt pendant les étapes qui attendent une action utilisateur et
 reprend après l’envoi ou la confirmation.
+
+## Lecteur, leçons MDX et quiz
+
+`features/course-reader/` affiche le sommaire, les leçons et les verrous
+calculés par l’API. Le MDX est lu comme un arbre et n’est jamais évalué.
+`model/mdx-guard.ts` refuse les imports, les expressions et les composants
+absents du catalogue, puis une liste autorisée tirée du même catalogue
+nettoie l’arbre. Une leçon refusée s’affiche en Markdown simple et le
+composant appelle `onFallback`. `components/mdx/registry.ts` relie chaque
+composant du catalogue à son rendu, construit sur shadcn/ui.
+
+`features/quiz/` présente les questions, envoie une tentative et affiche la
+correction de l’API : bonne réponse, explication et leçon à revoir. Les
+options sont mélangées à chaque lecture, donc le quiz n’est pas rechargé
+pendant une tentative.
+
+Les deux features ne dépendent pas l’une de l’autre : l’atelier les compose
+dans `src/playgrounds/course/`. Les tests et l’atelier lisent les leçons
+d’exemple du worker, dossier autorisé par `server.fs.allow` dans les
+configurations Vite et Vitest. Les routes produit restent à composer.
+
+`shared/api/api-client.ts` porte le client OpenAPI, les délais et la lecture
+des erreurs. `shared/api/query-keys.ts` porte les clés de cache.
 
 ## Architecture par fonctionnalité
 
@@ -90,7 +115,7 @@ features sont à compléter au fur et à mesure de la validation des composants.
 | `generation`     | Chat de demande, questionnaire de spécification, brief et suivi des jobs |
 | `catalog`        | Recherche, liste et gestion des formations                               |
 | `course-reader`  | Affichage des formations, modules et leçons                              |
-| `quiz`           | Quiz pédagogiques, exercices et corrections                              |
+| `quiz`           | Quiz de leçon, de module et final, corrections                           |
 | `progress`       | Progression du parcours et complétion des leçons                         |
 
 `app/` assemble le routeur et les providers. `routes/` compose les pages.

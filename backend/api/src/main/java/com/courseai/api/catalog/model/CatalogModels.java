@@ -50,45 +50,28 @@ public final class CatalogModels {
                    String currentLevel, String targetLevel, Instant createdAt, Instant updatedAt) {}
 
     public record Course(Summary summary, String initialUserPrompt, String targetAudience, JsonNode prerequisites,
-                  JsonNode goals, JsonNode acquiredSkills, String finalProjectTitle, String finalProjectDescription,
-                  JsonNode finalProjectConstraints) {}
+                  JsonNode goals, JsonNode acquiredSkills) {}
 
+    /** The course is completed once the final quiz is passed. */
     public record CourseDetail(UUID id, UUID requestId, String language, CourseStatus status, String title, String synopsis,
                         String currentLevel, String targetLevel, Instant createdAt, Instant updatedAt,
                         String initialUserPrompt, String targetAudience, JsonNode prerequisites, JsonNode goals,
-                        JsonNode acquiredSkills, String finalProjectTitle, String finalProjectDescription,
-                        JsonNode finalProjectConstraints, int totalDurationMinutes, int progressPercent,
-                        List<ModuleDetail> modules, boolean completed) {}
+                        JsonNode acquiredSkills, int estimatedMinutes, int progressPercent,
+                        List<ModuleDetail> modules, QuizState quiz, boolean completed) {}
 
     public record Module(UUID id, UUID courseId, int order, String title, String description, JsonNode keyLearningPoints,
                   Instant createdAt, Instant updatedAt) {}
 
+    /** The module is completed once its quiz is passed. */
     public record ModuleDetail(UUID id, UUID courseId, int order, String title, String description,
-                        JsonNode keyLearningPoints, Instant createdAt, Instant updatedAt, int totalDurationMinutes,
-                        List<LessonDetail> lessons, boolean completed) {}
+                        JsonNode keyLearningPoints, Instant createdAt, Instant updatedAt, int estimatedMinutes,
+                        List<LessonDetail> lessons, QuizState quiz, boolean completed) {}
 
-    public record Lesson(UUID id, UUID moduleId, int order, String title, String type, int estimatedDurationMinutes,
-                  String learningGoal, boolean requiresDiagram, JsonNode technicalKeywords, String contentMarkdown,
-                  Instant completedAt, Instant createdAt, Instant updatedAt) {}
+    /** The content is restricted MDX, to render with the component catalog of that version. */
+    public record LessonDetail(UUID id, UUID moduleId, int order, String title, String learningGoal, int estimatedMinutes,
+                        JsonNode technicalKeywords, String content, int componentsVersion, JsonNode keyTakeaways,
+                        UUID quizId, boolean completed, Instant createdAt, Instant updatedAt) {}
 
-    public record LessonDetail(UUID id, UUID moduleId, int order, String title, String type, int estimatedDurationMinutes,
-                        String learningGoal, boolean requiresDiagram, JsonNode technicalKeywords,
-                        String contentMarkdown, List<Exercise> exercises, List<Quiz> quizzes, boolean hasContent,
-                        boolean hasStructuredActivities, boolean completed, Instant completedAt,
-                        Instant createdAt, Instant updatedAt) {}
-
-    public record Exercise(UUID id, UUID lessonId, String type, String difficulty, String title, String objective,
-                    String instructionsMarkdown, String contentMarkdown, JsonNode payload,
-                    Instant createdAt, Instant updatedAt) {}
-
-    public record Quiz(UUID id, UUID lessonId, String type, String difficulty, String title, String objective,
-                List<Question> questions, Instant createdAt, Instant updatedAt) {}
-
-    public record Question(int order, String type, String question, List<Option> options) {}
-    public record Option(int order, String text) {}
-    public record ExerciseSolution(UUID exerciseId, String correctionMarkdown) {}
-    public record QuestionSolution(int order, Answer answer, String correction) {}
-    public record Answer(String answer, JsonNode answers) {}
-    public record QuizSolution(UUID quizId, List<QuestionSolution> questions) {}
-    public record Solutions(UUID lessonId, List<ExerciseSolution> exercises, List<QuizSolution> quizzes) {}
+    /** Quiz of a module or final quiz, without its questions. */
+    public record QuizState(UUID id, boolean unlocked, boolean passed) {}
 }

@@ -23,7 +23,7 @@ connexion Cognito.
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | Atelier et session         | `Button` pour les actions, `Card` pour les panneaux                                         |
 | Apparence de l’application | `NativeSelect` pour Système, Clair et Sombre                                                |
-| Demande et réponses libres | `Textarea`, `Input` et `Label`                                                              |
+| Demande et technologies    | `Textarea`, `Input` et `Label`                                                              |
 | Choix du questionnaire     | `RadioGroup` pour un choix et les questions oui/non, `Checkbox` pour les réponses multiples |
 | Erreurs et vérification    | `Alert` et `AlertDescription`                                                               |
 | Brief et aperçu du cours   | `Card` pour le récapitulatif et les modules                                                 |

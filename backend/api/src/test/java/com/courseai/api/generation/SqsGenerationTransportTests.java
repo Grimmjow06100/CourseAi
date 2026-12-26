@@ -200,7 +200,7 @@ class SqsGenerationTransportTests {
     void aResultForAnUnknownJobIsLeftToTheDeadLetterQueue() {
         var started = commands.start(owner("unknown-job"), new Start("Apprendre Java"), "");
         sqs.inbox.add(message(json.writeValueAsString(new WorkerResult(2, UUID.randomUUID(), started.requestId(),
-                Kind.analysis, 1, ResultStatus.failed, null, "provider_unavailable", false))));
+                Kind.brief_questionnaire, 1, ResultStatus.failed, null, "provider_unavailable", false))));
 
         transport.consume();
 
@@ -311,7 +311,7 @@ class SqsGenerationTransportTests {
 
         var running = json.readTree(sqs.sent.getFirst().messageBody());
         sqs.inbox.add(message(json.writeValueAsString(new WorkerResult(2, UUID.fromString(running.path("jobId").asString()),
-                UUID.fromString(running.path("requestId").asString()), Kind.analysis, 1, ResultStatus.failed, null,
+                UUID.fromString(running.path("requestId").asString()), Kind.brief_questionnaire, 1, ResultStatus.failed, null,
                 "provider_unavailable", false))));
         limited.consume();
         limited.relay();

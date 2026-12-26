@@ -1,0 +1,43 @@
+[
+  {
+    "id": "mock-current-level",
+    "targetFields": ["currentLevel"],
+    "type": "single_choice",
+    "question": "Quel est ton niveau avec le terminal Linux ?",
+    "required": true,
+    "priority": 1,
+    "options": [
+      { "value": "beginner", "label": "Je débute" },
+      { "value": "intermediate", "label": "J’ai déjà les bases" },
+      { "value": "unknown", "label": "Je ne sais pas" }
+    ],
+    "dependsOn": null,
+    "maxAnswers": 1
+  },
+  {
+    "id": "mock-work-context",
+    "targetFields": ["learner.context"],
+    "type": "boolean",
+    "question": "Utiliseras-tu le terminal au travail ?",
+    "required": true,
+    "priority": 2,
+    "options": [],
+    "dependsOn": null,
+    "maxAnswers": 0
+  },
+  {
+    "id": "mock-work-usage",
+    "targetFields": ["learner.context"],
+    "type": "multi_choice",
+    "question": "Pour quelles tâches ?",
+    "required": true,
+    "priority": 3,
+    "options": [
+      { "value": "servers", "label": "Administrer des serveurs" },
+      { "value": "scripts", "label": "Automatiser des tâches avec des scripts" },
+      { "value": "none", "label": "Aucune de celles-ci" }
+    ],
+    "dependsOn": { "questionId": "mock-work-context", "allowedValues": ["true"] },
+    "maxAnswers": 2
+  }
+]

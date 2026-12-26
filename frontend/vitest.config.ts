@@ -7,6 +7,8 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // The lesson corpus is shared with the worker tests.
+  server: { fs: { allow: ['.', '../backend/workers/internal/domain/course/testdata/mdx'] } },
   test: {
     exclude: ['tests/e2e/**', 'node_modules/**', 'dist/**'],
     environment: 'jsdom',

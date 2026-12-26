@@ -1,7 +1,6 @@
 package brief
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -41,54 +40,23 @@ func NormalizeFieldPaths(values []BriefFieldPath) ([]BriefFieldPath, error) {
 	return result, nil
 }
 
-// BriefFieldProposal is an immutable observation produced by one analysis.
-// The value is a delta, not another owner of the session draft.
-type BriefFieldProposal struct {
-	FieldPath  BriefFieldPath             `json:"fieldPath"`
-	Value      json.RawMessage            `json:"value"`
-	Source     BriefFieldSource           `json:"source"`
-	Confidence BriefConfidence            `json:"confidence"`
-	Status     BriefFieldAssessmentStatus `json:"status"`
-	Reason     *string                    `json:"reason"`
+// FieldDeduction explains where the value of one brief field comes from. The
+// value itself is only in the brief.
+type FieldDeduction struct {
+	FieldPath  BriefFieldPath   `json:"fieldPath"`
+	Source     BriefFieldSource `json:"source"`
+	Confidence BriefConfidence  `json:"confidence"`
+	Reason     string           `json:"reason"`
 }
 
-func (p BriefFieldProposal) Validate() error {
-	if err := p.FieldPath.Validate(); err != nil {
+func (d FieldDeduction) Validate() error {
+	if err := d.FieldPath.Validate(); err != nil {
 		return err
 	}
-	if err := p.Source.Validate(); err != nil {
+	if err := d.Source.Validate(); err != nil {
 		return err
 	}
-	if err := p.Confidence.Validate(); err != nil {
-		return err
-	}
-	if err := p.Status.Validate(); err != nil {
-		return err
-	}
-	if p.Status == BriefFieldKnown {
-		if len(p.Value) == 0 || !json.Valid(p.Value) || string(p.Value) == "null" {
-			return fmt.Errorf("%w: known field value", ErrInvalidFieldProposal)
-		}
-	} else if len(p.Value) > 0 && !json.Valid(p.Value) {
-		return fmt.Errorf("%w: field value", ErrInvalidFieldProposal)
-	}
-	return nil
-}
-
-type BriefFieldAssessmentStatus string
-
-const (
-	BriefFieldKnown       BriefFieldAssessmentStatus = "known"
-	BriefFieldMissing     BriefFieldAssessmentStatus = "missing"
-	BriefFieldAmbiguous   BriefFieldAssessmentStatus = "ambiguous"
-	BriefFieldConflicting BriefFieldAssessmentStatus = "conflicting"
-)
-
-func (s BriefFieldAssessmentStatus) Validate() error {
-	if slices.Contains(briefFieldAssessmentStatusValues, s) {
-		return nil
-	}
-	return fmt.Errorf("%w: field assessment status", ErrInvalidFieldProposal)
+	return d.Confidence.Validate()
 }
 
 type BriefFieldSource string
@@ -98,13 +66,14 @@ const (
 	BriefFieldSourceClarification BriefFieldSource = "clarification"
 	BriefFieldSourceInferred      BriefFieldSource = "inferred"
 	BriefFieldSourceDefault       BriefFieldSource = "default"
+	BriefFieldSourceUserEdit      BriefFieldSource = "user_edit"
 )
 
 func (s BriefFieldSource) Validate() error {
 	if slices.Contains(briefFieldSourceValues, s) {
 		return nil
 	}
-	return fmt.Errorf("%w: brief field source", ErrInvalidFieldProposal)
+	return fmt.Errorf("%w: brief field source", ErrInvalidFieldDeduction)
 }
 
 type BriefConfidence string
@@ -119,5 +88,5 @@ func (c BriefConfidence) Validate() error {
 	if slices.Contains(briefConfidenceValues, c) {
 		return nil
 	}
-	return fmt.Errorf("%w: brief confidence", ErrInvalidFieldProposal)
+	return fmt.Errorf("%w: brief confidence", ErrInvalidFieldDeduction)
 }

@@ -62,14 +62,4 @@ class CatalogController {
     LessonDetail lesson(Principal user, @PathVariable UUID id) {
         return catalog.lesson(user.getName(), id);
     }
-
-    @PostMapping("/lessons/{id}/complete")
-    LessonDetail complete(Principal user, @PathVariable UUID id) {
-        return catalog.complete(user.getName(), id);
-    }
-
-    @GetMapping("/lessons/{id}/solutions")
-    Solutions solutions(Principal user, @PathVariable UUID id) {
-        return catalog.solutions(user.getName(), id);
-    }
 }

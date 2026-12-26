@@ -6,6 +6,7 @@ import com.courseai.api.generation.repository.GenerationRepository;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 
@@ -53,7 +54,7 @@ public class GenerationService {
         String key = key(idempotencyKey);
         store.lockAdmission(owner);
         if (!key.isEmpty()) {
-            key = "analysis:owner:" + owner + ":client:" + key;
+            key = Kind.brief_questionnaire + ":owner:" + owner + ":client:" + key;
             var existing = store.byKey(owner, key).orElse(null);
             if (existing != null) {
                 var request = store.owned(owner, existing.requestId(), false);
@@ -67,28 +68,28 @@ public class GenerationService {
         checkCapacity();
         var request = store.create(UUID.randomUUID(), owner, prompt);
         requirements.initialize(request);
-        var job = store.enqueue(request, Kind.analysis, null, null, null,
-                key.isEmpty() ? "analysis:" + request.id() + ":v1" : key);
+        var job = store.enqueue(request, Kind.brief_questionnaire, null, null, null,
+                key.isEmpty() ? firstKey(Kind.brief_questionnaire, request) : key);
         return Started.of(request, job);
     }
 
-    @Transactional(noRollbackFor = RequirementsWorkflow.Expired.class)
     public Started submit(String owner, UUID id, Answers input) {
         var request = store.owned(owner, id, true);
+        var session = requirements.current(id);
+        var current = store.current(request, Kind.brief_finalize, null).orElse(null);
+        if (current != null && requirements.alreadySubmitted(session, input)) {
+            return Started.of(request, current);
+        }
         if (request.status() != PipelineStatus.awaiting_clarification) {
             throw ApiException.conflict("generation_not_awaiting_requirements", "generation is not awaiting questionnaire answers");
         }
         checkCapacity();
-        requirements.submit(requirements.current(id), input);
-        var previous = store.current(request, Kind.analysis, null).orElse(null);
-        if (previous != null) {
-            store.supersede(previous);
-        }
-        request = store.transition(id, PipelineStatus.queued, "analysis", null);
-        return Started.of(request, queue(request, Kind.analysis, null, previous));
+        requirements.submit(session, input);
+        request = store.transition(id, PipelineStatus.queued, Kind.brief_finalize.name(), null);
+        return Started.of(request, store.enqueue(request, Kind.brief_finalize, null, null, null,
+                firstKey(Kind.brief_finalize, request)));
     }
 
-    @Transactional(noRollbackFor = RequirementsWorkflow.Expired.class)
     public Started confirm(String owner, UUID id, Confirmation input) {
         var request = store.owned(owner, id, true);
         var session = requirements.current(id);
@@ -99,10 +100,30 @@ public class GenerationService {
             return store.current(request, Kind.architecture, null).map(job -> Started.of(request, job))
                     .orElseThrow(() -> ApiException.conflict("generation_analysis_required", "architecture job is unavailable"));
         }
+        if (session.status().closed()) {
+            throw ApiException.conflict("requirements_confirmation_required", "requirements collection is closed");
+        }
         checkCapacity();
-        var confirmed = requirements.confirm(session, input.requirementsVersion());
+        var confirmed = requirements.confirm(session, input);
         var confirmedRequest = store.confirm(id, confirmed);
         return Started.of(confirmedRequest, queue(confirmedRequest, Kind.architecture, null, null));
+    }
+
+    /** Abandons a request before its confirmation, which frees its place among the active generations. */
+    public void cancel(String owner, UUID id) {
+        var request = store.owned(owner, id, true);
+        var session = requirements.current(id);
+        if (session.status() == RequirementsStatus.cancelled) {
+            return;
+        }
+        if (request.confirmedBrief() != null || request.status().stopped()) {
+            throw ApiException.conflict("generation_cancel_not_allowed", "generation can no longer be cancelled");
+        }
+        for (var kind : List.of(Kind.brief_questionnaire, Kind.brief_finalize)) {
+            store.current(request, kind, null).filter(job -> job.status().active()).ifPresent(store::supersede);
+        }
+        requirements.cancel(session);
+        store.transition(id, PipelineStatus.failed, "cancelled", "cancelled by the user");
     }
 
     public Started architecture(String owner, UUID id, boolean retry) {
@@ -143,29 +164,30 @@ public class GenerationService {
     public Started retry(String owner, UUID id) {
         var request = store.owned(owner, id, true);
         var session = requirements.current(id);
-        if (session.status() == RequirementsStatus.out_of_scope || !request.status().stopped()) {
+        if (session.status().closed() || !request.status().stopped()) {
             throw ApiException.conflict("generation_retry_not_allowed", "generation is not eligible for retry");
         }
         checkCapacity();
         var course = courses.course(id).orElse(null);
         if (course == null) {
-            var kind = request.confirmedBrief() == null ? Kind.analysis : Kind.architecture;
-            if (kind == Kind.analysis) {
-                requirements.reopen(session);
-            }
+            var kind = request.confirmedBrief() == null ? requirements.reopen(session) : Kind.architecture;
             var restarted = store.restart(request, kind.name());
             return Started.of(restarted, queue(restarted, kind, null, null));
         }
-        var plans = courses.missingPlans(course.id());
-        var contents = courses.missingContents(course.id());
-        Kind first = !plans.isEmpty() ? Kind.lesson_plan : !contents.isEmpty() ? Kind.lesson_content : Kind.finalize_course;
+        // The quizzes that wait for these lessons are queued once the lessons are written.
+        var missing = new LinkedHashMap<Kind, List<UUID>>();
+        missing.put(Kind.lesson_plan, courses.missingPlans(course.id()));
+        missing.put(Kind.lesson_content, courses.missingContents(course.id()));
+        missing.put(Kind.module_quiz, courses.modulesReadyForQuiz(course.id()));
+        missing.put(Kind.course_quiz, courses.readyForCourseQuiz(course.id()) ? List.of(course.id()) : List.of());
+        missing.values().removeIf(List::isEmpty);
+        if (missing.isEmpty()) {
+            missing.put(Kind.finalize_course, List.of(course.id()));
+        }
+        var first = missing.keySet().iterator().next();
         var restarted = store.restart(request, first.name());
         var jobs = new ArrayList<Job>();
-        plans.forEach(module -> jobs.add(queue(restarted, Kind.lesson_plan, module, null)));
-        contents.forEach(lesson -> jobs.add(queue(restarted, Kind.lesson_content, lesson, null)));
-        if (jobs.isEmpty()) {
-            jobs.add(queue(restarted, Kind.finalize_course, course.id(), null));
-        }
+        missing.forEach((kind, targets) -> targets.forEach(target -> jobs.add(queue(restarted, kind, target, null))));
         courses.updateStatus(id, first == Kind.lesson_plan ? CourseStatus.lessons_generating : CourseStatus.content_generating);
         return Started.of(restarted, jobs.getFirst());
     }
@@ -182,7 +204,7 @@ public class GenerationService {
             return json.treeToValue(cached.result(), RetryOutcome.class);
         }
         if (request.status() == PipelineStatus.completed || request.status() == PipelineStatus.awaiting_clarification
-                || requirements.current(id).status() == RequirementsStatus.out_of_scope) {
+                || requirements.current(id).status().closed()) {
             throw ApiException.conflict("generation_operation_conflict", "generation operation is no longer retryable");
         }
         var unique = new HashSet<UUID>();
@@ -223,7 +245,7 @@ public class GenerationService {
     }
 
     private Job replace(Request request, Job previous) {
-        if (previous.kind() == Kind.analysis) {
+        if (previous.kind().brief()) {
             requirements.reopen(requirements.current(request.id()));
         }
         store.supersede(previous);
@@ -234,6 +256,10 @@ public class GenerationService {
     private Job queue(Request request, Kind kind, UUID target, Job previous) {
         return store.enqueue(request, kind, target, null, previous,
                 kind.name() + ":" + request.id() + ":" + UUID.randomUUID());
+    }
+
+    private static String firstKey(Kind kind, Request request) {
+        return kind + ":" + request.id() + ":v1";
     }
 
     private void requireBrief(Request request) {

@@ -23,6 +23,8 @@ export default defineConfig(({ command, isPreview, mode }) => {
       },
     },
     server: {
+      // The local reader shows the lessons of the corpus shared with the worker tests.
+      fs: { allow: ['.', '../backend/workers/internal/domain/course/testdata/mdx'] },
       proxy: { '/api': proxyTarget ?? 'http://127.0.0.1:8080' },
       ...(command === 'serve' && !isPreview && localHttps ? { https: localCertificate() } : {}),
     },

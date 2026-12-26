@@ -6,6 +6,8 @@ import java.util.Objects;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -14,7 +16,7 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("app.generation")
 public record GenerationProperties(@Valid Admission admission, @Valid Requirements requirements,
-        @Valid Messaging messaging) {
+        @NotNull @Valid QuizQuestions quizQuestions, @Valid Messaging messaging) {
 
     public record Admission(@Positive int maxActivePerUser, @Positive int maxDailyPerUser,
             @Positive int maxPendingJobs, @Positive int rateLimitRequests, Duration rateLimitWindow) {
@@ -25,20 +27,25 @@ public record GenerationProperties(@Valid Admission admission, @Valid Requiremen
         }
     }
 
-    public record Requirements(boolean limitsEnabled, @Positive int maxAnalyses, Duration maxCollectionTime,
-            @Positive int maxForms, @PositiveOrZero int maxOptionalQuestions, @Positive int maxQuestionsPerForm,
-            @Positive int maxQuestionsTotal, @PositiveOrZero int maxRequiredQuestions) {
+    /** Bounds of the single questionnaire, sent to the worker with each job. */
+    public record Requirements(@Positive int maxRootQuestions, @Positive int maxQuestions,
+            @PositiveOrZero int maxDependencyDepth, @Min(2) int maxOptionsPerQuestion,
+            @Positive int maxQuestionLength, @Positive int maxOptionLength) {
 
-        @AssertTrue(message = "max-collection-time must be positive")
-        public boolean isMaxCollectionTimeValid() {
-            return maxCollectionTime != null && maxCollectionTime.isPositive();
-        }
-
-        @AssertTrue(message = "question limits must fit within the configured forms and total")
+        @AssertTrue(message = "max-root-questions must not exceed max-questions")
         public boolean isQuestionLimitsValid() {
-            return !limitsEnabled || (maxQuestionsPerForm <= maxQuestionsTotal
-                    && maxQuestionsTotal <= (long) maxForms * maxQuestionsPerForm
-                    && (long) maxRequiredQuestions + maxOptionalQuestions <= maxQuestionsTotal);
+            return maxRootQuestions <= maxQuestions;
+        }
+    }
+
+    /** Number of questions expected in each generated quiz. */
+    public record QuizQuestions(@NotNull @Valid Range lesson, @NotNull @Valid Range module, @NotNull @Valid Range course) {}
+
+    public record Range(@Positive int min, @Positive int max) {
+
+        @AssertTrue(message = "min must not exceed max")
+        public boolean isOrdered() {
+            return min <= max;
         }
     }
 

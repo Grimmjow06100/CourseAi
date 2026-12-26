@@ -9,39 +9,66 @@ import (
 	"github.com/Grimmjow06100/course-ai/backend/internal/domain/requirements"
 )
 
-// validateAnalysisOutput applies the domain rules of the target brief to one
-// analysis turn: a draft must be coherent, and a brief proposed for
-// confirmation must be complete. Questionnaire budgets stay with the API.
-func validateAnalysisOutput(output contract.RequirementsAnalysisOutput) error {
+// validateBriefQuestionnaire checks the first brief computation: either a
+// complete brief, or a coherent draft with a questionnaire the learner can answer.
+func validateBriefQuestionnaire(output contract.BriefOutput, policy requirements.QuestionnairePolicy) error {
+	if output.Decision != requirements.AnalysisDecisionAskQuestions {
+		if output.Questionnaire != nil {
+			return fmt.Errorf("%w: %s with questions", requirements.ErrInvalidAnalysis, output.Decision)
+		}
+		return validateBriefOutput(output)
+	}
+	if output.Questionnaire == nil {
+		return fmt.Errorf("%w: ask_questions without questions", requirements.ErrInvalidAnalysis)
+	}
+	if err := validateBriefOutput(output); err != nil {
+		return err
+	}
+	return output.Questionnaire.Validate(policy)
+}
+
+// validateFinalBrief checks the second computation: the learner is never asked
+// again, and each closed answer is found in the brief.
+func validateFinalBrief(output contract.BriefOutput, input contract.BriefFinalizeInput) error {
+	if output.Decision == requirements.AnalysisDecisionAskQuestions {
+		return fmt.Errorf("%w: the finalization cannot ask questions", requirements.ErrInvalidAnalysis)
+	}
+	if err := validateBriefOutput(output); err != nil || output.Decision == requirements.AnalysisDecisionOutOfScope {
+		return err
+	}
+	return input.Questionnaire.VerifyAnswers(output.DraftBrief, input.Answers)
+}
+
+func validateBriefOutput(output contract.BriefOutput) error {
 	if err := output.Decision.Validate(); err != nil {
 		return err
 	}
-	for _, proposal := range output.ProposedChanges {
-		if err := proposal.Validate(); err != nil {
-			return err
-		}
-	}
-	for _, field := range output.FieldsToClarify {
-		if err := field.Validate(); err != nil {
-			return err
-		}
-	}
 	hasReason := output.OutOfScopeReason != nil && strings.TrimSpace(*output.OutOfScopeReason) != ""
-	switch output.Decision {
-	case requirements.AnalysisDecisionAskQuestions:
-		if len(output.FieldsToClarify) == 0 || output.Questionnaire == nil || hasReason {
-			return fmt.Errorf("%w: ask_questions state", requirements.ErrInvalidGenerationAnalysis)
-		}
-	case requirements.AnalysisDecisionReadyForConfirmation:
-		if len(output.FieldsToClarify) > 0 || hasReason {
-			return fmt.Errorf("%w: ready_for_confirmation state", requirements.ErrInvalidGenerationAnalysis)
-		}
-	case requirements.AnalysisDecisionOutOfScope:
-		if !hasReason || len(output.FieldsToClarify) > 0 {
-			return fmt.Errorf("%w: out_of_scope state", requirements.ErrInvalidGenerationAnalysis)
+	if hasReason != (output.Decision == requirements.AnalysisDecisionOutOfScope) {
+		return fmt.Errorf("%w: out of scope reason", requirements.ErrInvalidAnalysis)
+	}
+	for _, deduction := range output.Deductions {
+		if err := deduction.Validate(); err != nil {
+			return err
 		}
 	}
-	return output.Update.Validate(output.Decision)
+	for _, assumption := range output.Assumptions {
+		if err := assumption.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, conflict := range output.Conflicts {
+		if err := conflict.Validate(); err != nil {
+			return err
+		}
+		if output.Decision == requirements.AnalysisDecisionReadyForConfirmation && !conflict.Resolved {
+			return fmt.Errorf("%w: unresolved conflict", brief.ErrInvalidTargetBrief)
+		}
+	}
+	if output.Decision == requirements.AnalysisDecisionReadyForConfirmation {
+		return output.DraftBrief.ValidateComplete()
+	}
+	return output.DraftBrief.ValidateDraft()
 }
 
 // validateConfirmedBrief refuses to build a course from a brief that the

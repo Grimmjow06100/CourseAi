@@ -21,7 +21,8 @@ import static com.courseai.api.generation.model.GenerationModels.*;
 @Transactional(readOnly = true)
 public class GenerationTrackingService {
 
-    private static final List<String> PHASES = List.of("analysis", "architecture", "lesson_plan", "lesson_content", "finalize_course");
+    private static final List<String> PHASES = List.of("brief_questionnaire", "brief_finalize", "architecture",
+            "lesson_plan", "lesson_content", "module_quiz", "course_quiz", "finalize_course");
     /** The last status wins when the jobs of a phase differ. It must list every status. */
     static final List<JobStatus> PRIORITY = List.of(JobStatus.completed, JobStatus.cancelled, JobStatus.failed,
             JobStatus.queued, JobStatus.retry_scheduled, JobStatus.running);
@@ -42,18 +43,23 @@ public class GenerationTrackingService {
         var result = tracking.snapshot(owner, id);
         var modules = result.withArray("modules");
         int plans = 0;
+        int moduleQuizzes = 0;
         var availability = new HashMap<String, Boolean>();
         for (var module : modules) {
             var lessons = module.path("lessons");
             if (!lessons.isEmpty()) {
                 plans++;
             }
+            moduleQuizzes += module.path("hasQuiz").asBoolean() ? 1 : 0;
             lessons.forEach(lesson -> availability.put(lesson.path("id").asString(), lesson.path("hasContent").asBoolean()));
         }
         int available = (int) availability.values().stream().filter(Boolean::booleanValue).count();
         boolean allPlans = !modules.isEmpty() && plans == modules.size();
+        var ready = new Ready(allPlans, allPlans && available == availability.size(),
+                !modules.isEmpty() && moduleQuizzes == modules.size(), result.path("hasCourseQuiz").asBoolean());
         boolean contentComplete = result.path("contentComplete").asBoolean();
-        boolean outOfScope = result.path("isOutOfScope").asBoolean();
+        boolean closed = result.path("isOutOfScope").asBoolean()
+                || RequirementsStatus.cancelled.name().equals(result.path("requirementsStatus").asString());
         var pipeline = PipelineStatus.valueOf(result.path("pipelineStatus").asString());
         int active = 0;
         int failed = 0;
@@ -67,7 +73,7 @@ public class GenerationTrackingService {
             boolean terminalFailure = state == JobStatus.failed || state == JobStatus.cancelled;
             failed += terminalFailure ? 1 : 0;
             completed += state == JobStatus.completed ? 1 : 0;
-            boolean retryable = terminalFailure && !outOfScope && pipeline != PipelineStatus.completed
+            boolean retryable = terminalFailure && !closed && pipeline != PipelineStatus.completed
                     && pipeline != PipelineStatus.awaiting_clarification
                     && !"operator_action_required".equals(operation.path("failureCode").asString());
             if ("lesson_content".equals(kind)) {
@@ -89,7 +95,7 @@ public class GenerationTrackingService {
         result.put("reconciliation", reconciliation(contentComplete, pipeline, active));
         var phases = result.putArray("phases");
         for (var kind : PHASES) {
-            phases.addObject().put("kind", kind).put("status", phase(result, kind, stages, allPlans, contentComplete, pipeline));
+            phases.addObject().put("kind", kind).put("status", phase(result, kind, stages, ready, pipeline));
         }
         return result;
     }
@@ -112,23 +118,43 @@ public class GenerationTrackingService {
                 ? "attention_required" : "none";
     }
 
-    private static String phase(ObjectNode result, String kind, Map<String, JobStatus> states, boolean allPlans,
-                                boolean complete, PipelineStatus pipeline) {
-        String fallback = states.containsKey(kind) ? states.get(kind).name() : "pending";
+    /** The parts of the course that are already stored. */
+    private record Ready(boolean plans, boolean lessons, boolean moduleQuizzes, boolean courseQuiz) {}
+
+    private static String phase(ObjectNode result, String kind, Map<String, JobStatus> states, Ready ready,
+                                PipelineStatus pipeline) {
+        var state = states.get(kind);
+        String fallback = state == null ? "pending" : state.name();
         return switch (kind) {
-            case "analysis" -> pipeline == PipelineStatus.awaiting_clarification ? pipeline.name()
-                    : !result.path("courseId").isNull() ? "completed" : fallback;
+            case "brief_questionnaire", "brief_finalize" -> brief(result, kind, state, pipeline);
             case "architecture" -> result.path("modules").isEmpty() ? fallback : "completed";
-            case "lesson_plan" -> allPlans ? "completed" : fallback;
-            case "lesson_content" -> complete ? "completed" : lessonContent(states.get(kind), allPlans);
+            case "lesson_plan" -> ready.plans() ? "completed" : fallback;
+            case "lesson_content" -> ready.lessons() ? "completed" : dependent(state, ready.plans());
+            case "module_quiz" -> ready.moduleQuizzes() ? "completed" : dependent(state, ready.lessons());
+            case "course_quiz" -> ready.courseQuiz() ? "completed" : dependent(state, ready.moduleQuizzes());
             case "finalize_course" -> pipeline == PipelineStatus.completed ? "completed" : fallback;
             default -> fallback;
         };
     }
 
-    /** Lessons are written as soon as their module is planned; the phase is blocked when only plans can add work. */
-    private static String lessonContent(JobStatus state, boolean allPlans) {
-        if (!allPlans && (state == null || state == JobStatus.completed)) {
+    /** The first phase waits for the answers, the second for the confirmation, which may need no second computation. */
+    private static String brief(ObjectNode result, String kind, JobStatus state, PipelineStatus pipeline) {
+        boolean first = "brief_questionnaire".equals(kind);
+        if (!result.path("courseId").isNull()) {
+            return "completed";
+        }
+        if (pipeline == PipelineStatus.awaiting_clarification) {
+            boolean answering = RequirementsStatus.awaiting_answer.name().equals(result.path("requirementsStatus").asString());
+            if (first == answering) {
+                return pipeline.name();
+            }
+        }
+        return state == null ? "pending" : state.name();
+    }
+
+    /** Work starts as soon as one module allows it; the phase is blocked when only the previous phase can add work. */
+    private static String dependent(JobStatus state, boolean previousDone) {
+        if (!previousDone && (state == null || state == JobStatus.completed)) {
             return "blocked";
         }
         return state == null ? "pending" : state.name();

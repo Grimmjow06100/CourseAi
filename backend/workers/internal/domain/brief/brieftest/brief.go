@@ -12,24 +12,18 @@ func ConfirmedBrief() brief.TargetBrief {
 	audience := "Apprenants en informatique"
 	confirmedAt := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	return brief.TargetBrief{
-		Version:        1,
-		ConfirmedAt:    &confirmedAt,
-		Title:          "Le terminal Linux en pratique",
-		Synopsis:       "Se repérer dans le système de fichiers depuis le terminal.",
-		Subject:        "Terminal Linux",
-		CurrentLevel:   brief.LevelBeginner,
-		TargetLevel:    brief.LevelIntermediate,
-		Goals:          []string{"Se repérer dans le système de fichiers"},
-		PrimaryGoal:    "Se repérer dans le système de fichiers",
-		Language:       brief.CourseLanguageFR,
-		TargetAudience: &audience,
-		Scope:          brief.ScopeDefinition{IncludedTopics: []string{"Navigation"}, Depth: brief.ScopeDepthPractical},
-		Schedule:       brief.ScheduleConstraints{Mode: brief.ScheduleModeFlexible, Pace: brief.LearningPaceStandard},
-		Pedagogy:       brief.PedagogyPreferences{Format: brief.LearningFormatBalanced, FeedbackMode: brief.FeedbackImmediate},
-		Assessment: brief.AssessmentDefinition{
-			Methods:         []brief.AssessmentMethod{brief.AssessmentQuiz},
-			SuccessCriteria: []string{"Retrouver un fichier"},
-		},
-		Resolution: brief.BriefResolution{ConfirmedByUser: true},
+		Version:      1,
+		ConfirmedAt:  &confirmedAt,
+		Title:        "Le terminal Linux en pratique",
+		Synopsis:     "Se repérer dans le système de fichiers depuis le terminal.",
+		Subject:      "Terminal Linux",
+		Language:     brief.CourseLanguageFR,
+		CurrentLevel: brief.LevelBeginner,
+		TargetLevel:  brief.LevelIntermediate,
+		Goals:        []string{"Se repérer dans le système de fichiers"},
+		Learner:      brief.LearnerProfile{Audience: &audience},
+		Scope:        brief.ScopeDefinition{IncludedTopics: []string{"Navigation"}, Depth: brief.ScopeDepthPractical},
+		Assessment:   brief.AssessmentDefinition{SuccessCriteria: []string{"Retrouver un fichier"}},
+		Resolution:   brief.BriefResolution{ConfirmedByUser: true},
 	}
 }

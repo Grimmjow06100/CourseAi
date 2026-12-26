@@ -59,6 +59,12 @@ class GenerationController {
         return commands.confirm(user.getName(), id, input);
     }
 
+    @PostMapping("/generations/{id}/requirements/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cancel(Principal user, @PathVariable UUID id) {
+        commands.cancel(user.getName(), id);
+    }
+
     @PostMapping("/generations/{id}/structure")
     @ResponseStatus(HttpStatus.ACCEPTED)
     Started structure(Principal user, @PathVariable UUID id) {

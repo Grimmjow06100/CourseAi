@@ -133,7 +133,7 @@ public class GenerationRepository {
     public Request create(UUID id, String owner, String prompt) {
         return jdbc.sql("""
                 insert into generation_requests(id, owner_id, initial_user_prompt, pipeline_status, current_step, updated_at)
-                values (:id, :owner, :prompt, 'queued', 'analysis', current_timestamp)
+                values (:id, :owner, :prompt, 'queued', 'brief_questionnaire', current_timestamp)
                 returning %s
                 """.formatted(REQUEST_COLUMNS)).param("id", id).param("owner", owner).param("prompt", prompt).query(this::requestRow).single();
     }
@@ -150,9 +150,11 @@ public class GenerationRepository {
                 .query(this::requestRow).single();
     }
 
+    /** Stores the confirmed brief and freezes the component catalog that every lesson of the course will use. */
     public Request confirm(UUID id, JsonNode brief) {
         return jdbc.sql("""
                 update generation_requests set confirmed_brief = cast(:brief as jsonb), pipeline_status = 'queued',
+                  mdx_catalog_version = (select version from mdx_catalog_versions where status = 'active'),
                   current_step = 'architecture', updated_at = current_timestamp where id = :id returning %s
                 """.formatted(REQUEST_COLUMNS)).param("id", id).param("brief", brief.toString()).query(this::requestRow).single();
     }

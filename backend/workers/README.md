@@ -12,15 +12,15 @@ et enregistre le résultat dans PostgreSQL.
 | --- | --- |
 | `cmd/worker/` | Démarrage, câblage du fournisseur LLM, configuration, télémétrie et sondes. |
 | `internal/domain/brief/` | Brief de l’apprenant : champs, vocabulaires fermés et règles de complétude. |
-| `internal/domain/requirements/` | Collecte du brief : session, questionnaires, réponses et analyse. |
-| `internal/domain/course/` | Cours produit : modules, leçons, exercices et quiz. |
+| `internal/domain/requirements/` | Questionnaire unique : questions, dépendances, bornes, réponses et décision. |
+| `internal/domain/course/` | Cours produit : modules, leçons, quiz, catalogue MDX, normalisation et validation. |
 | `internal/domain/job/` | Calculs acceptés par le worker. |
 | `internal/contract/` | Entrées, sorties et interface du générateur. |
 | `internal/infrastructure/sqs/` | Réception (`result_worker.go`), format des messages (`messages.go`) et visibilité (`visibility.go`). |
-| `internal/infrastructure/courseai/` | Générateur, contrôle des sorties et un fichier `schema_*.go` par étape. |
+| `internal/infrastructure/courseai/` | Générateur, schémas (`schemas.go`), contrôle des sorties et mesures MDX. |
 | `internal/infrastructure/openai/` | Adaptateur `LLMProvider` câblé par `cmd/worker`. |
 | `internal/infrastructure/mockllm/` | Fournisseur de recette hors ligne, à câbler à la place d’OpenAI dans `newLLMProvider`. |
-| `prompts/` | Prompts du worker. |
+| `prompts/` | Un prompt par étape de calcul. |
 
 `requirements` et `course` peuvent importer `brief`, jamais l’inverse. Un
 test d’architecture vérifie ces dépendances. Les identités, les statuts et

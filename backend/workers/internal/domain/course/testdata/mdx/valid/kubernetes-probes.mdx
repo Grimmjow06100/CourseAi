@@ -1,0 +1,67 @@
+Kubernetes doit savoir si un conteneur est vivant et s'il est prêt à recevoir du trafic. Deux sondes répondent à ces deux questions. Tu vas les configurer sans provoquer de redémarrages en boucle.
+
+## Comprendre le cycle
+
+```mermaid
+sequenceDiagram
+    participant K as Kubelet
+    participant P as Pod
+    K->>P: GET /ready
+    P-->>K: 200 {"ok": true}
+```
+
+> Une sonde qui échoue ne dit pas **pourquoi** elle échoue.
+
+## Écrire les sondes
+
+~~~yaml
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: 8080
+  periodSeconds: 5
+~~~
+
+<Tabs>
+
+<Tab label="kubectl">
+
+```terminal
+$ kubectl get pods
+NAME    READY   STATUS
+api-0   1/1     Running
+```
+
+</Tab>
+
+<Tab label="Terraform">
+
+```hcl
+resource "kubernetes_pod" "api" {}
+```
+
+<Reveal title="Pourquoi un bloc vide ?">
+
+Le fournisseur complète les valeurs par défaut.
+
+</Reveal>
+
+</Tab>
+
+</Tabs>
+
+---
+
+## Diagnostiquer
+
+<Callout type="danger" title="Ne teste pas la base dans la sonde de vie">
+
+Une panne de la base redémarrerait tous les pods.
+
+</Callout>
+
+<CheckPoint question="Quelle sonde retire un pod du Service ?">
+
+La sonde `readiness`. La sonde `liveness` redémarre le conteneur.
+
+</CheckPoint>

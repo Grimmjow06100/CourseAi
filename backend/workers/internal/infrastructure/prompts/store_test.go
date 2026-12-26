@@ -9,7 +9,7 @@ import (
 
 func TestLoadReadsOnlyPromptFiles(t *testing.T) {
 	directory := t.TempDir()
-	writeTestFile(t, filepath.Join(directory, "analysis.prompt.md"), "analysis content")
+	writeTestFile(t, filepath.Join(directory, "brief-finalize.prompt.md"), "brief content")
 	writeTestFile(t, filepath.Join(directory, "architecture.prompt.md"), "architecture content")
 	writeTestFile(t, filepath.Join(directory, "README.md"), "ignored")
 	if err := os.Mkdir(filepath.Join(directory, "nested.prompt.md"), 0o755); err != nil {
@@ -20,13 +20,13 @@ func TestLoadReadsOnlyPromptFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if got, ok := store.Get("analysis"); !ok || got != "analysis content" {
-		t.Fatalf("Get(analysis) = %q, %t", got, ok)
+	if got, ok := store.Get("brief-finalize"); !ok || got != "brief content" {
+		t.Fatalf("Get(brief-finalize) = %q, %t", got, ok)
 	}
 	if _, ok := store.Get("README"); ok {
 		t.Fatal("non-prompt file should not be loaded")
 	}
-	if got, want := store.Names(), []string{"analysis", "architecture"}; !reflect.DeepEqual(got, want) {
+	if got, want := store.Names(), []string{"architecture", "brief-finalize"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Names() = %v, want %v", got, want)
 	}
 }

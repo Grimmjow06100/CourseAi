@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { generationQueryKeys } from '@/shared/api/query-keys'
-import { GenerationRequestError } from './generation-transport'
-import type { Answer, GenerationSnapshot, GenerationTransport, Questionnaire } from './generation-transport'
+import { retryRead } from '@/shared/api/api-client'
+import type { Answer, BriefOverride, GenerationSnapshot, GenerationTransport } from './generation-transport'
 
 export interface ConversationMessage {
   id: string
@@ -11,7 +11,7 @@ export interface ConversationMessage {
 }
 
 interface AcceptedAction {
-  kind: 'answers' | 'confirm'
+  kind: 'answers' | 'confirm' | 'cancel'
   version: number
 }
 
@@ -19,12 +19,14 @@ type Phase =
   | 'prompt'
   | 'analysis'
   | 'questions'
+  | 'finalizing'
   | 'brief'
   | 'generation'
   | 'completed'
   | 'partial'
   | 'failed'
   | 'out-of-scope'
+  | 'cancelled'
   | 'unavailable'
 
 type Command =
@@ -32,15 +34,23 @@ type Command =
   | {
       kind: 'answers'
       requestId: string
-      roundId: string
       version: number
       answers: Answer[]
       transcript: ConversationMessage[]
     }
-  | { kind: 'confirm'; requestId: string; version: number; briefSummary: string }
+  | {
+      kind: 'confirm'
+      requestId: string
+      version: number
+      overrides: BriefOverride[]
+      briefSummary: string
+    }
+  | { kind: 'cancel'; requestId: string; version: number }
 
-const readRetry = (failureCount: number, error: Error) =>
-  failureCount < 1 && (!(error instanceof GenerationRequestError) || error.status >= 500)
+const waitingPhases = new Set<Phase>(['analysis', 'finalizing', 'generation'])
+
+/** Until the brief is confirmed, the learner can drop the request. */
+const cancellablePhases = new Set<Phase>(['analysis', 'questions', 'finalizing', 'brief'])
 
 export function useGenerationConversation(transport: GenerationTransport, pollInterval: number) {
   const client = useQueryClient()
@@ -55,11 +65,11 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
   const status = useQuery({
     queryKey: generationQueryKeys.status(requestId),
     queryFn: requestId ? ({ signal }) => transport.status(requestId, signal) : skipToken,
-    retry: readRetry,
+    retry: retryRead,
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false
       const phase = phaseFromSnapshot(query.state.data, acceptedAction)
-      return phase === 'analysis' || phase === 'generation' ? pollInterval : false
+      return waitingPhases.has(phase) ? pollInterval : false
     },
   })
   const phase = requestId ? phaseFromSnapshot(status.data, acceptedAction) : 'prompt'
@@ -67,7 +77,7 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
     queryKey: generationQueryKeys.result(requestId),
     queryFn:
       phase === 'completed' && requestId ? ({ signal }) => transport.result(requestId, signal) : skipToken,
-    retry: readRetry,
+    retry: retryRead,
     staleTime: Infinity,
   })
 
@@ -80,12 +90,15 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
         case 'answers':
           await transport.submit(
             command.requestId,
-            { roundId: command.roundId, requirementsVersion: command.version, answers: command.answers },
+            { requirementsVersion: command.version, answers: command.answers },
             signal,
           )
           return command.requestId
         case 'confirm':
-          await transport.confirm(command.requestId, command.version, signal)
+          await transport.confirm(command.requestId, command.version, command.overrides, signal)
+          return command.requestId
+        case 'cancel':
+          await transport.cancel(command.requestId, signal)
           return command.requestId
       }
     },
@@ -99,7 +112,7 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
       setAcceptedAction({ kind: command.kind, version: command.version })
       if (command.kind === 'answers') {
         setMessages((previous) => [...previous, ...command.transcript])
-      } else {
+      } else if (command.kind === 'confirm') {
         setMessages((previous) => [
           ...previous,
           { id: `brief-${command.version}`, role: 'assistant', text: command.briefSummary },
@@ -138,18 +151,12 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
     run({ kind: 'start', prompt, key: startKey.current.key })
   }
 
-  function submit(questionnaire: Questionnaire, answers: Answer[], transcript: ConversationMessage[]) {
+  function submit(answers: Answer[], transcript: ConversationMessage[]) {
     const action = status.data?.actionRequired
-    if (
-      requestId &&
-      phase === 'questions' &&
-      action?.type === 'submit_requirements_answers' &&
-      action.roundId === questionnaire.roundId
-    ) {
+    if (requestId && phase === 'questions' && action?.type === 'submit_requirements_answers') {
       run({
         kind: 'answers',
         requestId,
-        roundId: questionnaire.roundId,
         version: action.requirementsVersion,
         answers,
         transcript,
@@ -157,18 +164,25 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
     }
   }
 
-  function confirm() {
+  function confirm(overrides: BriefOverride[]) {
     const snapshot = status.data
     if (!requestId || phase !== 'brief' || !snapshot) return
     const action = snapshot.actionRequired
     if (action?.type !== 'confirm_requirements') return
-    const { title, subject, primaryGoal } = snapshot.requirements.draftBrief
+    const { title, subject, goals } = snapshot.requirements.draftBrief
+    const [mainGoal] = goals
     run({
       kind: 'confirm',
       requestId,
       version: action.requirementsVersion,
-      briefSummary: `Brief proposé · ${title || subject || 'Formation'}${primaryGoal ? `\n${primaryGoal}` : ''}`,
+      overrides,
+      briefSummary: `Brief proposé · ${title || subject || 'Formation'}${mainGoal ? `\n${mainGoal}` : ''}`,
     })
+  }
+
+  function cancel() {
+    if (!requestId || !status.data || !cancellablePhases.has(phase)) return
+    run({ kind: 'cancel', requestId, version: status.data.requirements.version })
   }
 
   const pendingCommand = mutation.isPending ? mutation.variables.command : undefined
@@ -176,7 +190,8 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
     mutation.isError &&
     (mutation.variables.command.kind === 'start' ||
       (status.data?.actionRequired?.requirementsVersion === mutation.variables.command.version &&
-        (phase === 'questions' || phase === 'brief')))
+        (phase === 'questions' || phase === 'brief')) ||
+      (mutation.variables.command.kind === 'cancel' && cancellablePhases.has(phase)))
 
   return {
     requestId,
@@ -186,9 +201,11 @@ export function useGenerationConversation(transport: GenerationTransport, pollIn
     result,
     pendingCommand,
     commandError: showCommandError ? mutation.error : null,
+    canCancel: Boolean(status.data) && cancellablePhases.has(phase),
     start,
     submit,
     confirm,
+    cancel,
   }
 }
 
@@ -197,6 +214,7 @@ function phaseFromSnapshot(snapshot: GenerationSnapshot | undefined, accepted?: 
   if (snapshot.analysis?.decision === 'out_of_scope' || snapshot.requirements.status === 'out_of_scope') {
     return 'out-of-scope'
   }
+  if (snapshot.requirements.status === 'cancelled' || accepted?.kind === 'cancel') return 'cancelled'
   switch (snapshot.pipelineStatus) {
     case 'completed':
       return 'completed'
@@ -206,18 +224,16 @@ function phaseFromSnapshot(snapshot: GenerationSnapshot | undefined, accepted?: 
       return 'partial'
   }
   if (accepted && snapshot.requirements.version <= accepted.version) {
-    return accepted.kind === 'confirm' ? 'generation' : 'analysis'
+    return accepted.kind === 'confirm' ? 'generation' : 'finalizing'
   }
   if (snapshot.pipelineStatus === 'awaiting_clarification') {
     const { actionRequired, requirements } = snapshot
     if (actionRequired?.type === 'confirm_requirements') return 'brief'
-    if (
-      actionRequired?.type === 'submit_requirements_answers' &&
-      requirements.currentQuestionnaire?.roundId === actionRequired.roundId
-    ) {
+    if (actionRequired?.type === 'submit_requirements_answers' && requirements.questionnaire) {
       return 'questions'
     }
     return 'unavailable'
   }
-  return snapshot.confirmedBrief ? 'generation' : 'analysis'
+  if (snapshot.confirmedBrief) return 'generation'
+  return snapshot.requirements.status === 'finalizing' ? 'finalizing' : 'analysis'
 }

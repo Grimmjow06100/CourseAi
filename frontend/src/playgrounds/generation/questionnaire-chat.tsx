@@ -4,27 +4,33 @@ import type { SubmitEvent } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { Textarea } from '@/components/ui/textarea'
 import { ChatBubble } from './chat-bubble'
 import type { Answer, Question, Questionnaire } from './generation-transport'
-import { answerFor, nextQuestion, selectionLimit } from './questionnaire'
-import type { AnswerStep } from './questionnaire'
+import {
+  answerFor,
+  levelError,
+  nextQuestion,
+  rememberAnswer,
+  selectionLimit,
+  toggleSelection,
+} from './questionnaire'
+import type { AnswerMemory, AnswerStep } from './questionnaire'
 import type { ConversationMessage } from './use-generation-conversation'
 
 interface QuestionnaireChatProps {
   questionnaire: Questionnaire
   busy: boolean
-  submit: (questionnaire: Questionnaire, answers: Answer[], transcript: ConversationMessage[]) => void
+  submit: (answers: Answer[], transcript: ConversationMessage[]) => void
 }
 
 export function QuestionnaireChat({ questionnaire, busy, submit }: QuestionnaireChatProps) {
+  const { questions } = questionnaire
   const [steps, setSteps] = useState<AnswerStep[]>([])
-  const [edited, setEdited] = useState<AnswerStep>()
+  const [memory, setMemory] = useState<AnswerMemory>({})
   const cursorRef = useRef<HTMLDivElement>(null)
-  const current = nextQuestion(questionnaire.questions, steps)
+  const current = nextQuestion(questions, steps)
   const answers = steps.flatMap((step) => (step.response ? [step.response.answer] : []))
   const currentId = current?.id
 
@@ -34,27 +40,20 @@ export function QuestionnaireChat({ questionnaire, busy, submit }: Questionnaire
 
   function record(question: Question, response: AnswerStep['response']) {
     setSteps((previous) => [...previous, { question, response }])
-    setEdited(undefined)
+    setMemory((previous) => rememberAnswer(questions, previous, question.id, response))
   }
 
   function goBack() {
-    const previous = steps.at(-1)
-    if (!previous) return
-    setEdited(previous)
     setSteps(steps.slice(0, -1))
   }
 
   function send() {
-    if (!answers.length || busy) return
+    if (busy) return
     const transcript = steps.flatMap<ConversationMessage>(({ question, response }) => [
-      { id: `${questionnaire.roundId}:${question.id}:question`, role: 'assistant', text: question.question },
-      {
-        id: `${questionnaire.roundId}:${question.id}:answer`,
-        role: 'learner',
-        text: response?.label ?? 'Question passée',
-      },
+      { id: `${question.id}:question`, role: 'assistant', text: question.question },
+      { id: `${question.id}:answer`, role: 'learner', text: response?.label ?? 'Question passée' },
     ])
-    submit(questionnaire, answers, transcript)
+    submit(answers, transcript)
   }
 
   return (
@@ -80,20 +79,18 @@ export function QuestionnaireChat({ questionnaire, busy, submit }: Questionnaire
             <QuestionEditor
               key={current.id}
               question={current}
-              initial={edited?.question.id === current.id ? edited.response?.answer : undefined}
+              initial={memory[current.id]?.answer}
               position={steps.length + 1}
-              sequence={questionnaire.sequence}
               canGoBack={steps.length > 0}
               goBack={goBack}
+              check={(answer) => levelError(steps, current, answer)}
               record={(response) => record(current, response)}
             />
           ) : (
             <div className="gen-round-submit">
               <p className="gen-bubble-title">Prêt à envoyer tes réponses ?</p>
               <p className="gen-subtle">
-                {answers.length === 0
-                  ? 'Réponds à au moins une question pour continuer.'
-                  : 'Tu peux revenir en arrière ou transmettre ce tour à l’assistant.'}
+                Tu ne pourras plus les modifier ensuite. Je prépare le brief dès l’envoi.
               </p>
               <div className="gen-actions">
                 {steps.length > 0 && (
@@ -102,7 +99,7 @@ export function QuestionnaireChat({ questionnaire, busy, submit }: Questionnaire
                     Revenir
                   </Button>
                 )}
-                <Button type="button" onClick={send} disabled={busy || !answers.length}>
+                <Button type="button" onClick={send} disabled={busy}>
                   {busy ? 'Envoi des réponses…' : 'Envoyer mes réponses'}
                   <Send size={15} aria-hidden="true" />
                 </Button>
@@ -119,27 +116,23 @@ function QuestionEditor({
   question,
   initial,
   position,
-  sequence,
   canGoBack,
   goBack,
+  check,
   record,
 }: {
   question: Question
   initial: Answer | undefined
   position: number
-  sequence: number
   canGoBack: boolean
   goBack: () => void
+  check: (answer: Answer) => string | undefined
   record: (response: AnswerStep['response']) => void
 }) {
   const fieldId = useId()
   const [selections, setSelections] = useState(
     () => initial?.selectedValues ?? (typeof initial?.boolean === 'boolean' ? [String(initial.boolean)] : []),
   )
-  const [value, setValue] = useState(() => {
-    const text = initial?.text ?? initial?.durationMinutes ?? initial?.number
-    return text == null ? '' : String(text)
-  })
   const [error, setError] = useState('')
   const multi = question.type === 'multi_choice'
   const choices =
@@ -149,34 +142,26 @@ function QuestionEditor({
           { value: 'false', label: 'Non' },
         ]
       : question.options
-  const choiceQuestion = multi || question.type === 'single_choice' || question.type === 'boolean'
   const limit = selectionLimit(question)
   const questionLabel = `${fieldId}-question`
   const errorId = error ? `${fieldId}-error` : undefined
 
   function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    const response = answerFor(question, { selections, value })
-    if ('error' in response) {
-      setError(response.error)
+    const response = answerFor(question, selections)
+    const problem = 'error' in response ? response.error : check(response.answer)
+    if (problem || 'error' in response) {
+      setError(problem ?? '')
       return
     }
     record(response)
   }
 
-  function toggleChoice(option: string, checked: boolean) {
-    setSelections((previous) => {
-      if (!checked) return previous.filter((selected) => selected !== option)
-      if (previous.includes(option) || previous.length >= limit) return previous
-      return [...previous, option]
-    })
-    setError('')
-  }
-
   const choiceRows = choices.map((option, index) => {
     const optionId = `${fieldId}-option-${index}`
     const checked = selections.includes(option.value)
-    const disabled = multi && !checked && selections.length >= limit
+    const disabled =
+      multi && !checked && !toggleSelection(question, selections, option.value, true).includes(option.value)
     return (
       <div className="gen-choice" key={option.value} data-selected={checked}>
         {multi ? (
@@ -185,7 +170,12 @@ function QuestionEditor({
             checked={checked}
             disabled={disabled}
             aria-invalid={Boolean(error)}
-            onCheckedChange={(selected) => toggleChoice(option.value, selected === true)}
+            onCheckedChange={(selected) => {
+              setSelections((previous) =>
+                toggleSelection(question, previous, option.value, selected === true),
+              )
+              setError('')
+            }}
           />
         ) : (
           <RadioGroupItem id={optionId} value={option.value} />
@@ -199,67 +189,28 @@ function QuestionEditor({
 
   return (
     <form onSubmit={send} className="gen-question">
-      <p className="gen-question-meta">
-        Tour {sequence} · Question {position}
-      </p>
+      <p className="gen-question-meta">Question {position}</p>
       <fieldset aria-describedby={errorId}>
         <legend id={questionLabel} className="gen-bubble-title">
           {question.question}
         </legend>
         {multi && <p className="gen-subtle">Jusqu’à {limit} réponses.</p>}
-        {choiceQuestion ? (
-          multi ? (
-            <div className="gen-choices">{choiceRows}</div>
-          ) : (
-            <RadioGroup
-              className="gen-choices"
-              name={fieldId}
-              value={selections[0] ?? ''}
-              aria-labelledby={questionLabel}
-              aria-invalid={Boolean(error)}
-              onValueChange={(selected) => {
-                setSelections([selected])
-                setError('')
-              }}
-            >
-              {choiceRows}
-            </RadioGroup>
-          )
+        {multi ? (
+          <div className="gen-choices">{choiceRows}</div>
         ) : (
-          <div className="gen-answer-label">
-            <Label htmlFor={fieldId} className="sr-only">
-              {question.type === 'duration' ? 'Durée en minutes' : 'Ta réponse'}
-            </Label>
-            {question.type === 'free_text' ? (
-              <Textarea
-                id={fieldId}
-                rows={2}
-                aria-invalid={Boolean(error)}
-                value={value}
-                placeholder="Écris ici…"
-                onChange={(event) => {
-                  setValue(event.currentTarget.value)
-                  setError('')
-                }}
-              />
-            ) : (
-              <div className="gen-number-answer">
-                <Input
-                  id={fieldId}
-                  type="number"
-                  step={1}
-                  min={question.type === 'duration' ? 1 : undefined}
-                  aria-invalid={Boolean(error)}
-                  value={value}
-                  onChange={(event) => {
-                    setValue(event.currentTarget.value)
-                    setError('')
-                  }}
-                />
-                {question.type === 'duration' && <span aria-hidden="true">minutes</span>}
-              </div>
-            )}
-          </div>
+          <RadioGroup
+            className="gen-choices"
+            name={fieldId}
+            value={selections[0] ?? ''}
+            aria-labelledby={questionLabel}
+            aria-invalid={Boolean(error)}
+            onValueChange={(selected) => {
+              setSelections([selected])
+              setError('')
+            }}
+          >
+            {choiceRows}
+          </RadioGroup>
         )}
       </fieldset>
       {error && (
@@ -279,7 +230,7 @@ function QuestionEditor({
             Passer
           </Button>
         )}
-        <Button type="submit" disabled={choiceQuestion ? !selections.length : !value.trim()}>
+        <Button type="submit" disabled={!selections.length}>
           Continuer
           <ArrowRight size={16} aria-hidden="true" />
         </Button>

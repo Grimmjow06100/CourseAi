@@ -1,14 +1,26 @@
 import { useMemo, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { FlaskConical, GraduationCap, LogOut, Plug } from 'lucide-react'
+import { BookOpen, FlaskConical, GraduationCap, LogOut, MessageCircle, Plug } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ThemeSelect } from '@/components/ui/theme-select'
+import { createApiCourseTransport } from '@/features/course-reader/api/course-api'
+import { createApiQuizTransport } from '@/features/quiz/api/quiz-api'
 import type { VerifiedApiSession } from '@/features/authentication/model/verified-session'
+import { createMockCourseTransport, mockCourseId } from './course/course-mock'
+import { CoursePlayground } from './course/course-playground'
 import { createApiGenerationTransport } from './generation/generation-api'
 import { createMockGenerationTransport } from './generation/generation-mock'
 import { GenerationPlayground } from './generation/generation-playground'
 
 type Source = 'mock' | 'api'
+
+const views = {
+  chat: {
+    title: 'Chat de génération',
+    description: 'Du sujet au brief de formation, une question à la fois.',
+  },
+  course: { title: 'Lecteur de formation', description: 'Leçons, quiz et progression.' },
+}
 
 export function ComponentWorkbench({
   session,
@@ -20,6 +32,19 @@ export function ComponentWorkbench({
   const [selectedSource, setSelectedSource] = useState<Source>(() => (session ? 'api' : 'mock'))
   const [thread, setThread] = useState(0)
   const source = session ? selectedSource : 'mock'
+  // The API reader needs a generated course. The mock one is always available.
+  const [openedCourse, setOpenedCourse] = useState<Record<Source, string | undefined>>({
+    mock: mockCourseId,
+    api: undefined,
+  })
+  const [reading, setReading] = useState(false)
+  const courseId = openedCourse[source]
+  const view = reading && courseId ? 'course' : 'chat'
+
+  function openCourse(id: string) {
+    setOpenedCourse((current) => ({ ...current, [source]: id }))
+    setReading(true)
+  }
 
   function restart() {
     setThread((current) => current + 1)
@@ -58,8 +83,31 @@ export function ComponentWorkbench({
       <main className="gen-main">
         <header className="gen-page-header">
           <div>
-            <h1>Chat de génération</h1>
-            <p className="gen-page-description">Du sujet au brief de formation, une question à la fois.</p>
+            <h1>{views[view].title}</h1>
+            <p className="gen-page-description">{views[view].description}</p>
+            <div className="gen-source-switch mt-3" role="group" aria-label="Vue de l’atelier">
+              <Button
+                type="button"
+                size="sm"
+                variant={view === 'chat' ? 'secondary' : 'ghost'}
+                aria-pressed={view === 'chat'}
+                onClick={() => setReading(false)}
+              >
+                <MessageCircle size={15} aria-hidden="true" />
+                Chat
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={view === 'course' ? 'secondary' : 'ghost'}
+                aria-pressed={view === 'course'}
+                disabled={!courseId}
+                onClick={() => setReading(true)}
+              >
+                <BookOpen size={15} aria-hidden="true" />
+                Lecteur
+              </Button>
+            </div>
           </div>
           <div className="gen-source-wrap">
             <p className="gen-source-title" id="generation-source">
@@ -111,6 +159,8 @@ export function ComponentWorkbench({
           source={source}
           session={session}
           restart={restart}
+          courseId={view === 'course' ? courseId : undefined}
+          openCourse={openCourse}
         />
       </main>
     </div>
@@ -121,26 +171,48 @@ function WorkbenchConversation({
   source,
   session,
   restart,
+  courseId,
+  openCourse,
 }: {
   source: Source
   session: VerifiedApiSession | undefined
   restart: () => void
+  courseId: string | undefined
+  openCourse: (courseId: string) => void
 }) {
   const [queryClient] = useState(() => new QueryClient())
-  const [mockTransport] = useState(createMockGenerationTransport)
+  const [mockTransport] = useState(() => ({
+    generation: createMockGenerationTransport(mockCourseId),
+    course: createMockCourseTransport(),
+  }))
   const accessToken = session?.accessToken
   const apiBaseUrl = session?.apiBaseUrl
   const transport = useMemo(
     () =>
       source === 'api' && apiBaseUrl && accessToken
-        ? createApiGenerationTransport(apiBaseUrl, accessToken)
+        ? {
+            generation: createApiGenerationTransport(apiBaseUrl, accessToken),
+            course: {
+              ...createApiCourseTransport(apiBaseUrl, accessToken),
+              ...createApiQuizTransport(apiBaseUrl, accessToken),
+            },
+          }
         : mockTransport,
     [source, apiBaseUrl, accessToken, mockTransport],
   )
 
   return (
     <QueryClientProvider client={queryClient}>
-      <GenerationPlayground source={source} transport={transport} restart={restart} />
+      {/* The conversation stays mounted, so it is found again when leaving the reader. */}
+      <div hidden={Boolean(courseId)}>
+        <GenerationPlayground
+          source={source}
+          transport={transport.generation}
+          restart={restart}
+          openCourse={openCourse}
+        />
+      </div>
+      {courseId && <CoursePlayground courseId={courseId} transport={transport.course} />}
     </QueryClientProvider>
   )
 }

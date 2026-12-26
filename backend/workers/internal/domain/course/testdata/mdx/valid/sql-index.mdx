@@ -1,0 +1,33 @@
+Un index évite de lire toute une table pour trouver quelques lignes. Il coûte pourtant de la place et ralentit les écritures. Cette leçon t'aide à décider quand en créer un.
+
+## Mesurer avant d'agir
+
+```sql
+explain analyze
+select * from orders where total < 100 and meta @> '{"vip": true}';
+```
+
+Le plan affiche `Seq Scan` quand PostgreSQL lit toute la table : c'est normal si la table a moins de 1\_000 lignes.
+
+## Créer un index utile
+
+| Requête | Index |
+| :--- | ---: |
+| `where a = 1` | `(a)` |
+| `where a = 1 \|\| b` | aucun |
+
+```sql
+create index concurrently orders_total_idx on orders (total);
+```
+
+<Exercise title="Lire un plan" level="easy">
+
+Exécute la requête, puis cherche le mot `Index Scan`.
+
+<Reveal title="Voir la solution">
+
+L'index sert quand la condition est assez sélective.
+
+</Reveal>
+
+</Exercise>

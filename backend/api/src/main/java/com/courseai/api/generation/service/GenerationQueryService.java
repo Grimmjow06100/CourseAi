@@ -48,13 +48,13 @@ public class GenerationQueryService {
                   PipelineStatus pipelineStatus, CourseStatus courseStatus, String currentStep, String failureMessage,
                   AnalysisView analysis, RequirementsView requirements, JsonNode confirmedBrief, Action actionRequired) {}
 
-    public record AnalysisView(int version, String decision, JsonNode fieldsToClarify, String outOfScopeReason,
+    public record AnalysisView(int version, String decision, String outOfScopeReason,
                         String warningMessage) {}
-    public record RequirementsView(String stopReason, int version, RequirementsStatus status, JsonNode draftBrief,
-                            JsonNode missingRequiredFields, JsonNode assumptions, JsonNode conflicts,
-                            Questionnaire currentQuestionnaire) {}
-    public record Questionnaire(String roundId, int sequence, int version, JsonNode questions) {}
-    public record Action(String type, String url, int requirementsVersion, String roundId) {}
+    /** The questionnaire is only shown while it awaits its answers. */
+    public record RequirementsView(int version, RequirementsStatus status, JsonNode draftBrief, JsonNode assumptions,
+                            JsonNode conflicts, Questionnaire questionnaire) {}
+    public record Questionnaire(JsonNode questions) {}
+    public record Action(String type, String url, int requirementsVersion) {}
     public record Result(RequestView request, Object course) {}
     public record RequestView(int generationAttempt, UUID id, String initialUserPrompt, PipelineStatus pipelineStatus,
                        String currentStep, String failureMessage, Instant startedAt, Instant completedAt,
@@ -127,41 +127,40 @@ public class GenerationQueryService {
 
     private static RequirementsView requirementView(Session session) {
         if (session == null) {
-            return new RequirementsView(null, 0, RequirementsStatus.collecting, publicBrief(null), NODES.arrayNode(),
-                    NODES.arrayNode(), NODES.arrayNode(), null);
+            return new RequirementsView(0, RequirementsStatus.analyzing, publicBrief(null), NODES.arrayNode(),
+                    NODES.arrayNode(), null);
         }
         var source = session.payload();
-        var round = field(source, "currentRound");
+        var questionnaire = session.status() == RequirementsStatus.awaiting_answer
+                ? new Questionnaire(questions(field(source, "questionnaire"))) : null;
+        return new RequirementsView(session.version(), session.status(), publicBrief(field(source, "draftBrief")),
+                array(source, "assumptions"), array(source, "conflicts"), questionnaire);
+    }
+
+    private static JsonNode questions(JsonNode questionnaire) {
         var questions = NODES.arrayNode();
-        for (var question : array(round, "questions")) {
+        for (var question : array(questionnaire, "questions")) {
             var view = copy(question);
             view.set("options", array(question, "options"));
             view.set("targetFields", array(question, "targetFields"));
             questions.add(view);
         }
-        var questionnaire = session.status() == RequirementsStatus.awaiting_answer
-                ? new Questionnaire(value(round, "id"), field(round, "sequence").asInt(), field(round, "version").asInt(),
-                questions) : null;
-        return new RequirementsView(field(source, "stopReason").asString(null), session.version(), session.status(),
-                publicBrief(field(source, "draftBrief")), array(source, "missingRequiredFields"),
-                array(source, "assumptions"), array(source, "conflicts"), questionnaire);
+        return questions;
     }
 
     private AnalysisView analysis(UUID request) {
         return store.latestAnalysis(request).map(value -> new AnalysisView(value.version(), value.decision(),
-                array(value.payload(), "fieldsToClarify"), field(value.payload(), "outOfScopeReason").asString(null),
+                field(value.payload(), "outOfScopeReason").asString(null),
                 field(value.payload(), "warningMessage").asString(null))).orElse(null);
     }
-
     private static Action action(Request request, RequirementsView session) {
         if (request.status() != PipelineStatus.awaiting_clarification) {
             return null;
         }
         String base = "/api/generations/" + request.id() + "/requirements/";
         return switch (session.status()) {
-            case awaiting_answer -> new Action("submit_answers", base + "answers", session.version(),
-                    session.currentQuestionnaire().roundId());
-            case ready_for_confirmation -> new Action("confirm_brief", base + "confirm", session.version(), null);
+            case awaiting_answer -> new Action("submit_requirements_answers", base + "answers", session.version());
+            case ready_for_confirmation -> new Action("confirm_requirements", base + "confirm", session.version());
             default -> null;
         };
     }
@@ -199,17 +198,17 @@ public class GenerationQueryService {
 
     private static JsonNode publicBrief(JsonNode source) {
         var brief = copy(source);
-        for (var field : List.of("goals", "secondaryGoals", "priorExperience", "prerequisites")) {
+        for (var field : List.of("goals", "prerequisites")) {
             if (!brief.path(field).isArray()) {
                 brief.putArray(field);
             }
         }
-        for (var field : List.of("title", "synopsis", "subject", "currentLevel", "targetLevel", "primaryGoal", "language")) {
+        for (var field : List.of("title", "synopsis", "subject", "currentLevel", "targetLevel", "language")) {
             if (!brief.path(field).isString()) {
                 brief.put(field, "");
             }
         }
-        for (var field : List.of("scope", "schedule", "pedagogy", "assessment", "constraints", "freshness", "resolution")) {
+        for (var field : List.of("learner", "scope", "assessment", "resolution")) {
             if (!brief.path(field).isObject()) {
                 brief.putObject(field);
             }

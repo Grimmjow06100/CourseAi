@@ -34,9 +34,9 @@ public final class TargetBriefJson {
 
     /**
      * Builds the next draft from the model projection. The draft version follows
-     * the previous draft and evidence records which analysis observed each field.
+     * the previous draft and evidence records where each value comes from.
      */
-    public static ObjectNode draft(JsonNode previous, JsonNode proposed, JsonNode proposals, String now) {
+    public static ObjectNode draft(JsonNode previous, JsonNode proposed, JsonNode deductions, String now) {
         var before = normalize(previous);
         var brief = normalize(proposed);
         brief.put("version", Math.max(0, field(before, "version").asInt(0)) + 1);
@@ -48,7 +48,7 @@ public final class TargetBriefJson {
         }
         resolution.putArray("assumptions");
         resolution.putArray("conflicts");
-        resolution.set("evidence", evidence(field(field(before, "resolution"), "evidence"), proposals, now));
+        resolution.set("evidence", evidence(field(field(before, "resolution"), "evidence"), deductions, now));
         return brief;
     }
 
@@ -72,19 +72,15 @@ public final class TargetBriefJson {
         return brief;
     }
 
-    private static ArrayNode evidence(JsonNode previous, JsonNode proposals, String now) {
+    private static ArrayNode evidence(JsonNode previous, JsonNode deductions, String now) {
         var byField = new LinkedHashMap<String, JsonNode>();
         if (previous instanceof ArrayNode entries) {
             entries.forEach(entry -> byField.put(value(entry, "fieldPath"), entry));
         }
-        if (proposals instanceof ArrayNode changes) {
+        if (deductions instanceof ArrayNode changes) {
             for (var change : changes) {
                 String path = value(change, "fieldPath");
                 if (path.isBlank()) {
-                    continue;
-                }
-                if (!"known".equals(value(change, "status"))) {
-                    byField.remove(path);
                     continue;
                 }
                 byField.put(path, NODES.objectNode().put("fieldPath", path).put("source", value(change, "source"))
