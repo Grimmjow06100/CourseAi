@@ -10,20 +10,20 @@ export function createApiQuizTransport(baseUrl: string, accessToken: string): Qu
   const api = createApiClient(baseUrl, accessToken)
   return {
     async quiz(quizID, signal) {
-      const { data, response } = await api.GET('/api/quizzes/{quizID}', {
+      const { data, error, response } = await api.GET('/api/quizzes/{quizID}', {
         params: { path: { quizID } },
         signal: withTimeout(signal),
       })
-      if (!data || !response.ok) throw requestError(response.status)
+      if (!data || !response.ok) throw requestError(response.status, error)
       return data
     },
     async attempt(quizID, answers, signal) {
-      const { data, response } = await api.POST('/api/quizzes/{quizID}/attempts', {
+      const { data, error, response } = await api.POST('/api/quizzes/{quizID}/attempts', {
         params: { path: { quizID } },
         body: { answers },
         signal: withTimeout(signal),
       })
-      if (!data || !response.ok) throw requestError(response.status)
+      if (!data || !response.ok) throw requestError(response.status, error)
       return data
     },
   }

@@ -10,19 +10,19 @@ export function createApiCourseTransport(baseUrl: string, accessToken: string): 
   const api = createApiClient(baseUrl, accessToken)
   return {
     async course(courseID, signal) {
-      const { data, response } = await api.GET('/api/courses/{courseID}', {
+      const { data, error, response } = await api.GET('/api/courses/{courseID}', {
         params: { path: { courseID } },
         signal: withTimeout(signal),
       })
-      if (!data || !response.ok) throw requestError(response.status)
+      if (!data || !response.ok) throw requestError(response.status, error)
       return data
     },
     async catalog(version, signal) {
-      const { data, response } = await api.GET('/api/mdx-catalog/{version}', {
+      const { data, error, response } = await api.GET('/api/mdx-catalog/{version}', {
         params: { path: { version } },
         signal: withTimeout(signal),
       })
-      if (!data || !response.ok) throw requestError(response.status)
+      if (!data || !response.ok) throw requestError(response.status, error)
       return data
     },
   }

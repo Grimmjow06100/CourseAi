@@ -1833,3 +1833,16 @@ supplémentaire.
   - Aucune dépendance ajoutée. Police Geist conservée.
 - **Vérifications.** TypeScript, ESLint, Prettier et build verts, 84 tests Vitest, 27 tests Playwright avec Axe sur mobile, tablette et bureau. Tests non modifiés. Captures relues dans les deux thèmes.
 - **Limites.** Playwright a tourné avec le Chromium déjà installé dans l'environnement, pas la version épinglée. L'écran de connexion n'a été vérifié que par les tests, sans relecture visuelle.
+
+## 2026-12-27T23:49:22+01:00 — Poser le socle du site : session, menu et routes (Claude)
+
+- **Raison.** Demande du mainteneur : finaliser le frontend selon le plan et la maquette validés. Phase 1 sur 6.
+- **Fichiers.** `frontend/src/app/router.ts`, `frontend/src/routes/` (`layout/`, `my-courses.tsx`, qui remplace `home.tsx`, `session-return.tsx`, `not-found.tsx`), `frontend/src/features/authentication/`, `frontend/src/shared/{api/api-client.ts,lib/use-page-title.ts}`, `frontend/src/components/ui/sheet.tsx`, les transports de `frontend/src/features/*/api/` et de l'atelier, `frontend/tests/e2e/`, `frontend/index.html`.
+- **Décisions.**
+  - Les pages vivent sous une seule session. Un cache TanStack Query est créé par utilisateur et disparaît à la déconnexion.
+  - Les erreurs se lisent par le champ `code` de l'API avant le statut HTTP.
+  - Un 401 en cours d'usage ouvre un écran « Ta session a expiré ». La connexion ramène à la page demandée, gardée dans l'état OIDC et limitée à cette application.
+  - Une panne de l'API pendant un renouvellement de jeton ne ferme plus la page ouverte.
+  - En local, `/` ouvre le site quand Cognito est configuré, l'atelier sinon.
+- **Vérifications.** TypeScript, ESLint, Prettier, 90 tests Vitest et 33 tests Playwright sur mobile, tablette et bureau.
+- **Limites.** « Mes formations » n'affiche encore que son titre.

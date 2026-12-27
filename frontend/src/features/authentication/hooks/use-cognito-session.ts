@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import type { User } from 'oidc-client-ts'
 import { useAuth } from 'react-oidc-context'
 import type { AuthConfig } from '../model/auth-config'
+import { returnPath, returnState } from '../model/return-path'
 
 export function clearCallbackUrl() {
   const url = new URL(window.location.href)
@@ -11,13 +13,26 @@ export function clearCallbackUrl() {
   window.history.replaceState(window.history.state, '', url.href)
 }
 
+export function leaveCallback(user: User | undefined) {
+  const path = returnPath(user?.state, window.location.origin)
+  if (path) window.history.replaceState(window.history.state, '', path)
+  else clearCallbackUrl()
+}
+
 export function useCognitoSession(config: AuthConfig) {
   const auth = useAuth()
   const [leaving, setLeaving] = useState(false)
+  const [refused, setRefused] = useState(false)
 
   useEffect(() => {
     if (!auth.isLoading && auth.error) clearCallbackUrl()
   }, [auth.isLoading, auth.error])
+
+  function signIn() {
+    const state = returnState(window.location)
+    // The provider keeps the failure in `auth.error`, which the sign-in screen shows.
+    void auth.signinRedirect(state && { state }).catch(() => undefined)
+  }
 
   async function signOut() {
     setLeaving(true)
@@ -35,5 +50,12 @@ export function useCognitoSession(config: AuthConfig) {
     }
   }
 
-  return { auth, leaving, signOut }
+  return {
+    auth,
+    leaving,
+    expired: refused || Boolean(auth.user?.expired),
+    signIn,
+    signOut,
+    expire: () => setRefused(true),
+  }
 }

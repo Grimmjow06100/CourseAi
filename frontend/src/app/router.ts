@@ -6,8 +6,12 @@ import {
   Outlet,
   redirect,
 } from '@tanstack/react-router'
-import { HomeRoute } from '@/routes/home'
+import { readApplicationMode } from '@/features/authentication/model/auth-config'
+import { MainLayout } from '@/routes/layout/main-layout'
+import { ProductLayout } from '@/routes/layout/product-layout'
+import { MyCoursesRoute } from '@/routes/my-courses'
 import { NotFoundRoute } from '@/routes/not-found'
+import { SessionReturnRoute } from '@/routes/session-return'
 import { isLoopbackHostname } from '@/shared/lib/local-development'
 
 const rootRoute = createRootRoute({
@@ -22,39 +26,45 @@ const PlaygroundRoute = localPlayground
   ? lazyRouteComponent(() => import('@/routes/playground'), 'PlaygroundRoute')
   : undefined
 
-const SessionRoute = PlaygroundRoute ?? HomeRoute
+const productRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'product',
+  component: ProductLayout,
+})
+
+const mainRoute = createRoute({
+  getParentRoute: () => productRoute,
+  id: 'main',
+  component: MainLayout,
+})
 
 const indexRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => mainRoute,
   path: '/',
-  component: SessionRoute,
+  component: MyCoursesRoute,
   beforeLoad: ({ location }) => {
-    if (!localPlayground) return
-
-    // Let Cognito process responses sent to a configured root callback first.
-    const search = new URLSearchParams(location.searchStr)
-    if (search.has('state') && (search.has('code') || search.has('error'))) return
-
+    // Without a Cognito configuration, a local instance only has the workbench to show.
+    const mode = readApplicationMode(import.meta.env, window.location.origin)
+    if (!localPlayground || mode.kind !== 'workbench') return
     return redirect({ to: '/playground', search: location.search, replace: true })
   },
 })
 
+// Cognito comes back to these two. The session layout reads the answer, then the page leaves.
 const callbackRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => productRoute,
   path: '/callback',
-  component: SessionRoute,
+  component: SessionReturnRoute,
 })
 
 const logoutRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => productRoute,
   path: '/logout',
-  component: SessionRoute,
+  component: SessionReturnRoute,
 })
 
 const routeTree = rootRoute.addChildren([
-  indexRoute,
-  callbackRoute,
-  logoutRoute,
+  productRoute.addChildren([mainRoute.addChildren([indexRoute]), callbackRoute, logoutRoute]),
   ...(PlaygroundRoute
     ? [
         createRoute({
@@ -66,7 +76,7 @@ const routeTree = rootRoute.addChildren([
     : []),
 ])
 
-export const router = createRouter({ routeTree, notFoundMode: 'root' })
+export const router = createRouter({ routeTree, notFoundMode: 'root', scrollRestoration: true })
 
 declare module '@tanstack/react-router' {
   interface Register {

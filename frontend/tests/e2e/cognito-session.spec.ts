@@ -1,76 +1,14 @@
 import { expect, test } from '@playwright/test'
 import type { components } from '../../src/shared/api/schema.gen'
+import { app, mockSession } from './support/session'
 
 type Schemas = components['schemas']
 
-const app = 'http://127.0.0.1:4181'
-const issuer = 'https://issuer.identity.test/pool'
-const login = 'https://login.identity.test'
-const clientId = 'test-spa-client'
-const cors = { 'Access-Control-Allow-Origin': app }
 const requestId = '8a443e38-41ba-40f3-aa0b-9b2b2838de7a'
 const courseId = '8054030e-5a3f-4f48-8201-e21d0c077132'
 
 test('signs in with PKCE and runs the generation chat through the API contract', async ({ page }) => {
-  let state: string | null = null
-  let nonce: string | null = null
-  let accessToken: string | undefined
-  let apiStatus = 503
-  await page.route(`${issuer}/.well-known/openid-configuration`, (route) =>
-    route.fulfill({
-      headers: cors,
-      json: {
-        issuer,
-        authorization_endpoint: `${login}/oauth2/authorize`,
-        token_endpoint: `${login}/oauth2/token`,
-        revocation_endpoint: `${login}/oauth2/revoke`,
-      },
-    }),
-  )
-  await page.route(`${login}/oauth2/authorize?**`, async (route) => {
-    const request = new URL(route.request().url())
-    state = request.searchParams.get('state')
-    nonce = request.searchParams.get('nonce')
-    expect(request.searchParams.get('code_challenge_method')).toBe('S256')
-    expect(request.searchParams.get('code_challenge')).toBeTruthy()
-    expect(request.searchParams.get('client_id')).toBe(clientId)
-    expect(request.searchParams.get('redirect_uri')).toBe(`${app}/callback`)
-    const redirect = new URL(`${app}/callback`)
-    redirect.searchParams.set('code', 'fixture-code')
-    redirect.searchParams.set('state', state ?? '')
-    await route.fulfill({ status: 302, headers: { Location: redirect.href } })
-  })
-  await page.route(`${login}/oauth2/token`, async (route) => {
-    const body = new URLSearchParams(route.request().postData() ?? '')
-    expect(body.get('code')).toBe('fixture-code')
-    expect(body.get('code_verifier')).toBeTruthy()
-    expect(state).toBeTruthy()
-    const now = Math.floor(Date.now() / 1000)
-    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url')
-    const payload = Buffer.from(
-      JSON.stringify({ iss: issuer, aud: clientId, sub: 'fixture-user', iat: now, exp: now + 600, nonce }),
-    ).toString('base64url')
-    await route.fulfill({
-      headers: cors,
-      json: {
-        token_type: 'Bearer',
-        id_token: `${header}.${payload}.fixture`,
-        access_token: 'fixture-access-token',
-        refresh_token: 'fixture-refresh-token',
-        expires_in: 600,
-      },
-    })
-  })
-  await page.route(`${app}/api/session`, async (route) => {
-    accessToken = route.request().headers().authorization
-    await route.fulfill({ status: apiStatus })
-  })
-  await page.route(`${login}/oauth2/revoke`, (route) => route.fulfill({ status: 200, headers: cors }))
-  await page.route(`${login}/logout?**`, async (route) => {
-    const request = new URL(route.request().url())
-    expect(request.searchParams.get('logout_uri')).toBe(`${app}/logout`)
-    await route.fulfill({ status: 302, headers: { Location: `${app}/logout` } })
-  })
+  const session = await mockSession(page, 503)
 
   let step: 'questions' | 'brief' | 'completed' = 'questions'
   let statusReads = 0
@@ -221,11 +159,11 @@ test('signs in with PKCE and runs the generation chat through the API contract',
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('alert')).toHaveText('L’API est temporairement indisponible.')
   await expect(page.getByRole('heading', { name: 'Chat de génération' })).toHaveCount(0)
-  apiStatus = 204
+  session.apiStatus = 204
   await page.getByRole('button', { name: 'Réessayer' }).click()
-  await expect(page).toHaveURL(`${app}/callback`)
+  await expect(page).toHaveURL(`${app}/playground`)
   await expect(page.getByRole('heading', { name: 'Chat de génération' })).toBeVisible()
-  expect(accessToken).toBe('Bearer fixture-access-token')
+  expect(session.authorization).toBe('Bearer fixture-access-token')
   await expect(page.getByRole('button', { name: 'API', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
   const input = page.getByRole('textbox', { name: 'Ta demande de formation' })

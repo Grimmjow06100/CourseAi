@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react'
 import { WebStorageStateStore } from 'oidc-client-ts'
 import { AuthProvider } from 'react-oidc-context'
+import { GraduationCap } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { ThemeSelect } from '@/components/ui/theme-select'
+import { usePageTitle } from '@/shared/lib/use-page-title'
 import type { AuthConfig } from '../model/auth-config'
 import type { VerifiedApiSession } from '../model/verified-session'
-import { clearCallbackUrl, useCognitoSession } from '../hooks/use-cognito-session'
+import { leaveCallback, useCognitoSession } from '../hooks/use-cognito-session'
 import { useVerifiedApiSession } from '../hooks/use-verified-api-session'
 
 interface CognitoSessionProps {
@@ -30,7 +32,7 @@ export function CognitoSession({ config, mockHref, children }: CognitoSessionPro
       revokeTokenTypes={['refresh_token']}
       stateStore={new WebStorageStateStore({ store: window.sessionStorage })}
       userStore={new WebStorageStateStore({ store: window.sessionStorage })}
-      onSigninCallback={clearCallbackUrl}
+      onSigninCallback={leaveCallback}
     >
       <SessionGate config={config} mockHref={mockHref}>
         {children}
@@ -52,7 +54,7 @@ export function AuthConfigurationError() {
 }
 
 function SessionGate({ config, mockHref, children }: CognitoSessionProps) {
-  const { auth, leaving, signOut } = useCognitoSession(config)
+  const { auth, leaving, expired, signIn, signOut, expire } = useCognitoSession(config)
 
   if (leaving || auth.isLoading || auth.activeNavigator === 'signinRedirect') {
     return (
@@ -62,17 +64,22 @@ function SessionGate({ config, mockHref, children }: CognitoSessionProps) {
     )
   }
   const user = auth.user
-  const token = auth.isAuthenticated && !user?.expired ? user?.access_token : undefined
+  const token = auth.isAuthenticated && !expired ? user?.access_token : undefined
   if (!token || !user) {
     return (
-      <SessionScreen title="Connexion à Course AI">
+      <SessionScreen title={expired ? 'Ta session a expiré' : 'Connexion'}>
+        <p className="text-muted-foreground">
+          {expired
+            ? 'Reconnecte-toi pour continuer. Tu reviendras à la page où tu étais.'
+            : 'Connecte-toi pour créer des formations et retrouver ta progression.'}
+        </p>
         {auth.error && (
           <Alert variant="destructive">
             <AlertDescription>La connexion a échoué. Tu peux réessayer.</AlertDescription>
           </Alert>
         )}
-        <Button type="button" onClick={() => void auth.signinRedirect()}>
-          Se connecter
+        <Button type="button" className="w-full" onClick={signIn}>
+          {expired ? 'Se reconnecter' : 'Se connecter'}
         </Button>
         {mockHref && <MockWorkbenchLink href={mockHref} />}
       </SessionScreen>
@@ -84,6 +91,8 @@ function SessionGate({ config, mockHref, children }: CognitoSessionProps) {
       apiBaseUrl={config.apiBaseUrl}
       token={token}
       mockHref={mockHref}
+      onSignIn={signIn}
+      onExpire={expire}
       onSignOut={() => void signOut().catch(() => undefined)}
     >
       {children}
@@ -95,18 +104,22 @@ function VerifiedSession({
   apiBaseUrl,
   token,
   mockHref,
+  onSignIn,
+  onExpire,
   onSignOut,
   children,
 }: {
   apiBaseUrl: string
   token: string
   mockHref: string | undefined
+  onSignIn: () => void
+  onExpire: () => void
   onSignOut: () => void
   children: (session: VerifiedApiSession) => ReactNode
 }) {
   const { acceptedToken, result, retry } = useVerifiedApiSession(apiBaseUrl, token)
   if (acceptedToken !== undefined) {
-    return children({ apiBaseUrl, accessToken: acceptedToken, signOut: onSignOut })
+    return children({ apiBaseUrl, accessToken: acceptedToken, signOut: onSignOut, expire: onExpire })
   }
 
   return (
@@ -124,6 +137,11 @@ function VerifiedSession({
         {result === 'unavailable' && (
           <Button type="button" onClick={retry}>
             Réessayer
+          </Button>
+        )}
+        {result === 'rejected' && (
+          <Button type="button" onClick={onSignIn}>
+            Se reconnecter
           </Button>
         )}
         <Button type="button" variant="outline" onClick={onSignOut}>
@@ -146,13 +164,18 @@ function MockWorkbenchLink({ href }: { href: string }) {
 }
 
 function SessionScreen({ title, children }: { title: string; children: ReactNode }) {
+  usePageTitle(title)
   return (
     <main className="relative grid min-h-dvh place-items-center px-4 py-16">
       <div className="absolute end-4 top-4">
         <ThemeSelect />
       </div>
       <Card className="w-full max-w-sm">
-        <CardHeader>
+        <CardHeader className="gap-5">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <GraduationCap className="size-5 text-brand" aria-hidden="true" />
+            Course AI
+          </p>
           <h1 className="text-xl font-semibold">{title}</h1>
         </CardHeader>
         <CardContent className="space-y-5">{children}</CardContent>
