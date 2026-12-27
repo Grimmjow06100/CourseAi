@@ -1,8 +1,9 @@
 # Course AI Frontend
 
-Le frontend expose un atelier local pour développer les composants de chat,
-de quiz et d’affichage d’une formation. Le profil connecté protège l’atelier
-par une session Cognito vérifiée par l’API Spring Boot.
+L’application permet de demander une formation, de suivre sa génération, de lire
+ses leçons et de passer ses quiz. Les pages sont protégées par une session
+Cognito vérifiée par l’API Spring Boot. Un atelier local présente les mêmes
+composants avec des données de démonstration.
 
 ## Démarrer
 
@@ -13,10 +14,9 @@ npm ci
 npm run dev
 ```
 
-Ouvrir `http://localhost:5173/playground` pour développer les composants avec
-les variables Cognito vides. L’accueil du serveur de développement local
-redirige vers cet atelier. Le build de production omet la route et les
-modules du playground.
+Ouvrir `http://localhost:5173/playground` pour l’atelier, qui fonctionne avec les
+variables Cognito vides. L’application, à `http://localhost:5173/`, demande la
+connexion Cognito décrite plus bas. Le build de production omet l’atelier.
 
 ## Apparence
 
@@ -66,7 +66,7 @@ Pour un callback `https://localhost:5173/callback`, configurer également
 sa clé PEM dans `.local/cognito/localhost.pem` et
 `.local/cognito/localhost-key.pem` à la racine du dépôt. Le navigateur doit
 accepter ce certificat local. Démarrer l’API et ouvrir
-`https://localhost:5173/playground` pour se connecter à l’atelier local.
+`https://localhost:5173/` pour se connecter à l’application.
 Le callback et la déconnexion doivent servir la SPA au même niveau que la
 page d’accueil.
 
@@ -81,14 +81,13 @@ page d’accueil.
    desktop. Tester les états utiles au composant, par exemple l’envoi et l’échec
    pour le chat, la correction pour le quiz et le contenu partiel pour la formation.
 
-[Architecture et ordre d’intégration](docs/architecture.md) · [Audit des composants shadcn/ui](docs/ui-audit.md)
+[Architecture](docs/architecture.md) · [Audit des composants shadcn/ui](docs/ui-audit.md)
 
 ## Stack et vérification
 
 React 19, TypeScript strict, Vite, Tailwind CSS 4, shadcn/ui et Geist forment le
 socle. La session s’appuie sur `react-oidc-context` et `oidc-client-ts`.
-TanStack Query, TanStack Router, React Hook Form et Zod servent à composer
-les fonctionnalités.
+TanStack Query, TanStack Router et Zod servent à composer les fonctionnalités.
 
 ```powershell
 npm run typecheck

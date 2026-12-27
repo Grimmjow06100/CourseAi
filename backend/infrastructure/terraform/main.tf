@@ -75,6 +75,14 @@ module "distribution" {
   domain     = var.app_domain
   zone_id    = data.aws_route53_zone.main.zone_id
   protected  = local.production
+
+  # The browser reads the OIDC metadata and keys from the issuer, and exchanges
+  # its code for tokens on the login domain.
+  connect_origins = [
+    "https://${var.api_domain}",
+    regex("^https://[^/]+", module.identity.issuer),
+    module.identity.login_url,
+  ]
 }
 
 module "application" {

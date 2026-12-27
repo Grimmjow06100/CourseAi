@@ -7,6 +7,14 @@ mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{}" }
   }
+  # Known during the plan, so that the content security policy can be read.
+  mock_resource "aws_cognito_user_pool" {
+    override_during = plan
+    defaults        = { endpoint = "cognito-idp.eu-north-1.amazonaws.com/eu-north-1_test" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "eu-north-1" }
+  }
 }
 
 mock_provider "aws" {
@@ -34,6 +42,18 @@ run "foundation_without_images" {
   assert {
     condition     = output.frontend_environment.VITE_COGNITO_REDIRECT_URI == "https://app.dev.example.com/callback"
     error_message = "The SPA must come back to its own origin after the login."
+  }
+}
+
+run "browser_may_call_the_api_and_the_login_service" {
+  command = plan
+
+  assert {
+    condition = strcontains(
+      module.distribution.content_security_policy,
+      "connect-src 'self' https://api.dev.example.com https://cognito-idp.eu-north-1.amazonaws.com https://course-ai-dev-test.auth.eu-north-1.amazoncognito.com;",
+    )
+    error_message = "The content security policy must let the SPA reach the API and Cognito."
   }
 }
 

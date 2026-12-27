@@ -3,15 +3,14 @@
 Read the [frontend architecture](docs/architecture.md) before changing a route,
 feature or shared module.
 
-## Component-first phase
+## Product and workbench
 
-- Build chat, quiz and course display in their owning `features/` modules.
-  Mount the component under review in `playgrounds/` with
-  local test data and validate it before composing product pages.
-- The existing workbench lives under `playgrounds/` and is reachable at
-  `/playground` on a loopback Vite dev server. Keep its dev-only lazy route
-  behind the build and hostname guards in `app/router.ts`. Preserve its
-  appearance, mock scenarios and verified Cognito session flow.
+- Product pages live in `routes/` and compose the `features/` modules behind
+  the verified session of `routes/product.tsx`.
+- The workbench lives under `playgrounds/` and mounts the same feature
+  components with local test data. Use it to review a component in isolation.
+  It is reachable at `/playground` on a loopback Vite dev server. Keep its
+  dev-only lazy route behind the build and hostname guards in `app/router.ts`.
 
 ## Responsibilities
 
@@ -28,10 +27,10 @@ feature or shared module.
   `components/ui` stay independent of features, routes, playgrounds and app.
 - Features never import app or routes. Allowed cross-feature dependencies are
   `course-reader -> catalog -> generation` and `course-reader -> generation`.
-  Authentication, generation, quiz and progress have no feature dependencies.
+  Authentication, generation and quiz have no feature dependencies.
   Product code cannot import playground implementations. The dedicated
   playground route composes experiments with product features.
-- When connecting the API, TanStack Query owns server state. Keep API-typed
+- TanStack Query owns server state. Keep API-typed
   query keys in `src/shared/api/query-keys.ts`. Scope keys to the resource, update all
   affected projections and run independent invalidations concurrently.
   Use local state for interactions and preferences. Show backend tracking
@@ -41,8 +40,9 @@ feature or shared module.
   the [current OpenAPI reference](../backend/api/src/main/resources/static/openapi.json).
   Check the generator path in [the backend guide](../backend/README.md)
   before regenerating `schema.gen.ts`. Maintain the code-based TanStack
-  route tree in `app/router.ts`. Keep React Hook Form, TanStack Router
-  and the existing stack.
+  route tree in `app/router.ts` and keep the existing stack.
+- A new image, font or network origin must also be allowed by the content
+  security policy in the Terraform `distribution` module.
 
 ## UI
 

@@ -7,14 +7,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 import architecture from './eslint/architecture.mjs'
 
 export default defineConfig([
-  globalIgnores([
-    'dist',
-    'coverage',
-    'playwright-report',
-    'test-results',
-    'src/routeTree.gen.ts',
-    'src/shared/api/schema.gen.ts',
-  ]),
+  globalIgnores(['dist', 'coverage', 'playwright-report', 'test-results', 'src/shared/api/schema.gen.ts']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

@@ -1,6 +1,14 @@
 name: Backend CI
 
-on: workflow_dispatch
+on:
+  push:
+    paths: &paths
+      - 'backend/api/**'
+      - 'backend/workers/**'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
 
 permissions:
   contents: read

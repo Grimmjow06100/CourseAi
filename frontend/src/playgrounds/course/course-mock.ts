@@ -311,6 +311,7 @@ export function createMockCourseTransport(): CourseTransport & QuizTransport {
       if (courseId !== mockCourseId) throw new ApiRequestError('Cette formation de test n’existe pas.', 404)
       return courseView()
     },
+    recordMarkdownFallback: () => Promise.resolve(),
     async catalog(_version, signal) {
       await wait(40, signal)
       return corpusCatalog()

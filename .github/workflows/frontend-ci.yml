@@ -1,7 +1,16 @@
 name: Frontend CI
 
-# Pause automatic CI while the Spring Boot API is being rewritten.
-on: workflow_dispatch
+on:
+  push:
+    paths: &paths
+      - 'frontend/**'
+      # The HTTP contract and the lesson samples are read by the frontend tests.
+      - 'backend/api/src/main/resources/static/openapi.json'
+      - 'backend/workers/internal/domain/course/testdata/mdx/**'
+      - '.github/workflows/frontend-ci.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
 
 permissions:
   contents: read

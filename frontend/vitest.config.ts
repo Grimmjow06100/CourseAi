@@ -20,7 +20,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],
-      exclude: ['src/routeTree.gen.ts', 'src/shared/api/schema.gen.ts', 'src/main.tsx'],
+      exclude: ['src/shared/api/schema.gen.ts', 'src/main.tsx'],
     },
   },
 })

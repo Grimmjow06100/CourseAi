@@ -13,6 +13,11 @@ variable "domain" { type = string }
 variable "zone_id" { type = string }
 variable "protected" { type = bool }
 
+variable "connect_origins" {
+  description = "Origins, besides its own, that the SPA may call."
+  type        = list(string)
+}
+
 resource "aws_s3_bucket" "spa" {
   bucket        = "${var.name}-spa-${var.account_id}"
   force_destroy = !var.protected
@@ -144,8 +149,52 @@ data "aws_cloudfront_cache_policy" "optimized" {
   name = "Managed-CachingOptimized"
 }
 
-data "aws_cloudfront_response_headers_policy" "security" {
-  name = "Managed-SecurityHeadersPolicy"
+# Same values as Managed-SecurityHeadersPolicy, plus a Content-Security-Policy.
+# The SPA only runs its own scripts. Mermaid needs inline styles for its diagrams.
+resource "aws_cloudfront_response_headers_policy" "security" {
+  name = "${var.name}-spa-security"
+
+  security_headers_config {
+    content_security_policy {
+      override = true
+      content_security_policy = join("; ", [
+        "default-src 'none'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "font-src 'self'",
+        "connect-src 'self' ${join(" ", var.connect_origins)}",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'none'",
+      ])
+    }
+
+    content_type_options {
+      override = true
+    }
+
+    frame_options {
+      frame_option = "SAMEORIGIN"
+      override     = false
+    }
+
+    referrer_policy {
+      referrer_policy = "strict-origin-when-cross-origin"
+      override        = false
+    }
+
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      override                   = false
+    }
+
+    xss_protection {
+      protection = true
+      mode_block = true
+      override   = false
+    }
+  }
 }
 
 resource "aws_cloudfront_distribution" "spa" {
@@ -171,7 +220,7 @@ resource "aws_cloudfront_distribution" "spa" {
     cached_methods             = ["GET", "HEAD"]
     compress                   = true
     cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
-    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
     function_association {
       event_type   = "viewer-request"
@@ -220,4 +269,8 @@ output "distribution_id" {
 
 output "distribution_arn" {
   value = aws_cloudfront_distribution.spa.arn
+}
+
+output "content_security_policy" {
+  value = one(aws_cloudfront_response_headers_policy.security.security_headers_config[0].content_security_policy).content_security_policy
 }

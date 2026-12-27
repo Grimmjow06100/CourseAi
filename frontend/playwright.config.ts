@@ -30,16 +30,17 @@ export default defineConfig({
     { name: 'tablet', use: { viewport: { width: 768, height: 1024 } } },
     { name: 'desktop', use: { viewport: { width: 1440, height: 1000 } } },
   ],
+  // Two servers run on purpose, without and with Cognito: Vite allows one per project by default.
   webServer: [
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 4180 --strictPort',
+      command: 'npm run dev -- --host 127.0.0.1 --port 4180 --strictPort --bypass-lock',
       url: 'http://127.0.0.1:4180',
       env: standaloneWorkbench,
       reuseExistingServer: process.env.PLAYWRIGHT_REUSE_SERVER === 'true',
       timeout: 120_000,
     },
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 4181 --strictPort',
+      command: 'npm run dev -- --host 127.0.0.1 --port 4181 --strictPort --bypass-lock',
       url: 'http://127.0.0.1:4181',
       env: {
         VITE_COGNITO_ISSUER: 'https://issuer.identity.test/pool',

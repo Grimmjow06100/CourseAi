@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { expectAccessible } from './support/accessibility'
 import { mockCatalog } from './support/catalog'
 import { app, mockSession } from './support/session'
 
@@ -21,7 +21,7 @@ test('signs in from the product, shows the navigation and signs out', async ({ p
     'aria-current',
     'page',
   )
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  await expectAccessible(page)
 
   await page.getByRole('button', { name: 'Se déconnecter' }).click()
   await expect(page).toHaveURL(`${app}/logout`)

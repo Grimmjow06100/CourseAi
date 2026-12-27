@@ -7,7 +7,6 @@ const featureDependencies = {
   catalog: ['generation'],
   'course-reader': ['catalog', 'generation'],
   quiz: [],
-  progress: [],
 }
 
 const featureLayers = {

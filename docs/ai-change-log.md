@@ -1889,3 +1889,16 @@ supplémentaire.
   - Une formation incomplète mène à la page de sa génération.
 - **Vérifications.** TypeScript, ESLint, Prettier, 101 tests Vitest, 45 tests Playwright des pages du site avec Axe. Captures de toutes les pages relues, bureau en clair et mobile en sombre.
 - **Limites.** Les demandes affichées sont cherchées parmi les 100 plus récentes.
+
+## 2026-12-28T00:33:35+01:00 — Vérifier le site en conditions réelles et réactiver la CI (Claude)
+
+- **Raison.** Phases 5 et 6 du plan de finalisation du frontend, puis demande du mainteneur de réactiver la CI.
+- **Fichiers.** `frontend/src/features/course-reader/api/course-api.ts`, `frontend/src/routes/course/lesson.tsx`, `frontend/src/components/ui/{button,badge}.tsx`, `frontend/package.json`, `frontend/playwright.config.ts`, `frontend/tests/e2e/`, `frontend/{README,CLAUDE,docs/architecture}.md`, `backend/README.md`, `backend/infrastructure/terraform/{main.tf,modules/distribution/main.tf,tests/environment.tftest.hcl}`, `.github/workflows/`. Suppression du dossier vide `frontend/src/features/progress/`.
+- **Décisions.**
+  - La page de leçon signale à l'API une leçon affichée en Markdown simple. Un signalement perdu ne gêne pas la lecture.
+  - CloudFront envoie une politique de sécurité du contenu. Elle remplace la politique gérée d'AWS et en reprend les en-têtes. Les styles en ligne restent permis pour Mermaid.
+  - Huit dépendances inutilisées et un plugin sont retirés, les versions vulnérables sont mises à jour. Vite 8.4 refuse deux serveurs par projet : les tests, qui en lancent deux, passent `--bypass-lock`.
+  - Axe contrôle les pages dans les deux thèmes. Le bouton rouge en sombre manquait de contraste et utilise la couleur de texte du thème.
+  - La CI se lance de nouveau à chaque envoi et pull request qui touche le code concerné.
+- **Vérifications.** Parcours complet dans un navigateur avec le build de production, la politique de sécurité, la vraie API, PostgreSQL 18.3, le worker Go avec un modèle simulé et une file SQS locale : demande, questionnaire, rechargement, brief, leçon en échec relancée, lecture, quiz raté puis réussi, formation terminée, suppression, annulation, limite de demandes. Un second compte ne voit rien du premier. TypeScript, ESLint, Prettier, 101 tests Vitest, 75 tests Playwright, 6 tests Terraform 1.17.3.
+- **Limites.** Non essayés : une vraie connexion Cognito, une génération avec OpenAI et un déploiement AWS. Il reste 5 alertes npm, 3 modérées sur Vitest (outil de test) et 2 faibles sur KaTeX, corrigées seulement par Mermaid 13.

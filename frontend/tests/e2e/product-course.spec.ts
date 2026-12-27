@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { expectAccessible } from './support/accessibility'
 import { courseFixture, courseId, lessonIds, mockCourse, quizIds } from './support/course'
 import { app, mockSession } from './support/session'
 
@@ -16,11 +16,6 @@ async function signIn(page: Page, path: string) {
   await mockSession(page)
   await page.goto(`${app}${path}`)
   await page.getByRole('button', { name: 'Se connecter' }).click()
-}
-
-async function expectAccessible(page: Page) {
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 }
 
 test('reads a course from its page to a passed quiz', async ({ page }) => {
@@ -124,4 +119,21 @@ test('explains an address that does not exist', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Page introuvable' })).toBeVisible()
   await page.getByRole('link', { name: 'Revenir à mes formations' }).click()
   await expect(page.getByRole('heading', { name: 'Mes formations' })).toBeVisible()
+})
+
+test('reports a lesson that can only be shown as plain Markdown', async ({ page }) => {
+  const course = courseFixture()
+  const lesson = course.modules[0]?.lessons[0]
+  if (lesson) lesson.content = '<Unknown />\n\nLe texte reste lisible.'
+  await mockCourse(page, course)
+  const reports: string[] = []
+  await page.route(`${app}/api/lessons/*/markdown-fallbacks`, async (route) => {
+    reports.push(route.request().url())
+    await route.fulfill({ status: 204 })
+  })
+  await signIn(page, `/courses/${courseId}/lessons/${lessonIds.probes}`)
+
+  await expect(page.getByText('Le texte reste lisible.')).toBeVisible()
+  await expect.poll(() => reports.length).toBeGreaterThan(0)
+  expect(reports[0]).toContain(lessonIds.probes)
 })

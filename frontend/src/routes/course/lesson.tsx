@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, ClipboardCheck } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -11,10 +12,6 @@ import { useProduct } from '../layout/product-context'
 import { NotFoundMessage, ReadProblem } from '../problem'
 import { TargetLink } from './target-link'
 
-function reportFallback(problem: string) {
-  console.warn('Lesson shown as plain Markdown:', problem)
-}
-
 export function LessonRoute() {
   const { courseId, lessonId } = useParams({ from: '/product/reader/courses/$courseId/lessons/$lessonId' })
   const { courses } = useProduct()
@@ -22,6 +19,14 @@ export function LessonRoute() {
   const found = course.data && findLesson(course.data, lessonId)
   const catalog = useMdxCatalog(courses, found?.lesson.componentsVersion)
   usePageTitle(found?.lesson.title)
+  const reportFallback = useCallback(
+    (problem: string) => {
+      console.warn('Lesson shown as plain Markdown:', problem)
+      // The lesson stays readable, so a lost report is not worth a message.
+      courses.recordMarkdownFallback(lessonId).catch(() => undefined)
+    },
+    [courses, lessonId],
+  )
 
   // The layout already shows the state of the course itself.
   if (!course.data) return null

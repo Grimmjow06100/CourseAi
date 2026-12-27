@@ -4,6 +4,8 @@ import type { Course, MdxCatalog } from '../model/course'
 export interface CourseTransport {
   course(courseId: string, signal: AbortSignal): Promise<Course>
   catalog(version: number, signal: AbortSignal): Promise<MdxCatalog>
+  /** Counts a lesson whose MDX was refused and that is shown as plain Markdown. */
+  recordMarkdownFallback(lessonId: string): Promise<void>
 }
 
 export function createApiCourseTransport(baseUrl: string, accessToken: string): CourseTransport {
@@ -24,6 +26,13 @@ export function createApiCourseTransport(baseUrl: string, accessToken: string): 
       })
       if (!data || !response.ok) throw requestError(response.status, error)
       return data
+    },
+    async recordMarkdownFallback(lessonID) {
+      const { error, response } = await api.POST('/api/lessons/{lessonID}/markdown-fallbacks', {
+        params: { path: { lessonID } },
+        signal: withTimeout(),
+      })
+      if (!response.ok) throw requestError(response.status, error)
     },
   }
 }

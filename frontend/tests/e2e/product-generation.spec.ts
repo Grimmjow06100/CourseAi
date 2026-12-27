@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { expectAccessible } from './support/accessibility'
 import { lessonIds, mockCourse } from './support/course'
 import { mockGeneration, prompt, requestId } from './support/generation'
 import { app, mockSession } from './support/session'
@@ -9,11 +9,6 @@ async function signIn(page: Page, path: string) {
   await mockSession(page)
   await page.goto(`${app}${path}`)
   await page.getByRole('button', { name: 'Se connecter' }).click()
-}
-
-async function expectAccessible(page: Page) {
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 }
 
 test('creates a course from the prompt to its lessons, through a lost answer and a failed lesson', async ({

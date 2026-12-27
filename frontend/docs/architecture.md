@@ -5,17 +5,28 @@ Le [registre de routes](../src/app/router.ts) est défini dans le code, ce qui
 permet d’ajouter conditionnellement la route de développement sans changer
 un arbre de routes généré entre les builds.
 
-Le playground existant vit dans `src/playgrounds/`. Son chargement est limité
+Les pages produit :
+
+| Adresse                    | Page                                                   |
+| -------------------------- | ------------------------------------------------------ |
+| `/`                        | Mes formations : demandes en cours, recherche, filtres |
+| `/generate`                | Nouvelle demande                                       |
+| `/generations/:id`         | Questionnaire, brief, suivi et relance d’une demande   |
+| `/courses/:id`             | Présentation et sommaire d’une formation               |
+| `/courses/:id/lessons/:id` | Leçon                                                  |
+| `/courses/:id/quizzes/:id` | Quiz de leçon, de module ou final                      |
+| `/callback`, `/logout`     | Retours Cognito                                        |
+
+`routes/product.tsx` place ces pages derrière la session. Il attend que
+`GET /api/session` ait vérifié le jeton, puis fournit aux pages les transports
+API créés avec ce jeton. Les clés de cache portent l’identité de l’apprenant.
+
+L’atelier vit dans `src/playgrounds/`, à `/playground`. Son chargement est limité
 au serveur Vite de développement sur `localhost`, `127.0.0.1` ou `[::1]`.
 Le build et le serveur de preview de production omettent cette route.
-En local, `/` redirige vers `/playground`. Les URL de retour Cognito existantes
-restent prises en charge pour traiter la connexion et la déconnexion.
-Le paramètre `source=mock` permet d’ouvrir l’atelier en mode simulé.
 
-La feature `authentication/` traite le retour OIDC avec PKCE et vérifie le jeton
-par `GET /api/session`. L’accueil produit est un point de composition derrière
-la session Cognito. Les parcours métier utilisent le contrat OpenAPI de
-l’API Java Spring Boot sous `backend/api/`. [Guide backend](../../backend/README.md)
+Les parcours métier utilisent le contrat OpenAPI de l’API Java Spring Boot
+sous `backend/api/`. [Guide backend](../../backend/README.md)
 
 ## Apparence
 
@@ -33,10 +44,9 @@ surfaces plates, boutons encre et texte sur une seule colonne. Le token `brand`
 (argile) est réservé au logo, à l’envoi, à la progression et à l’étape active. Les
 tokens `code-*` colorent le code dans les deux thèmes.
 
-L’atelier place la navigation dans une barre latérale, qui devient un bandeau sous
-64 rem. Les styles du chat définissent le fil, le composeur et la progression.
-L’assistant écrit directement sur la page et seule la demande de l’apprenant a une
-bulle.
+La navigation est une barre latérale, qui devient un bandeau avec un menu sous
+64 rem. L’assistant écrit directement sur la page et seule la demande de
+l’apprenant a une bulle.
 
 ## Primitives d’interface
 
@@ -46,22 +56,22 @@ registre New York v4 vivent dans `src/components/ui/`. Les écrans
 composent les primitives avec leurs propres libellés, interactions et
 données. La [cartographie de l’audit](ui-audit.md) détaille les usages.
 
-## Chat de génération
+## Génération d’une formation
 
-`src/playgrounds/generation/` contient le dialogue expérimental existant,
-le questionnaire et les adaptateurs API et mock. L’atelier choisit la source et isole un cache
-TanStack Query par conversation. Le mode mock fonctionne en développement
-sans session. Le mode API reçoit le jeton de la session vérifiée.
+`features/generation/` porte la demande du premier message à la formation prête.
+L’API décide de l’étape et l’adresse porte l’identifiant de la demande : un
+rechargement ou un autre appareil reprend au même endroit.
 
-La création transmet une clé d’idempotence. L’API détermine ensuite la
-prochaine action. Le chat présente les questions applicables une par une,
-puis envoie toutes les réponses en une fois avec la version des
-spécifications. Le brief indique l’origine des champs déduits et permet de
-corriger les champs fermés. Sa confirmation lance la génération. « Annuler »
-abandonne une demande non confirmée.
-Les requêtes de statut et de résultat utilisent les types OpenAPI. Le suivi
-s’interrompt pendant les étapes qui attendent une action utilisateur et
-reprend après l’envoi ou la confirmation.
+La création transmet une clé d’idempotence, réutilisée quand la réponse s’est
+perdue. Le questionnaire présente les questions applicables une par une, puis
+envoie toutes les réponses en une fois avec la version des spécifications. Le
+brief indique l’origine des champs déduits et permet de corriger les champs
+fermés. Sa confirmation lance la génération. Une demande non confirmée peut
+être annulée, et une génération en échec peut être relancée.
+
+Le suivi s’interrompt pendant les étapes qui attendent l’apprenant et reprend
+après sa réponse. `features/catalog/` affiche les demandes en cours au-dessus
+des formations.
 
 ## Lecteur, leçons MDX et quiz
 
@@ -70,7 +80,8 @@ calculés par l’API. Le MDX est lu comme un arbre et n’est jamais évalué.
 `model/mdx-guard.ts` refuse les imports, les expressions et les composants
 absents du catalogue, puis une liste autorisée tirée du même catalogue
 nettoie l’arbre. Une leçon refusée s’affiche en Markdown simple et le
-composant appelle `onFallback`. `components/mdx/registry.ts` relie chaque
+composant appelle `onFallback`. La page de leçon le signale à l’API, qui
+compte ces cas dans la métrique `courseai.lesson_mdx.fallbacks`. `components/mdx/registry.ts` relie chaque
 composant du catalogue à son rendu, construit sur shadcn/ui.
 
 `features/quiz/` présente les questions, envoie une tentative et affiche la
@@ -78,10 +89,10 @@ correction de l’API : bonne réponse, explication et leçon à revoir. Les
 options sont mélangées à chaque lecture, donc le quiz n’est pas rechargé
 pendant une tentative.
 
-Les deux features ne dépendent pas l’une de l’autre : l’atelier les compose
-dans `src/playgrounds/course/`. Les tests et l’atelier lisent les leçons
+Les deux features ne dépendent pas l’une de l’autre : les pages de
+`src/routes/course/` et l’atelier les composent. Les tests et l’atelier lisent les leçons
 d’exemple du worker, dossier autorisé par `server.fs.allow` dans les
-configurations Vite et Vitest. Les routes produit restent à composer.
+configurations Vite et Vitest.
 
 `shared/api/api-client.ts` porte le client OpenAPI, les délais et la lecture
 des erreurs. `shared/api/query-keys.ts` porte les clés de cache.
@@ -97,8 +108,7 @@ src/
 │   ├── generation/
 │   ├── catalog/
 │   ├── course-reader/
-│   ├── quiz/
-│   └── progress/
+│   └── quiz/
 ├── components/ui/
 ├── shared/
 └── playgrounds/
@@ -113,18 +123,15 @@ Les mêmes quatre couches sont disponibles dans chaque feature.
 | `hooks/`      | Orchestration des interactions, requêtes TanStack Query et mutations  | `model/`, `api/`, `hooks/`             |
 | `components/` | Présentation React et formulaires, utilisant les primitives shadcn/ui | `model/`, `hooks/`, `components/`      |
 
-Les tests sont colocalisés avec le code testé. Les dossiers encore vides
-contiennent un `.gitkeep` pour transmettre la structure via Git. Les futures
-features sont à compléter au fur et à mesure de la validation des composants.
+Les tests sont colocalisés avec le code testé.
 
-| Feature          | Périmètre                                                                |
-| ---------------- | ------------------------------------------------------------------------ |
-| `authentication` | Identité, validation de session et connexion Cognito                     |
-| `generation`     | Chat de demande, questionnaire de spécification, brief et suivi des jobs |
-| `catalog`        | Recherche, liste et gestion des formations                               |
-| `course-reader`  | Affichage des formations, modules et leçons                              |
-| `quiz`           | Quiz de leçon, de module et final, corrections                           |
-| `progress`       | Progression du parcours et complétion des leçons                         |
+| Feature          | Périmètre                                                        |
+| ---------------- | ---------------------------------------------------------------- |
+| `authentication` | Identité, validation de session et connexion Cognito             |
+| `generation`     | Demande, questionnaire, brief, suivi et relance d’une génération |
+| `catalog`        | Recherche, liste et gestion des formations                       |
+| `course-reader`  | Affichage des formations, modules et leçons                      |
+| `quiz`           | Quiz de leçon, de module et final, corrections                   |
 
 `app/` assemble le routeur et les providers. `routes/` compose les pages.
 `shared/` expose les utilitaires et les types HTTP générés, et
@@ -139,28 +146,23 @@ avec `course-reader -> catalog -> generation` et
 depuis les routes. Seul le registre du routeur charge dynamiquement la
 route dédiée aux playgrounds.
 
-## Ordre de reprise
+La progression vient de l’API (`progressPercent`, `completed`) et n’est jamais
+recalculée dans le navigateur.
 
-1. Développer le chat, le quiz et l’affichage d’une formation comme composants
-   autonomes. Garder les états d’interaction locaux, passer données et actions
-   en props quand le composant peut ainsi être exercé avec des fixtures, et
-   tester les interactions dans la fonctionnalité qui en est propriétaire.
-2. Une fois les composants validés, ajouter les adaptateurs nécessaires à leur
-   intégration. OpenAPI définit le contrat HTTP. TanStack Query porte l’état
-   serveur, React Hook Form et Zod couvrent les formulaires et leur validation
-   selon les besoins. Le backend reste l’autorité sur les statuts, les
-   autorisations et la progression persistée.
-3. Composer les écrans dans les routes TanStack Router derrière la frontière de
-   session existante. Isoler le cache, les requêtes et les mutations par
-   session. À la reprise du transport authentifié, préserver l’annulation,
-   l’idempotence et la séparation des données privées.
+## Politique de sécurité du contenu
+
+CloudFront envoie la politique définie dans
+`backend/infrastructure/terraform/modules/distribution/`. La SPA exécute
+seulement ses propres scripts et appelle seulement l’API et Cognito. Les styles
+en ligne restent permis, car Mermaid en a besoin. Une nouvelle origine d’image, de police ou
+d’appel réseau doit être ajoutée à cette politique.
 
 ## Vérification
 
 Vitest et Testing Library vérifient le rendu et les interactions. Playwright
-ouvre l’atelier aux largeurs de 390, 768 et 1440 pixels. Les contrôles CI
+parcourt les pages produit avec une API simulée, et l’atelier, aux largeurs de 390, 768 et 1440 pixels. Les contrôles CI
 incluent TypeScript, ESLint, Prettier et le build Vite. La CI vérifie aussi
 le contrat OpenAPI avec `npm run api:check`.
 
 Les rapports de refonte documentent l’application précédente. Le
-[README actuel](../README.md) décrit le lancement de l’atelier.
+[README actuel](../README.md) décrit le lancement de l’application.

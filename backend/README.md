@@ -98,7 +98,9 @@ aux tests Go et frontend.
 
 Le compteur `courseai.lesson_mdx.validations` donne le taux de leçons valides
 après normalisation : `outcome` vaut `valid_raw`, `valid_normalized` ou
-`invalid`.
+`invalid`. Le frontend appelle `POST /api/lessons/{lessonID}/markdown-fallbacks`
+quand il refuse le MDX d’une leçon et l’affiche en Markdown simple. Le compteur
+`courseai.lesson_mdx.fallbacks` suit ces cas.
 
 **Quiz et progression.** Spring corrige les quiz. Il faut 80 % de bonnes
 réponses et les tentatives sont illimitées sur le même quiz. Les réponses et
@@ -220,8 +222,8 @@ Set-Location ../workers
 go test ./...
 ```
 
-La CI GitHub reste à déclenchement manuel. Pour le diagnostic local,
-les profils Compose `telemetry` et `lgtm` démarrent les collecteurs.
+La CI GitHub se lance à chaque envoi et à chaque pull request qui touche
+`backend/api/`, `backend/workers/` ou `frontend/`. Pour le diagnostic local, les profils Compose `telemetry` et `lgtm` démarrent les collecteurs.
 Les messages SQS transportent la corrélation W3C via `traceparent`.
 Les logs de l'API sortent sur la console avec le `request_id` et partent
 aussi au collecteur OTLP (appender Logback OpenTelemetry, attribut
