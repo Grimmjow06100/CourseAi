@@ -178,6 +178,8 @@ export function createMockGenerationTransport(course: MockCourse): GenerationTra
       current.phase = 'generation'
       current.readyAt = Date.now() + 1300
     },
+    list: () => Promise.resolve([]),
+    remove: () => Promise.resolve(),
   }
 }
 

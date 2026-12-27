@@ -7,6 +7,7 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { readApplicationMode } from '@/features/authentication/model/auth-config'
+import { courseView } from '@/features/catalog/model/course-list'
 import { CourseOverviewRoute } from '@/routes/course/overview'
 import { QuizRoute } from '@/routes/course/quiz'
 import { ReaderLayout } from '@/routes/course/reader-layout'
@@ -47,6 +48,7 @@ const mainRoute = createRoute({
 const indexRoute = createRoute({
   getParentRoute: () => mainRoute,
   path: '/',
+  validateSearch: courseView,
   component: MyCoursesRoute,
   beforeLoad: ({ location }) => {
     // Without a Cognito configuration, a local instance only has the workbench to show.

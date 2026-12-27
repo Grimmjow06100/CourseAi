@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { mockCatalog } from './support/catalog'
 import { app, mockSession } from './support/session'
 
 test('signs in from the product, shows the navigation and signs out', async ({ page }) => {
+  await mockCatalog(page)
   await mockSession(page)
   await page.goto(`${app}/`)
   await expect(page).toHaveTitle('Connexion · Course AI')
@@ -28,6 +30,7 @@ test('signs in from the product, shows the navigation and signs out', async ({ p
 })
 
 test('comes back to the requested address after signing in', async ({ page }) => {
+  await mockCatalog(page)
   await mockSession(page)
   await page.goto(`${app}/?q=docker`)
   await page.getByRole('button', { name: 'Se connecter' }).click()

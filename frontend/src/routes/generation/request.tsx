@@ -2,8 +2,8 @@ import { Link, useParams } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { RequestView } from '@/features/generation/components/request-view'
-import type { CourseLinkProps } from '@/features/generation/components/tracking-view'
 import { usePageTitle } from '@/shared/lib/use-page-title'
+import { CourseLink } from '../course-link'
 import { useProduct } from '../layout/product-context'
 import { ReadProblem } from '../problem'
 
@@ -30,13 +30,5 @@ export function GenerationRoute() {
         problem={(error, retry) => <ReadProblem error={error} retry={retry} />}
       />
     </div>
-  )
-}
-
-function CourseLink({ courseId, lessonId, ...props }: CourseLinkProps) {
-  return lessonId ? (
-    <Link to="/courses/$courseId/lessons/$lessonId" params={{ courseId, lessonId }} {...props} />
-  ) : (
-    <Link to="/courses/$courseId" params={{ courseId }} {...props} />
   )
 }

@@ -1876,3 +1876,16 @@ supplémentaire.
   - L'atelier utilise les mêmes écrans que le site, avec une API simulée.
 - **Vérifications.** 73 tests Maven avec Java 25 et PostgreSQL 18.3, TypeScript, ESLint, Prettier, 97 tests Vitest, 60 tests Playwright avec Axe sur trois tailles d'écran.
 - **Limites.** Le signalement des leçons en Markdown simple n'est pas encore envoyé par le site. Les tests navigateur utilisent une API simulée.
+
+## 2026-12-28T00:14:25+01:00 — Lister, chercher et supprimer ses formations (Claude)
+
+- **Raison.** Phase 4 du plan de finalisation du frontend.
+- **Fichiers.** `frontend/src/features/catalog/`, `frontend/src/features/generation/` (demandes en préparation, suppression), `frontend/src/routes/{my-courses,course-link}.tsx`, `frontend/src/routes/course/overview.tsx`, `frontend/src/app/router.ts`, `frontend/src/shared/api/query-keys.ts`, `frontend/tests/e2e/`.
+- **Décisions.**
+  - La recherche, le filtre, le tri et la page vivent dans l'adresse. Le retour arrière et le partage les gardent.
+  - Une formation en cours d'écriture apparaît avec les demandes et non une seconde fois dans la liste. Une recherche la montre quand même.
+  - Une demande en échec sans formation reste visible, avec sa relance et sa suppression. Une demande annulée ou hors périmètre n'est plus listée.
+  - La suppression demande une confirmation et garde la fenêtre ouverte si l'API refuse.
+  - Une formation incomplète mène à la page de sa génération.
+- **Vérifications.** TypeScript, ESLint, Prettier, 101 tests Vitest, 45 tests Playwright des pages du site avec Axe. Captures de toutes les pages relues, bureau en clair et mobile en sombre.
+- **Limites.** Les demandes affichées sont cherchées parmi les 100 plus récentes.

@@ -197,7 +197,7 @@ function ChoiceField<Value extends string>({
   const id = useId()
   const known = value in choices
   return (
-    <div className="grid content-start gap-1.5">
+    <div className="grid content-start gap-1.5 *:data-[slot=native-select-wrapper]:w-full">
       <div className="flex flex-wrap items-center gap-1.5">
         <Label htmlFor={id}>{label}</Label>
         <SourceBadge source={source} />

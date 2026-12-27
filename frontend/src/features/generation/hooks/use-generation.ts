@@ -5,12 +5,14 @@ import { courseQueryKeys, generationQueryKeys } from '@/shared/api/query-keys'
 import type { GenerationTransport } from '../api/generation-api'
 import { requestStage } from '../model/generation'
 import type { Confirmation, RequestStage, RetryOperation, Submission } from '../model/generation'
+import { pendingRequests, requestState } from '../model/request-list'
 import { isTrackingActive } from '../model/tracking'
 
 export type { GenerationTransport }
 
 const pollInterval = 2_500
 const outageInterval = 15_000
+const listInterval = 10_000
 
 const waitingStages: ReadonlySet<RequestStage> = new Set(['analysis', 'finalizing'])
 
@@ -78,10 +80,26 @@ export function useGenerationTracking(transport: GenerationTransport, requestId:
   return { tracking, retry }
 }
 
+/** The requests to show before the courses, read again while the service works on one of them. */
+export function usePendingRequests(transport: GenerationTransport) {
+  return useQuery({
+    queryKey: generationQueryKeys.list,
+    queryFn: ({ signal }) => transport.list(signal),
+    select: pendingRequests,
+    retry: retryRead,
+    refetchInterval: ({ state }) =>
+      pollDelay(
+        state.error,
+        pendingRequests(state.data ?? []).some((request) => requestState(request).tone === 'progress'),
+        listInterval,
+      ),
+  })
+}
+
 /** Keeps following through an outage, but stops once the server gave a definitive answer. */
-function pollDelay(error: Error | null, waiting: boolean) {
+function pollDelay(error: Error | null, waiting: boolean, interval = pollInterval) {
   if (error) return error instanceof ApiRequestError && error.status < 500 ? false : outageInterval
-  return waiting ? pollInterval : false
+  return waiting ? interval : false
 }
 
 /** A mutation stays pending until the new state is there, so that an old form cannot be sent twice. */

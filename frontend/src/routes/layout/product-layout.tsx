@@ -4,6 +4,7 @@ import { Outlet } from '@tanstack/react-router'
 import { AuthConfigurationError, CognitoSession } from '@/features/authentication/components/cognito-session'
 import { readApplicationMode } from '@/features/authentication/model/auth-config'
 import type { VerifiedApiSession } from '@/features/authentication/model/verified-session'
+import { createApiCatalogTransport } from '@/features/catalog/api/catalog-api'
 import { createApiCourseTransport } from '@/features/course-reader/api/course-api'
 import { createApiGenerationTransport } from '@/features/generation/api/generation-api'
 import { createApiQuizTransport } from '@/features/quiz/api/quiz-api'
@@ -37,6 +38,7 @@ function ProductSession({ session }: { session: VerifiedApiSession }) {
   })
   const transports = useMemo(
     () => ({
+      catalog: createApiCatalogTransport(apiBaseUrl, accessToken),
       courses: createApiCourseTransport(apiBaseUrl, accessToken),
       quizzes: createApiQuizTransport(apiBaseUrl, accessToken),
       generations: createApiGenerationTransport(apiBaseUrl, accessToken),

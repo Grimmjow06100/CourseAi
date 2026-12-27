@@ -1,4 +1,4 @@
-import { useParams } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { ArrowRight, BookOpen, CircleCheck, ClipboardCheck, Clock, Lock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -96,6 +96,13 @@ function NextStepCard({ course }: { course: Course }) {
             {course.progressPercent > 0 ? 'Continuer' : 'Commencer'}
             <ArrowRight aria-hidden="true" />
           </TargetLink>
+        </Button>
+      )}
+      {course.status !== 'completed' && (
+        <Button asChild variant="outline">
+          <Link to="/generations/$requestId" params={{ requestId: course.requestId }}>
+            Voir la génération
+          </Link>
         </Button>
       )}
     </section>

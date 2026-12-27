@@ -146,7 +146,7 @@ function CancelButton({ disabled, cancel }: { disabled: boolean; cancel: () => v
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button type="button" variant="ghost" className="text-muted-foreground" disabled={disabled}>
+        <Button type="button" variant="ghost" className="-ml-3 text-muted-foreground sm:ml-0" disabled={disabled}>
           <X aria-hidden="true" />
           Annuler la demande
         </Button>
