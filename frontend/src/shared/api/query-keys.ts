@@ -7,8 +7,9 @@ type QuizId = Schemas['QuizResponse']['id']
 type CatalogVersion = Schemas['MdxCatalogResponse']['version']
 
 export const generationQueryKeys = {
-  status: (requestId: RequestId | null) => ['generation', requestId, 'status'] as const,
-  result: (requestId: RequestId | null) => ['generation', requestId, 'result'] as const,
+  request: (requestId: RequestId) => ['generation', requestId] as const,
+  status: (requestId: RequestId) => ['generation', requestId, 'status'] as const,
+  tracking: (requestId: RequestId) => ['generation', requestId, 'tracking'] as const,
 }
 
 export const courseQueryKeys = {

@@ -1,13 +1,8 @@
+import type { GenerationTransport } from '@/features/generation/api/generation-api'
+import type { Answer, Brief, GenerationStatus, Question } from '@/features/generation/model/generation'
+import type { Tracking } from '@/features/generation/model/tracking'
 import { ApiRequestError } from '@/shared/api/api-client'
 import { wait } from '../wait'
-import type {
-  Answer,
-  Brief,
-  BriefOverride,
-  GenerationSnapshot,
-  GenerationTransport,
-  Question,
-} from './generation-transport'
 
 const questionDefaults = {
   required: true,
@@ -78,7 +73,14 @@ interface MockRequest {
   readyAt: number
   version: number
   answers: Answer[]
-  overrides: BriefOverride[]
+  /** The first generation leaves one lesson out, so that a retry can be tried. */
+  repaired: boolean
+}
+
+/** The part of the course that the tracking shows. */
+export interface MockCourse {
+  id: string
+  modules: { id: string; title: string; lessons: { id: string; title: string }[] }[]
 }
 
 /** Same shortcut as the worker mock: this prompt goes straight to the confirmation. */
@@ -94,12 +96,12 @@ const requirementStatus = {
   cancelled: 'cancelled',
 } as const satisfies Record<MockPhase, string>
 
-export function createMockGenerationTransport(courseId: string): GenerationTransport {
+export function createMockGenerationTransport(course: MockCourse): GenerationTransport {
   let request: MockRequest | undefined
 
   function getRequest(requestId: string) {
     if (request?.id !== requestId) {
-      throw new ApiRequestError('Cette conversation de test n’est plus disponible.', 404)
+      throw new ApiRequestError('Cette demande de test n’est plus disponible.', 404)
     }
     if (Date.now() >= request.readyAt) {
       if (request.phase === 'analysis') {
@@ -116,8 +118,8 @@ export function createMockGenerationTransport(courseId: string): GenerationTrans
   }
 
   return {
-    async start(prompt, idempotencyKey, signal) {
-      await wait(240, signal)
+    async start(prompt, idempotencyKey) {
+      await wait(240)
       if (request?.key === idempotencyKey) return request.id
       request = {
         id: crypto.randomUUID(),
@@ -127,38 +129,37 @@ export function createMockGenerationTransport(courseId: string): GenerationTrans
         readyAt: Date.now() + 450,
         version: 1,
         answers: [],
-        overrides: [],
+        repaired: false,
       }
       return request.id
     },
     async status(requestId, signal) {
       await wait(80, signal)
-      return snapshot(getRequest(requestId), courseId)
+      return snapshot(getRequest(requestId))
     },
-    async submit(requestId, submission, signal) {
-      await wait(240, signal)
+    async submit(requestId, submission) {
+      await wait(240)
       const current = getRequest(requestId)
       if (current.phase !== 'questions' || current.version !== submission.requirementsVersion) {
-        throw new ApiRequestError('Le questionnaire a évolué. Le chat recharge son état.', 409)
+        throw new ApiRequestError('Le questionnaire a évolué. Son état est rechargé.', 409)
       }
       current.answers = submission.answers
       current.version += 1
       current.phase = 'finalizing'
       current.readyAt = Date.now() + 700
     },
-    async confirm(requestId, requirementsVersion, overrides, signal) {
-      await wait(240, signal)
+    async confirm(requestId, { requirementsVersion }) {
+      await wait(240)
       const current = getRequest(requestId)
       if (current.phase !== 'confirmation' || current.version !== requirementsVersion) {
-        throw new ApiRequestError('Le brief a évolué. Le chat recharge son état.', 409)
+        throw new ApiRequestError('Le brief a évolué. Son état est rechargé.', 409)
       }
-      current.overrides = overrides
       current.version += 1
       current.phase = 'generation'
       current.readyAt = Date.now() + 1300
     },
-    async cancel(requestId, signal) {
-      await wait(160, signal)
+    async cancel(requestId) {
+      await wait(160)
       const current = getRequest(requestId)
       if (current.phase === 'generation' || current.phase === 'completed') {
         throw new ApiRequestError('Le brief est déjà validé.', 409)
@@ -166,32 +167,104 @@ export function createMockGenerationTransport(courseId: string): GenerationTrans
       current.version += 1
       current.phase = 'cancelled'
     },
-    async result(requestId, signal) {
-      await wait(100, signal)
+    async tracking(requestId, signal) {
+      await wait(80, signal)
+      return tracking(getRequest(requestId), course)
+    },
+    async retry(requestId) {
+      await wait(240)
       const current = getRequest(requestId)
-      if (current.phase !== 'completed') throw new ApiRequestError('La formation est en préparation.', 409)
-      const brief = buildBrief(current)
-      return {
-        id: courseId,
-        title: brief.title,
-        synopsis: brief.synopsis,
-        modules: ['Prendre en main les bases', 'Passer en production'].map((title, index) => ({
-          id: `${courseId}-${index}`,
-          title,
-          order: index + 1,
-        })),
-      }
+      current.repaired = true
+      current.phase = 'generation'
+      current.readyAt = Date.now() + 1300
     },
   }
 }
 
-function snapshot(request: MockRequest, courseId: string): GenerationSnapshot {
-  const { id, phase, version } = request
+function tracking(request: MockRequest, course: MockCourse): Tracking {
+  const lessons = course.modules.flatMap((module) => module.lessons)
+  const lastLesson = lessons.at(-1)
+  const running = request.phase === 'generation'
+  const complete = !running && request.repaired
+  const lessonsAvailable = complete ? lessons.length : lessons.length - 1
+  const now = new Date().toISOString()
+  const missingLesson: Tracking['operations'][number] = {
+    id: `${request.id}-lesson`,
+    parentJobId: null,
+    targetId: lastLesson?.id ?? null,
+    kind: 'lesson_content',
+    status: running ? 'running' : 'failed',
+    operationVersion: 1,
+    supersedesJobId: null,
+    attemptCount: 1,
+    maxAttempts: 3,
+    availableAt: now,
+    startedAt: now,
+    completedAt: running ? null : now,
+    retryable: !running,
+    failureCode: running ? null : 'retry_exhausted',
+  }
+  const left = running ? 'running' : 'failed'
+  return {
+    requestId: request.id,
+    generationAttempt: 1,
+    revision: '1',
+    observedAt: now,
+    pipelineStatus: running ? 'running' : complete ? 'completed' : 'partial',
+    title: buildBrief(request).title,
+    courseId: course.id,
+    createdAt: now,
+    completedAt: running ? null : now,
+    isOutOfScope: false,
+    requirementsStatus: 'completed',
+    historyComplete: true,
+    contentComplete: complete,
+    hasCourseQuiz: complete,
+    contentAvailability: complete ? 'complete' : 'partial',
+    hasActiveWork: running,
+    reconciliation: 'none',
+    counts: {
+      modules: course.modules.length,
+      plansReady: course.modules.length,
+      lessonsAvailable,
+      lessonsExpected: lessons.length,
+      jobsActive: running ? 1 : 0,
+      jobsFailed: running || complete ? 0 : 1,
+      jobsCompleted: lessonsAvailable,
+    },
+    phases: [
+      { kind: 'brief_questionnaire', status: 'completed' },
+      { kind: 'brief_finalize', status: 'completed' },
+      { kind: 'architecture', status: 'completed' },
+      { kind: 'lesson_plan', status: 'completed' },
+      { kind: 'lesson_content', status: complete ? 'completed' : left },
+      { kind: 'module_quiz', status: complete ? 'completed' : 'blocked' },
+      { kind: 'course_quiz', status: complete ? 'completed' : 'blocked' },
+    ],
+    modules: course.modules.map((module, index) => ({
+      id: module.id,
+      title: module.title,
+      order: index + 1,
+      hasQuiz: complete || !module.lessons.some((lesson) => lesson === lastLesson),
+      lessons: module.lessons.map((lesson, position) => ({
+        id: lesson.id,
+        title: lesson.title,
+        order: position + 1,
+        hasContent: complete || lesson !== lastLesson,
+      })),
+    })),
+    operations: complete ? [] : [missingLesson],
+  }
+}
+
+function snapshot(request: MockRequest): GenerationStatus {
+  const { id, phase, version, prompt } = request
   const confirmed = phase === 'generation' || phase === 'completed'
   const draftBrief = buildBrief(request)
   const base = `/api/generations/${id}/requirements`
   return {
     requestId: id,
+    initialUserPrompt: prompt,
     pipelineStatus:
       phase === 'completed'
         ? 'completed'
@@ -207,8 +280,6 @@ function snapshot(request: MockRequest, courseId: string): GenerationSnapshot {
           ? { type: 'confirm_requirements', requirementsVersion: version, url: `${base}/confirm` }
           : null,
     analysis: null,
-    failureMessage: null,
-    courseId: phase === 'completed' ? courseId : null,
     requirements: {
       version,
       status: requirementStatus[phase],

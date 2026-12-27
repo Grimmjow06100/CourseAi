@@ -45,8 +45,8 @@ public class GenerationQueryService {
                    String failureMessage, Instant createdAt, Instant updatedAt) {}
 
     public record Status(int generationAttempt, boolean contentComplete, String failureCode, UUID requestId, UUID courseId,
-                  PipelineStatus pipelineStatus, CourseStatus courseStatus, String currentStep, String failureMessage,
-                  AnalysisView analysis, RequirementsView requirements, JsonNode confirmedBrief, Action actionRequired) {}
+                  String initialUserPrompt, PipelineStatus pipelineStatus, CourseStatus courseStatus, String currentStep,
+                  String failureMessage, AnalysisView analysis, RequirementsView requirements, JsonNode confirmedBrief, Action actionRequired) {}
 
     public record AnalysisView(int version, String decision, String outOfScopeReason,
                         String warningMessage) {}
@@ -86,8 +86,8 @@ public class GenerationQueryService {
         var session = requirementView(store.session(id));
         var action = action(request, session);
         return new Status(request.attempt(), course != null && course.complete(), failure(request), id,
-                course == null ? null : course.id(), request.status(), course == null ? null : course.status(),
-                request.step(), failureMessage(request), analysis(id), session,
+                course == null ? null : course.id(), request.prompt(), request.status(),
+                course == null ? null : course.status(), request.step(), failureMessage(request), analysis(id), session,
                 request.confirmedBrief() == null ? null : publicBrief(request.confirmedBrief()), action);
     }
 

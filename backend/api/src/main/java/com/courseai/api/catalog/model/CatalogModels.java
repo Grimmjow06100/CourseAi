@@ -47,7 +47,8 @@ public final class CatalogModels {
     }
 
     public record Summary(UUID id, UUID requestId, String language, CourseStatus status, String title, String synopsis,
-                   String currentLevel, String targetLevel, Instant createdAt, Instant updatedAt) {}
+                   String currentLevel, String targetLevel, int progressPercent, Instant createdAt,
+                   Instant updatedAt) {}
 
     public record Course(Summary summary, String initialUserPrompt, String targetAudience, JsonNode prerequisites,
                   JsonNode goals, JsonNode acquiredSkills) {}

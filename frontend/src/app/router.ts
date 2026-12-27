@@ -11,6 +11,8 @@ import { CourseOverviewRoute } from '@/routes/course/overview'
 import { QuizRoute } from '@/routes/course/quiz'
 import { ReaderLayout } from '@/routes/course/reader-layout'
 import { FailureRoute } from '@/routes/failure'
+import { NewGenerationRoute } from '@/routes/generation/new'
+import { GenerationRoute } from '@/routes/generation/request'
 import { MainLayout } from '@/routes/layout/main-layout'
 import { ProductLayout } from '@/routes/layout/product-layout'
 import { MyCoursesRoute } from '@/routes/my-courses'
@@ -60,6 +62,18 @@ const courseRoute = createRoute({
   component: CourseOverviewRoute,
 })
 
+const newGenerationRoute = createRoute({
+  getParentRoute: () => mainRoute,
+  path: '/generate',
+  component: NewGenerationRoute,
+})
+
+const generationRoute = createRoute({
+  getParentRoute: () => mainRoute,
+  path: '/generations/$requestId',
+  component: GenerationRoute,
+})
+
 const readerRoute = createRoute({
   getParentRoute: () => productRoute,
   id: 'reader',
@@ -94,7 +108,7 @@ const logoutRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   productRoute.addChildren([
-    mainRoute.addChildren([indexRoute, courseRoute]),
+    mainRoute.addChildren([indexRoute, courseRoute, newGenerationRoute, generationRoute]),
     readerRoute.addChildren([lessonRoute, quizRoute]),
     callbackRoute,
     logoutRoute,

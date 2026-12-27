@@ -1096,6 +1096,41 @@
         }
       }
     },
+    "/api/lessons/{lessonID}/markdown-fallbacks": {
+      "post": {
+        "tags": [
+          "Lessons"
+        ],
+        "operationId": "recordLessonMarkdownFallback",
+        "summary": "Signaler une leçon affichée en Markdown simple",
+        "description": "Compte les leçons dont le MDX est refusé par le navigateur. Ne modifie pas la leçon.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LessonID"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signalement compté, sans corps de réponse."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/quizzes/{quizID}": {
       "get": {
         "tags": ["Quizzes"],
@@ -2075,6 +2110,7 @@
           "failureCode",
           "requestId",
           "courseId",
+          "initialUserPrompt",
           "pipelineStatus",
           "courseStatus",
           "currentStep",
@@ -2105,6 +2141,10 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "initialUserPrompt": {
+            "type": "string",
+            "description": "Demande écrite par l'utilisateur, pour la réafficher quand il revient."
           },
           "pipelineStatus": {
             "$ref": "#/components/schemas/PipelineStatus"
@@ -2520,6 +2560,7 @@
           "synopsis",
           "currentLevel",
           "targetLevel",
+          "progressPercent",
           "createdAt",
           "updatedAt"
         ],
@@ -2549,6 +2590,12 @@
           },
           "targetLevel": {
             "$ref": "#/components/schemas/Level"
+          },
+          "progressPercent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Part des quiz réussis parmi ceux de toutes les leçons, de tous les modules et le quiz final."
           },
           "createdAt": {
             "type": "string",

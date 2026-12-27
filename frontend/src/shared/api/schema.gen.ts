@@ -471,6 +471,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lessons/{lessonID}/markdown-fallbacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signaler une leçon affichée en Markdown simple
+         * @description Compte les leçons dont le MDX est refusé par le navigateur. Ne modifie pas la leçon.
+         */
+        post: operations["recordLessonMarkdownFallback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/quizzes/{quizID}": {
         parameters: {
             query?: never;
@@ -750,6 +770,8 @@ export interface components {
             requestId: string;
             /** Format: uuid */
             courseId: string | null;
+            /** @description Demande écrite par l'utilisateur, pour la réafficher quand il revient. */
+            initialUserPrompt: string;
             pipelineStatus: components["schemas"]["PipelineStatus"];
             courseStatus: components["schemas"]["CourseStatus"] | null;
             currentStep: string | null;
@@ -929,6 +951,8 @@ export interface components {
             synopsis: string;
             currentLevel: components["schemas"]["Level"];
             targetLevel: components["schemas"]["Level"];
+            /** @description Part des quiz réussis parmi ceux de toutes les leçons, de tous les modules et le quiz final. */
+            progressPercent: number;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2129,6 +2153,32 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LessonResponse"];
                 };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    recordLessonMarkdownFallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant UUID de la leçon. */
+                lessonID: components["parameters"]["LessonID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signalement compté, sans corps de réponse. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];

@@ -29,7 +29,7 @@ interface MockLesson {
   questions: MockQuestion[]
 }
 
-const modules: { id: string; title: string; description: string; lessons: MockLesson[] }[] = [
+export const mockModules: { id: string; title: string; description: string; lessons: MockLesson[] }[] = [
   {
     id: 'module-1',
     title: 'Prendre en main les bases',
@@ -201,11 +201,11 @@ const courseQuizId = 'quiz-course'
 export function createMockCourseTransport(): CourseTransport & QuizTransport {
   const passed = new Set<string>()
   const lessonDone = (lesson: MockLesson) => passed.has(lessonQuizId(lesson))
-  const moduleUnlocked = (module: (typeof modules)[number]) => module.lessons.every(lessonDone)
-  const courseUnlocked = () => modules.every((module) => passed.has(moduleQuizId(module.id)))
+  const moduleUnlocked = (module: (typeof mockModules)[number]) => module.lessons.every(lessonDone)
+  const courseUnlocked = () => mockModules.every((module) => passed.has(moduleQuizId(module.id)))
 
   function definition(quizId: string) {
-    for (const module of modules) {
+    for (const module of mockModules) {
       if (quizId === moduleQuizId(module.id)) {
         return {
           scope: 'module' as const,
@@ -231,7 +231,7 @@ export function createMockCourseTransport(): CourseTransport & QuizTransport {
       scope: 'course' as const,
       title: 'Quiz final',
       objective: 'Vérifier tous les objectifs de la formation.',
-      lessons: modules.flatMap((module) => module.lessons),
+      lessons: mockModules.flatMap((module) => module.lessons),
       unlocked: courseUnlocked(),
     }
   }
@@ -243,7 +243,7 @@ export function createMockCourseTransport(): CourseTransport & QuizTransport {
   }
 
   function courseView(): Course {
-    const quizCount = modules.length + modules.flatMap((module) => module.lessons).length + 1
+    const quizCount = mockModules.length + mockModules.flatMap((module) => module.lessons).length + 1
     return {
       id: mockCourseId,
       requestId: 'mock-request',
@@ -258,9 +258,9 @@ export function createMockCourseTransport(): CourseTransport & QuizTransport {
       prerequisites: ['Savoir utiliser un terminal'],
       goals: ['Diagnostiquer un service'],
       acquiredSkills: ['Lire un plan SQL'],
-      estimatedMinutes: sum(modules.flatMap((module) => module.lessons)),
+      estimatedMinutes: sum(mockModules.flatMap((module) => module.lessons)),
       progressPercent: Math.floor((passed.size * 100) / quizCount),
-      modules: modules.map(moduleView),
+      modules: mockModules.map(moduleView),
       quiz: { id: courseQuizId, unlocked: courseUnlocked(), passed: passed.has(courseQuizId) },
       completed: passed.has(courseQuizId),
       createdAt,
@@ -268,7 +268,7 @@ export function createMockCourseTransport(): CourseTransport & QuizTransport {
     }
   }
 
-  function moduleView(module: (typeof modules)[number], index: number): Module {
+  function moduleView(module: (typeof mockModules)[number], index: number): Module {
     const quizId = moduleQuizId(module.id)
     return {
       id: module.id,

@@ -1,4 +1,4 @@
-import { BookOpen } from 'lucide-react'
+import { BookOpen, Plus } from 'lucide-react'
 import { NavigationLink } from './navigation-link'
 
 export function MainNavigation() {
@@ -8,6 +8,11 @@ export function MainNavigation() {
         <li>
           <NavigationLink to="/" icon={BookOpen}>
             Mes formations
+          </NavigationLink>
+        </li>
+        <li>
+          <NavigationLink to="/generate" icon={Plus}>
+            Nouvelle formation
           </NavigationLink>
         </li>
       </ul>

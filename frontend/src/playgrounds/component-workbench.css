@@ -1,0 +1,164 @@
+/* The shell is a quiet sidebar next to one reading column, without nested cards. */
+.gen-workbench {
+  --gen-column: 46rem;
+  display: grid;
+  min-height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.gen-sidebar {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0.75rem;
+  background: var(--sidebar);
+}
+
+.gen-brand {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.gen-brand-name {
+  margin-right: auto;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gen-nav {
+  display: flex;
+  gap: 0.15rem;
+}
+
+.gen-nav > * {
+  justify-content: flex-start;
+  font-weight: 450;
+}
+
+.gen-source-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.gen-source-hint {
+  display: none;
+  padding-inline: 0.65rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.gen-main {
+  min-width: 0;
+  min-height: 0;
+}
+
+.gen-request {
+  width: min(100%, calc(var(--gen-column) + 2rem));
+  margin-inline: auto;
+  padding: 1.75rem 1rem 4rem;
+}
+
+/* Course reader */
+.gen-course {
+  display: grid;
+  align-items: start;
+}
+
+.gen-course-outline {
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 1.25rem 1rem;
+}
+
+.gen-course-content {
+  width: min(100%, calc(var(--gen-column) + 2rem));
+  min-width: 0;
+  margin-inline: auto;
+  padding: 1.75rem 1rem 4rem;
+  outline: none;
+}
+
+@media (min-width: 64rem) {
+  .gen-workbench {
+    height: 100dvh;
+    grid-template-columns: 17rem minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .gen-sidebar {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1.25rem;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    border-bottom: 0;
+    padding: 0.75rem;
+  }
+
+  .gen-brand {
+    padding-left: 0.5rem;
+  }
+
+  .gen-nav {
+    flex-direction: column;
+  }
+
+  .gen-source-wrap {
+    margin-top: auto;
+  }
+
+  .gen-source-title {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    padding: 0 0.65rem 0.35rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .gen-source-hint {
+    display: block;
+    margin-top: 0.35rem;
+  }
+
+  .gen-main {
+    overflow-y: auto;
+  }
+
+  .gen-course {
+    min-height: 100%;
+    grid-template-columns: 16rem minmax(0, 1fr);
+  }
+
+  .gen-course-outline {
+    position: sticky;
+    top: 0;
+    max-height: 100dvh;
+    overflow-y: auto;
+    border-bottom: 0;
+    padding-block: 1.75rem;
+  }
+}
+
+@media (max-width: 41rem) {
+  .gen-sidebar {
+    column-gap: 0.5rem;
+    justify-content: space-between;
+  }
+
+  .gen-nav svg {
+    display: none;
+  }
+}

@@ -6,8 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { ChatBubble } from './chat-bubble'
-import type { Answer, Question, Questionnaire } from './generation-transport'
+import type { Answer, Question, Questionnaire } from '../model/generation'
 import {
   answerFor,
   levelError,
@@ -15,27 +14,29 @@ import {
   rememberAnswer,
   selectionLimit,
   toggleSelection,
-} from './questionnaire'
-import type { AnswerMemory, AnswerStep } from './questionnaire'
-import type { ConversationMessage } from './use-generation-conversation'
+} from '../model/questionnaire'
+import type { AnswerMemory, AnswerStep } from '../model/questionnaire'
+import { LearnerMessage } from './messages'
 
-interface QuestionnaireChatProps {
+export function QuestionnaireForm({
+  questionnaire,
+  busy,
+  submit,
+}: {
   questionnaire: Questionnaire
   busy: boolean
-  submit: (answers: Answer[], transcript: ConversationMessage[]) => void
-}
-
-export function QuestionnaireChat({ questionnaire, busy, submit }: QuestionnaireChatProps) {
+  submit: (answers: Answer[]) => void
+}) {
   const { questions } = questionnaire
   const [steps, setSteps] = useState<AnswerStep[]>([])
   const [memory, setMemory] = useState<AnswerMemory>({})
-  const cursorRef = useRef<HTMLDivElement>(null)
+  const cursor = useRef<HTMLDivElement>(null)
   const current = nextQuestion(questions, steps)
-  const answers = steps.flatMap((step) => (step.response ? [step.response.answer] : []))
   const currentId = current?.id
 
   useEffect(() => {
-    cursorRef.current?.focus({ preventScroll: true })
+    cursor.current?.focus({ preventScroll: true })
+    cursor.current?.scrollIntoView({ block: 'nearest' })
   }, [currentId])
 
   function record(question: Question, response: AnswerStep['response']) {
@@ -47,66 +48,58 @@ export function QuestionnaireChat({ questionnaire, busy, submit }: Questionnaire
     setSteps(steps.slice(0, -1))
   }
 
-  function send() {
-    if (busy) return
-    const transcript = steps.flatMap<ConversationMessage>(({ question, response }) => [
-      { id: `${question.id}:question`, role: 'assistant', text: question.question },
-      { id: `${question.id}:answer`, role: 'learner', text: response?.label ?? 'Question passée' },
-    ])
-    submit(answers, transcript)
-  }
-
   return (
     <>
       {steps.map(({ question, response }) => (
-        <div className="gen-question-exchange" key={question.id}>
-          <ChatBubble>
-            <p>{question.question}</p>
-          </ChatBubble>
-          <ChatBubble role="learner">
-            <p>{response?.label ?? 'Question passée'}</p>
-          </ChatBubble>
+        <div className="grid gap-3" key={question.id}>
+          <p className="text-[0.9375rem] leading-relaxed">{question.question}</p>
+          <LearnerMessage>{response?.label ?? 'Question passée'}</LearnerMessage>
         </div>
       ))}
       <div
-        ref={cursorRef}
+        ref={cursor}
         role="group"
         tabIndex={-1}
+        className="outline-none"
         aria-label={current ? current.question : 'Envoi des réponses'}
       >
-        <ChatBubble>
-          {current ? (
-            <QuestionEditor
-              key={current.id}
-              question={current}
-              initial={memory[current.id]?.answer}
-              position={steps.length + 1}
-              canGoBack={steps.length > 0}
-              goBack={goBack}
-              check={(answer) => levelError(steps, current, answer)}
-              record={(response) => record(current, response)}
-            />
-          ) : (
-            <div className="gen-round-submit">
-              <p className="gen-bubble-title">Prêt à envoyer tes réponses ?</p>
-              <p className="gen-subtle">
+        {current ? (
+          <QuestionEditor
+            key={current.id}
+            question={current}
+            initial={memory[current.id]?.answer}
+            position={`Question ${steps.length + 1} sur ${questions.length} au plus`}
+            canGoBack={steps.length > 0}
+            goBack={goBack}
+            check={(answer) => levelError(steps, current, answer)}
+            record={(response) => record(current, response)}
+          />
+        ) : (
+          <div className="grid gap-4">
+            <div className="grid gap-1">
+              <p className="text-[1.0625rem] font-semibold">Prêt à envoyer tes réponses ?</p>
+              <p className="text-sm text-muted-foreground">
                 Tu ne pourras plus les modifier ensuite. Je prépare le brief dès l’envoi.
               </p>
-              <div className="gen-actions">
-                {steps.length > 0 && (
-                  <Button type="button" variant="ghost" size="sm" onClick={goBack} disabled={busy}>
-                    <ArrowLeft size={16} aria-hidden="true" />
-                    Revenir
-                  </Button>
-                )}
-                <Button type="button" onClick={send} disabled={busy}>
-                  {busy ? 'Envoi des réponses…' : 'Envoyer mes réponses'}
-                  <Send size={15} aria-hidden="true" />
-                </Button>
-              </div>
             </div>
-          )}
-        </ChatBubble>
+            <div className="flex flex-wrap gap-2">
+              {steps.length > 0 && (
+                <Button type="button" variant="ghost" onClick={goBack} disabled={busy}>
+                  <ArrowLeft aria-hidden="true" />
+                  Revenir
+                </Button>
+              )}
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => submit(steps.flatMap(({ response }) => (response ? [response.answer] : [])))}
+              >
+                {busy ? 'Envoi des réponses…' : 'Envoyer mes réponses'}
+                <Send aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </>
   )
@@ -123,7 +116,7 @@ function QuestionEditor({
 }: {
   question: Question
   initial: Answer | undefined
-  position: number
+  position: string
   canGoBack: boolean
   goBack: () => void
   check: (answer: Answer) => string | undefined
@@ -163,7 +156,10 @@ function QuestionEditor({
     const disabled =
       multi && !checked && !toggleSelection(question, selections, option.value, true).includes(option.value)
     return (
-      <div className="gen-choice" key={option.value} data-selected={checked}>
+      <div
+        key={option.value}
+        className={`flex min-h-11 items-center gap-3 rounded-lg border px-3.5 ${checked ? 'border-input bg-accent' : 'bg-card'}`}
+      >
         {multi ? (
           <Checkbox
             id={optionId}
@@ -180,7 +176,10 @@ function QuestionEditor({
         ) : (
           <RadioGroupItem id={optionId} value={option.value} />
         )}
-        <Label htmlFor={optionId} className="min-w-0 flex-1 cursor-pointer self-stretch leading-normal">
+        <Label
+          htmlFor={optionId}
+          className="min-w-0 flex-1 cursor-pointer self-stretch py-2.5 text-[0.9375rem] leading-normal font-normal"
+        >
           {option.label}
         </Label>
       </div>
@@ -188,18 +187,20 @@ function QuestionEditor({
   })
 
   return (
-    <form onSubmit={send} className="gen-question">
-      <p className="gen-question-meta">Question {position}</p>
-      <fieldset aria-describedby={errorId}>
-        <legend id={questionLabel} className="gen-bubble-title">
-          {question.question}
+    <form onSubmit={send} className="grid gap-4">
+      <fieldset aria-describedby={errorId} className="min-w-0">
+        <legend className="mb-3">
+          <span className="block text-[0.8125rem] text-muted-foreground">{position}</span>
+          <span id={questionLabel} className="text-[1.0625rem] leading-snug font-semibold">
+            {question.question}
+          </span>
         </legend>
-        {multi && <p className="gen-subtle">Jusqu’à {limit} réponses.</p>}
+        {multi && <p className="mb-2 text-sm text-muted-foreground">Jusqu’à {limit} réponses.</p>}
         {multi ? (
-          <div className="gen-choices">{choiceRows}</div>
+          <div className="grid gap-2">{choiceRows}</div>
         ) : (
           <RadioGroup
-            className="gen-choices"
+            className="grid gap-2"
             name={fieldId}
             value={selections[0] ?? ''}
             aria-labelledby={questionLabel}
@@ -218,21 +219,21 @@ function QuestionEditor({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <div className="gen-actions">
+      <div className="flex flex-wrap gap-2">
         {canGoBack && (
-          <Button type="button" variant="ghost" size="sm" onClick={goBack}>
-            <ArrowLeft size={16} aria-hidden="true" />
+          <Button type="button" variant="ghost" onClick={goBack}>
+            <ArrowLeft aria-hidden="true" />
             Revenir
           </Button>
         )}
         {!question.required && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => record(null)}>
+          <Button type="button" variant="ghost" onClick={() => record(null)}>
             Passer
           </Button>
         )}
         <Button type="submit" disabled={!selections.length}>
           Continuer
-          <ArrowRight size={16} aria-hidden="true" />
+          <ArrowRight aria-hidden="true" />
         </Button>
       </div>
     </form>

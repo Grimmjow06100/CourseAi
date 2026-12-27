@@ -1858,3 +1858,21 @@ supplémentaire.
   - Quitter un quiz commencé demande une confirmation, car les réponses ne sont pas enregistrées avant l'envoi.
   - Le lecteur MDX et Mermaid ne se chargent qu'avec une leçon.
 - **Vérifications.** TypeScript, ESLint, 93 tests Vitest, 48 tests Playwright avec Axe sur mobile, tablette et bureau, avec une API simulée.
+- **Limites.** Les leçons affichées en Markdown simple ne sont encore signalées que dans la console.
+
+## 2026-12-28T00:08:35+01:00 — Créer une demande et suivre sa génération (Claude)
+
+- **Raison.** Phase 3 du plan de finalisation du frontend, avec les trois ajouts à l'API validés par le mainteneur.
+- **Fichiers.**
+  - API : `backend/api/src/main/java/com/courseai/api/{catalog,generation}/`, `backend/api/src/main/resources/static/openapi.json`, `CatalogQueryTests`.
+  - Frontend : `frontend/src/features/generation/`, déplacée depuis `frontend/src/playgrounds/generation/`, `frontend/src/routes/generation/`, `frontend/src/routes/layout/`, `frontend/src/shared/api/`, l'atelier, `frontend/tests/e2e/`.
+- **Décisions.**
+  - `GET /api/generations/{requestID}/status` renvoie `initialUserPrompt`, pour réafficher la demande à son adresse.
+  - `GET /api/courses` renvoie `progressPercent`. La règle est écrite une seule fois, en SQL, et sert aussi au détail d'une formation.
+  - `POST /api/lessons/{lessonID}/markdown-fallbacks` compte les leçons dont le navigateur refuse le MDX (`courseai.lesson_mdx.fallbacks`).
+  - La page d'une demande suit seulement l'état donné par l'API. Le fil de discussion gardé en mémoire disparaît, car il se perdait au rechargement.
+  - Un seul bouton relance toutes les opérations que l'API déclare relançables. Une panne à réparer par l'exploitant ne propose pas de relance.
+  - Annuler une demande demande une confirmation, absente de la maquette, car l'action est définitive.
+  - L'atelier utilise les mêmes écrans que le site, avec une API simulée.
+- **Vérifications.** 73 tests Maven avec Java 25 et PostgreSQL 18.3, TypeScript, ESLint, Prettier, 97 tests Vitest, 60 tests Playwright avec Axe sur trois tailles d'écran.
+- **Limites.** Le signalement des leçons en Markdown simple n'est pas encore envoyé par le site. Les tests navigateur utilisent une API simulée.

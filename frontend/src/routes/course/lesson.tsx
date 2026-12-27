@@ -1,4 +1,4 @@
-import { useParams } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, ClipboardCheck } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -78,6 +78,13 @@ function MissingLesson({ course }: { course: Course }) {
     <Alert variant="destructive">
       <AlertDescription>
         <p>Cette leçon n’a pas pu être écrite.</p>
+        <Link
+          to="/generations/$requestId"
+          params={{ requestId: course.requestId }}
+          className="font-medium underline underline-offset-4"
+        >
+          Voir la génération pour la relancer
+        </Link>
       </AlertDescription>
     </Alert>
   )

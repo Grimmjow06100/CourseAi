@@ -5,6 +5,7 @@ import { AuthConfigurationError, CognitoSession } from '@/features/authenticatio
 import { readApplicationMode } from '@/features/authentication/model/auth-config'
 import type { VerifiedApiSession } from '@/features/authentication/model/verified-session'
 import { createApiCourseTransport } from '@/features/course-reader/api/course-api'
+import { createApiGenerationTransport } from '@/features/generation/api/generation-api'
 import { createApiQuizTransport } from '@/features/quiz/api/quiz-api'
 import { isSessionRejected } from '@/shared/api/api-client'
 import { usePageFocus } from './page-focus'
@@ -38,6 +39,7 @@ function ProductSession({ session }: { session: VerifiedApiSession }) {
     () => ({
       courses: createApiCourseTransport(apiBaseUrl, accessToken),
       quizzes: createApiQuizTransport(apiBaseUrl, accessToken),
+      generations: createApiGenerationTransport(apiBaseUrl, accessToken),
     }),
     [apiBaseUrl, accessToken],
   )

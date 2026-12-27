@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +82,7 @@ class CatalogQueryTests {
     @Autowired private JsonMapper json;
     @Autowired private WebApplicationContext web;
     @Autowired private JdbcClient jdbc;
+    @Autowired private MeterRegistry meters;
 
     private record Seed(UUID request, UUID course, List<UUID> modules, List<UUID> lessons) {}
 
@@ -181,6 +183,8 @@ class CatalogQueryTests {
         assertThat(answer(owner, lessonQuizzes.getFirst(), "b").passed()).isFalse();
         assertThat(catalog.lesson(owner, seed.lessons().getFirst()).completed()).isTrue();
         assertThat(catalog.course(owner, seed.course()).progressPercent()).isEqualTo(16);
+        assertThat(catalog.list(owner, filter("", "")).items()).singleElement()
+                .satisfies(summary -> assertThat(summary.progressPercent()).isEqualTo(16));
 
         answer(owner, lessonQuizzes.get(1), "a");
         var module = catalog.module(owner, seed.modules().getFirst());
@@ -240,6 +244,23 @@ class CatalogQueryTests {
         assertThatThrownBy(() -> jdbc.sql("update mdx_catalog_versions set catalog = jsonb_set(catalog, '{maxDepth}', '9')")
                 .update()).hasMessageContaining("immutable");
     }
+
+    @Test
+    void countsTheLessonsShownAsPlainMarkdown() throws Exception {
+        String owner = "catalog-fallback-" + UUID.randomUUID();
+        var lesson = seed(owner, "MDX").lessons().getFirst();
+        var mvc = MockMvcBuilders.webAppContextSetup(web).apply(springSecurity()).build();
+        var counter = meters.counter("courseai.lesson_mdx.fallbacks", "components_version", "1");
+        double before = counter.count();
+
+        mvc.perform(post("/api/lessons/{id}/markdown-fallbacks", lesson).with(jwt().jwt(token -> token.subject("someone-else"))))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/lessons/{id}/markdown-fallbacks", lesson).with(jwt().jwt(token -> token.subject(owner))))
+                .andExpect(status().isNoContent());
+
+        assertThat(counter.count() - before).isEqualTo(1);
+    }
+
     @Test
     void searchTreatsWildcardsLiterallyAndFiltersByStatus() {
         String owner = "catalog-search-" + UUID.randomUUID();
@@ -268,6 +289,7 @@ class CatalogQueryTests {
             assertThat(summary.contentComplete()).isFalse();
             assertThat(summary.requirementsStatus()).isEqualTo(RequirementsStatus.analyzing);
         });
+        assertThat(generations.status(owner, seed.request()).initialUserPrompt()).isEqualTo("prompt");
         assertThat(generations.list(owner, "completed", new Pagination(1, 20)).totalItems()).isZero();
         assertThatThrownBy(() -> generations.list(owner, "unknown", new Pagination(1, 20)))
                 .isInstanceOf(ApiException.class);

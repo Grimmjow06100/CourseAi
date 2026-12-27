@@ -1,194 +1,22 @@
 import { expect, test } from '@playwright/test'
-import type { components } from '../../src/shared/api/schema.gen'
 import { app, mockSession } from './support/session'
 
-type Schemas = components['schemas']
-
-const requestId = '8a443e38-41ba-40f3-aa0b-9b2b2838de7a'
-const courseId = '8054030e-5a3f-4f48-8201-e21d0c077132'
-
-test('signs in with PKCE and runs the generation chat through the API contract', async ({ page }) => {
+test('signs in with PKCE and waits for the API before opening the workbench', async ({ page }) => {
   const session = await mockSession(page, 503)
-
-  let step: 'questions' | 'brief' | 'completed' = 'questions'
-  let statusReads = 0
-  const startKeys: (string | undefined)[] = []
-  const brief: Schemas['TargetBriefResponse'] = {
-    version: 1,
-    confirmedAt: null,
-    title: 'Apprendre Go',
-    synopsis: 'Construire et tester des services HTTP.',
-    subject: 'Go',
-    goals: ['Écrire une API Go.'],
-    currentLevel: 'beginner',
-    targetLevel: 'intermediate',
-    language: 'fr',
-    learner: { audience: null, role: null, context: null, priorExperience: [], setup: null },
-    prerequisites: [],
-    scope: {
-      includedTopics: ['HTTP et tests'],
-      excludedTopics: [],
-      requiredTechnologies: [{ name: 'Go', version: null, usage: null }],
-      forbiddenTechnologies: [],
-      depth: 'practical',
-    },
-    assessment: { successCriteria: ['Livrer une API testée.'], certification: null },
-    resolution: {
-      confirmedByUser: false,
-      needsDiagnostic: false,
-      assumptions: [],
-      conflicts: [],
-      evidence: [],
-    },
-  }
-  await page.route(`${app}/api/generations`, async (route) => {
-    expect(route.request().method()).toBe('POST')
-    expect(route.request().headers().authorization).toBe('Bearer fixture-access-token')
-    expect(route.request().postDataJSON()).toEqual({ prompt: 'Je veux apprendre Go.' })
-    startKeys.push(route.request().headers()['idempotency-key'])
-    if (startKeys.length === 1) {
-      await route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Indisponible' } })
-      return
-    }
-    await route.fulfill({ status: 202, json: { requestId } })
-  })
-
-  await page.route(`${app}/api/generations/${requestId}/status`, async (route) => {
-    expect(route.request().headers().authorization).toBe('Bearer fixture-access-token')
-    statusReads += 1
-    const firstPoll = statusReads === 1
-    const questions = step === 'questions' && !firstPoll
-    const confirmation = step === 'brief'
-    const complete = step === 'completed'
-    const requirementsVersion = questions ? 4 : confirmation ? 8 : complete ? 9 : 1
-    const json: Schemas['GenerationStatusResponse'] = {
-      requestId,
-      generationAttempt: 1,
-      contentComplete: complete,
-      failureCode: null,
-      courseStatus: null,
-      currentStep: null,
-      pipelineStatus: complete ? 'completed' : firstPoll ? 'running' : 'awaiting_clarification',
-      courseId: complete ? courseId : null,
-      failureMessage: null,
-      analysis: null,
-      requirements: {
-        version: requirementsVersion,
-        status: questions
-          ? 'awaiting_answer'
-          : confirmation
-            ? 'ready_for_confirmation'
-            : complete
-              ? 'completed'
-              : 'analyzing',
-        draftBrief: brief,
-        assumptions: [],
-        conflicts: [],
-        questionnaire: questions
-          ? {
-              questions: [
-                {
-                  id: 'terminal',
-                  type: 'boolean',
-                  question: 'Pratiques-tu déjà dans un terminal ?',
-                  required: true,
-                  options: [],
-                  dependsOn: null,
-                  maxAnswers: 0,
-                  targetFields: ['learner.priorExperience'],
-                  priority: 1,
-                },
-              ],
-            }
-          : null,
-      },
-      confirmedBrief: complete ? brief : null,
-      actionRequired: questions
-        ? {
-            type: 'submit_requirements_answers',
-            requirementsVersion,
-            url: `/api/generations/${requestId}/requirements/answers`,
-          }
-        : confirmation
-          ? {
-              type: 'confirm_requirements',
-              requirementsVersion,
-              url: `/api/generations/${requestId}/requirements/confirm`,
-            }
-          : null,
-    }
-    await route.fulfill({ json })
-  })
-
-  await page.route(`${app}/api/generations/${requestId}/requirements/answers`, async (route) => {
-    expect(route.request().method()).toBe('POST')
-    expect(route.request().headers().authorization).toBe('Bearer fixture-access-token')
-    expect(route.request().postDataJSON()).toEqual({
-      requirementsVersion: 4,
-      answers: [{ questionId: 'terminal', boolean: false }],
-    })
-    step = 'brief'
-    await route.fulfill({ status: 202, json: { requestId } })
-  })
-  await page.route(`${app}/api/generations/${requestId}/requirements/confirm`, async (route) => {
-    expect(route.request().method()).toBe('POST')
-    expect(route.request().headers().authorization).toBe('Bearer fixture-access-token')
-    expect(route.request().postDataJSON()).toEqual({
-      requirementsVersion: 8,
-      overrides: [{ fieldPath: 'targetLevel', value: 'advanced' }],
-    })
-    step = 'completed'
-    await route.fulfill({ status: 202, json: { requestId } })
-  })
-  await page.route(`${app}/api/generations/${requestId}/result`, async (route) => {
-    expect(route.request().headers().authorization).toBe('Bearer fixture-access-token')
-    expect(step).toBe('completed')
-    await route.fulfill({
-      json: {
-        course: {
-          id: courseId,
-          title: brief.title,
-          synopsis: brief.synopsis,
-          modules: [{ id: 'module-1', title: 'Le serveur HTTP', order: 1 }],
-        },
-      },
-    })
-  })
 
   await page.goto(`${app}/playground`)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('alert')).toHaveText('L’API est temporairement indisponible.')
-  await expect(page.getByRole('heading', { name: 'Chat de génération' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Que veux-tu apprendre ?' })).toHaveCount(0)
   session.apiStatus = 204
   await page.getByRole('button', { name: 'Réessayer' }).click()
   await expect(page).toHaveURL(`${app}/playground`)
-  await expect(page.getByRole('heading', { name: 'Chat de génération' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Que veux-tu apprendre ?' })).toBeVisible()
   expect(session.authorization).toBe('Bearer fixture-access-token')
   await expect(page.getByRole('button', { name: 'API', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
-  const input = page.getByRole('textbox', { name: 'Ta demande de formation' })
-  const send = page.getByRole('button', { name: 'Envoyer ma demande' })
-  await input.fill('Je veux apprendre Go.')
-  await send.click()
-  await expect(page.getByRole('alert')).toContainText('L’API est temporairement indisponible.')
-  await expect(input).toHaveValue('Je veux apprendre Go.')
-  await send.click()
-  await page.getByRole('radio', { name: 'Non', exact: true }).click()
-  expect(startKeys).toHaveLength(2)
-  expect(startKeys[0]).toBeTruthy()
-  expect(startKeys[1]).toBe(startKeys[0])
-
-  await page.getByRole('button', { name: 'Continuer', exact: true }).click()
-  await page.getByRole('button', { name: 'Envoyer mes réponses' }).click()
-  await expect(page.getByRole('region', { name: 'Brief de formation' })).toBeVisible()
-  await page.getByRole('combobox', { name: 'Niveau visé' }).selectOption('advanced')
-  await page.getByRole('button', { name: 'Valider et lancer la génération' }).click()
-  await expect(page.getByText('Le serveur HTTP', { exact: true })).toBeVisible()
-
   await page.getByRole('button', { name: 'Données mock' }).click()
   await expect(page.getByRole('button', { name: 'Données mock' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(input).toHaveValue('')
-  await expect(page.getByText('Le serveur HTTP', { exact: true })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Se déconnecter' }).click()
   await expect(page).toHaveURL(`${app}/logout`)
@@ -199,7 +27,7 @@ test('opens mock mode without authentication even when Cognito is configured in 
   page,
 }) => {
   await page.goto(`${app}/playground?source=mock`)
-  await expect(page.getByRole('heading', { name: 'Chat de génération' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Que veux-tu apprendre ?' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Données mock' })).toHaveAttribute('aria-pressed', 'true')
   const theme = page.getByRole('combobox', { name: 'Thème de l’application' })
   await theme.selectOption('dark')

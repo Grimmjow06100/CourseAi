@@ -1,26 +1,52 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { BriefReview } from './generation-brief'
-import type { Requirements } from './generation-transport'
-import { createMockGenerationTransport } from './generation-mock'
+import type { Brief, Requirements } from '../model/generation'
+import { BriefReview } from './brief-review'
 
-async function readyRequirements(): Promise<Requirements> {
-  const transport = createMockGenerationTransport('course')
-  const { signal } = new AbortController()
-  const id = await transport.start('Apprendre Docker sans question', 'key', signal)
-  return vi.waitFor(async () => {
-    const { requirements } = await transport.status(id, signal)
-    expect(requirements.status).toBe('ready_for_confirmation')
-    return requirements
-  })
+const draftBrief: Brief = {
+  version: 1,
+  confirmedAt: null,
+  title: 'Docker en pratique',
+  subject: 'Docker',
+  synopsis: '',
+  language: 'fr',
+  currentLevel: 'beginner',
+  targetLevel: 'intermediate',
+  goals: ['Conteneuriser une application'],
+  learner: { audience: null, role: null, context: null, priorExperience: [], setup: null },
+  prerequisites: [],
+  scope: {
+    includedTopics: [],
+    excludedTopics: [],
+    requiredTechnologies: [{ name: 'Docker', version: null, usage: null }],
+    forbiddenTechnologies: [],
+    depth: 'practical',
+  },
+  assessment: { successCriteria: [], certification: null },
+  resolution: {
+    confirmedByUser: false,
+    needsDiagnostic: false,
+    assumptions: [],
+    conflicts: [],
+    evidence: [],
+  },
+}
+
+const requirements: Requirements = {
+  version: 2,
+  status: 'ready_for_confirmation',
+  draftBrief,
+  questionnaire: null,
+  assumptions: [
+    { field: 'targetLevel', value: 'Tu vises le niveau suivant', reason: '', acceptedByUser: false },
+  ],
+  conflicts: [],
 }
 
 test('sends only the corrected closed fields and refuses an inconsistent brief', async () => {
   const user = userEvent.setup()
   const confirm = vi.fn()
-  render(
-    <BriefReview requirements={await readyRequirements()} warning={null} busy={false} confirm={confirm} />,
-  )
+  render(<BriefReview requirements={requirements} warning={null} busy={false} confirm={confirm} />)
   const submit = screen.getByRole('button', { name: 'Valider et lancer la génération' })
 
   await user.click(submit)

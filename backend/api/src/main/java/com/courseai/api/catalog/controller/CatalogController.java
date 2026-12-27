@@ -62,4 +62,10 @@ class CatalogController {
     LessonDetail lesson(Principal user, @PathVariable UUID id) {
         return catalog.lesson(user.getName(), id);
     }
+
+    @PostMapping("/lessons/{id}/markdown-fallbacks")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void markdownFallback(Principal user, @PathVariable UUID id) {
+        catalog.recordMarkdownFallback(user.getName(), id);
+    }
 }

@@ -1,15 +1,27 @@
 import { createApiClient, requestError, withTimeout } from '@/shared/api/api-client'
-import type { GenerationTransport } from './generation-transport'
+import type { Confirmation, GenerationStatus, RetryOperation, Submission } from '../model/generation'
+import type { Tracking } from '../model/tracking'
+
+export interface GenerationTransport {
+  /** Returns the identifier of the request. The same key never creates a second one. */
+  start(prompt: string, idempotencyKey: string): Promise<string>
+  status(requestId: string, signal: AbortSignal): Promise<GenerationStatus>
+  submit(requestId: string, submission: Submission): Promise<void>
+  confirm(requestId: string, confirmation: Confirmation): Promise<void>
+  cancel(requestId: string): Promise<void>
+  tracking(requestId: string, signal: AbortSignal): Promise<Tracking>
+  retry(requestId: string, operations: RetryOperation[], idempotencyKey: string): Promise<void>
+}
 
 export function createApiGenerationTransport(baseUrl: string, accessToken: string): GenerationTransport {
   const api = createApiClient(baseUrl, accessToken)
 
   return {
-    async start(prompt, idempotencyKey, signal) {
+    async start(prompt, idempotencyKey) {
       const { data, error, response } = await api.POST('/api/generations', {
         body: { prompt },
         headers: { 'Idempotency-Key': idempotencyKey },
-        signal: withTimeout(signal),
+        signal: withTimeout(),
       })
       if (!data || !response.ok) throw requestError(response.status, error)
       return data.requestId
@@ -22,38 +34,44 @@ export function createApiGenerationTransport(baseUrl: string, accessToken: strin
       if (!data || !response.ok) throw requestError(response.status, error)
       return data
     },
-    async submit(requestID, body, signal) {
+    async submit(requestID, body) {
       const { error, response } = await api.POST('/api/generations/{requestID}/requirements/answers', {
         params: { path: { requestID } },
         body,
-        signal: withTimeout(signal),
+        signal: withTimeout(),
       })
       if (!response.ok) throw requestError(response.status, error)
     },
-    async confirm(requestID, requirementsVersion, overrides, signal) {
+    async confirm(requestID, body) {
       const { error, response } = await api.POST('/api/generations/{requestID}/requirements/confirm', {
         params: { path: { requestID } },
-        body: { requirementsVersion, overrides },
-        signal: withTimeout(signal),
+        body,
+        signal: withTimeout(),
       })
       if (!response.ok) throw requestError(response.status, error)
     },
-    async cancel(requestID, signal) {
+    async cancel(requestID) {
       const { error, response } = await api.POST('/api/generations/{requestID}/requirements/cancel', {
         params: { path: { requestID } },
-        signal: withTimeout(signal),
+        signal: withTimeout(),
       })
       if (!response.ok) throw requestError(response.status, error)
     },
-    async result(requestID, signal) {
-      const { data, error, response } = await api.GET('/api/generations/{requestID}/result', {
+    async tracking(requestID, signal) {
+      const { data, error, response } = await api.GET('/api/generations/{requestID}/tracking', {
         params: { path: { requestID } },
         signal: withTimeout(signal),
       })
       if (!data || !response.ok) throw requestError(response.status, error)
-
-      const { id, title, synopsis, modules } = data.course
-      return { id, title, synopsis, modules: modules.map(({ id, title, order }) => ({ id, title, order })) }
+      return data
+    },
+    async retry(requestID, operations, idempotencyKey) {
+      const { error, response } = await api.POST('/api/generations/{requestID}/retry-failed', {
+        params: { path: { requestID }, header: { 'Idempotency-Key': idempotencyKey } },
+        body: { operations },
+        signal: withTimeout(),
+      })
+      if (!response.ok) throw requestError(response.status, error)
     },
   }
 }

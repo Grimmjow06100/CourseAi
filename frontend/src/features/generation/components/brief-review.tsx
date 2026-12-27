@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { BookOpen, Check, ClipboardList, Plus, X } from 'lucide-react'
+import { Check, Plus, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -7,7 +7,6 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { languageLabels, levelLabels } from '@/features/generation/model/labels'
 import {
   briefEdits,
   briefOverrides,
@@ -15,8 +14,9 @@ import {
   levelsAreOrdered,
   sourceLabel,
   technologyError,
-} from './brief'
-import type { BriefOverride, CoursePreview, Requirements } from './generation-transport'
+} from '../model/brief'
+import type { BriefOverride, Requirements } from '../model/generation'
+import { languageLabels, levelLabels } from '../model/labels'
 
 export function BriefReview({
   requirements,
@@ -40,24 +40,15 @@ export function BriefReview({
   const audience = [learner.audience, learner.role, learner.context].filter((value) => value !== null)
 
   return (
-    <div className="gen-review">
-      <p className="gen-bubble-title">Voici le brief de ta formation</p>
-      <p className="gen-subtle">
-        Vérifie ces éléments avant de lancer la génération. Tu peux corriger les niveaux, la langue, la
+    <div className="grid gap-6">
+      <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">
+        Vérifie ton brief avant de lancer la génération. Tu peux corriger les niveaux, la langue, la
         profondeur et les technologies.
       </p>
-      <Card className="gen-review-card" role="region" aria-label="Brief de formation">
-        <div className="gen-review-heading">
-          <div className="gen-review-icon" aria-hidden="true">
-            <ClipboardList size={19} />
-          </div>
-          <div>
-            <h2>{brief.title || brief.subject || 'Brief de formation'}</h2>
-            {brief.synopsis && <p className="gen-subtle">{brief.synopsis}</p>}
-          </div>
-        </div>
+      <Card className="gap-6 p-5 sm:p-6" role="region" aria-label="Brief de formation">
+        {brief.synopsis && <p className="text-[0.9375rem] leading-relaxed">{brief.synopsis}</p>}
 
-        <div className="gen-facts">
+        <div className="grid gap-5 sm:grid-cols-2">
           <ChoiceField
             label="Niveau actuel"
             source={source('currentLevel')}
@@ -95,68 +86,70 @@ export function BriefReview({
           </Alert>
         )}
 
-        <TextList title="Objectifs" source={source('goals')} items={brief.goals} />
-        <TextList title="Pour qui" source={source('learner.context')} items={audience} />
-        <TextList
-          title="Expérience"
-          source={source('learner.priorExperience')}
-          items={learner.priorExperience}
-        />
-        <TextList
-          title="Environnement"
-          source={source('learner.setup')}
-          items={learner.setup ? [learner.setup] : []}
-        />
-        <TextList title="Prérequis" source={source('prerequisites')} items={brief.prerequisites} />
-        <TextList
-          title="Sujets abordés"
-          source={source('scope.includedTopics')}
-          items={scope.includedTopics}
-        />
-        <TextList
-          title="Sujets écartés"
-          source={source('scope.excludedTopics')}
-          items={scope.excludedTopics}
-        />
-        <TextList
-          title="Critères de réussite"
-          source={source('assessment.successCriteria')}
-          items={assessment.successCriteria}
-        />
+        <div className="grid gap-6 sm:grid-cols-2">
+          <TextList title="Objectifs" source={source('goals')} items={brief.goals} />
+          <TextList title="Pour qui" source={source('learner.context')} items={audience} />
+          <TextList
+            title="Expérience"
+            source={source('learner.priorExperience')}
+            items={learner.priorExperience}
+          />
+          <TextList
+            title="Environnement"
+            source={source('learner.setup')}
+            items={learner.setup ? [learner.setup] : []}
+          />
+          <TextList title="Prérequis" source={source('prerequisites')} items={brief.prerequisites} />
+          <TextList
+            title="Sujets abordés"
+            source={source('scope.includedTopics')}
+            items={scope.includedTopics}
+          />
+          <TextList
+            title="Sujets écartés"
+            source={source('scope.excludedTopics')}
+            items={scope.excludedTopics}
+          />
+          <TextList
+            title="Critères de réussite"
+            source={source('assessment.successCriteria')}
+            items={assessment.successCriteria}
+          />
 
-        <TechnologyList
-          title="Technologies exigées"
-          source={source('scope.requiredTechnologies')}
-          names={edits.requiredTechnologies.map((item) => item.name)}
-          check={(name) => technologyError(edits, 'required', name)}
-          add={(name) =>
-            setEdits({
-              ...edits,
-              requiredTechnologies: [...edits.requiredTechnologies, { name, version: null, usage: null }],
-            })
-          }
-          remove={(name) =>
-            setEdits({
-              ...edits,
-              requiredTechnologies: edits.requiredTechnologies.filter((item) => item.name !== name),
-            })
-          }
-        />
-        <TechnologyList
-          title="Technologies exclues"
-          source={source('scope.forbiddenTechnologies')}
-          names={edits.forbiddenTechnologies}
-          check={(name) => technologyError(edits, 'forbidden', name)}
-          add={(name) =>
-            setEdits({ ...edits, forbiddenTechnologies: [...edits.forbiddenTechnologies, name] })
-          }
-          remove={(name) =>
-            setEdits({
-              ...edits,
-              forbiddenTechnologies: edits.forbiddenTechnologies.filter((item) => item !== name),
-            })
-          }
-        />
+          <TechnologyList
+            title="Technologies exigées"
+            source={source('scope.requiredTechnologies')}
+            names={edits.requiredTechnologies.map((item) => item.name)}
+            check={(name) => technologyError(edits, 'required', name)}
+            add={(name) =>
+              setEdits({
+                ...edits,
+                requiredTechnologies: [...edits.requiredTechnologies, { name, version: null, usage: null }],
+              })
+            }
+            remove={(name) =>
+              setEdits({
+                ...edits,
+                requiredTechnologies: edits.requiredTechnologies.filter((item) => item.name !== name),
+              })
+            }
+          />
+          <TechnologyList
+            title="Technologies exclues"
+            source={source('scope.forbiddenTechnologies')}
+            names={edits.forbiddenTechnologies}
+            check={(name) => technologyError(edits, 'forbidden', name)}
+            add={(name) =>
+              setEdits({ ...edits, forbiddenTechnologies: [...edits.forbiddenTechnologies, name] })
+            }
+            remove={(name) =>
+              setEdits({
+                ...edits,
+                forbiddenTechnologies: edits.forbiddenTechnologies.filter((item) => item !== name),
+              })
+            }
+          />
+        </div>
 
         <TextList
           title="Hypothèses"
@@ -169,10 +162,10 @@ export function BriefReview({
           items={outstandingConflicts.map((conflict) => conflict.message)}
         />
       </Card>
-      {warning && <p className="gen-subtle">{warning}</p>}
-      <div className="gen-actions">
+      {warning && <p className="text-sm text-muted-foreground">{warning}</p>}
+      <div>
         <Button type="button" disabled={busy || !ordered} onClick={() => confirm(overrides)}>
-          <Check size={17} aria-hidden="true" />
+          <Check aria-hidden="true" />
           {busy ? 'Validation du brief…' : 'Valider et lancer la génération'}
         </Button>
       </div>
@@ -233,12 +226,12 @@ function ChoiceField<Value extends string>({
 function TextList({ title, source, items }: { title: string; source?: string | undefined; items: string[] }) {
   if (!items.length) return null
   return (
-    <div className="gen-review-list">
+    <div className="grid content-start gap-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <h3>{title}</h3>
+        <h2 className="text-[0.9375rem] font-semibold">{title}</h2>
         <SourceBadge source={source} />
       </div>
-      <ul>
+      <ul className="grid list-disc gap-1 pl-5 text-sm leading-relaxed">
         {items.map((item, index) => (
           <li key={`${item}-${index}`}>{item}</li>
         ))}
@@ -276,7 +269,7 @@ function TechnologyList({
   }
 
   return (
-    <div className="grid gap-1.5" role="group" aria-label={title}>
+    <div className="grid content-start gap-1.5" role="group" aria-label={title}>
       <div className="flex flex-wrap items-center gap-1.5">
         <Label htmlFor={id}>{title}</Label>
         <SourceBadge source={source} />
@@ -335,49 +328,6 @@ function TechnologyList({
           {error}
         </p>
       )}
-    </div>
-  )
-}
-
-export function CompletedPreview({
-  course,
-  open,
-}: {
-  course: CoursePreview
-  open: (courseId: string) => void
-}) {
-  const modules = course.modules.toSorted((first, second) => first.order - second.order)
-
-  return (
-    <div className="gen-review">
-      <p className="gen-bubble-title">Ta formation est prête.</p>
-      <Card className="gen-review-card" role="region" aria-label="Aperçu de la formation">
-        <div className="gen-review-heading">
-          <div className="gen-review-icon gen-review-icon--success" aria-hidden="true">
-            <BookOpen size={19} />
-          </div>
-          <div>
-            <h2>{course.title}</h2>
-            {course.synopsis && <p className="gen-subtle">{course.synopsis}</p>}
-          </div>
-        </div>
-        {modules.length > 0 && (
-          <div className="gen-module-preview">
-            <h3>Modules</h3>
-            <ol>
-              {modules.map((module) => (
-                <li key={module.id}>{module.title}</li>
-              ))}
-            </ol>
-          </div>
-        )}
-      </Card>
-      <div className="gen-actions">
-        <Button type="button" onClick={() => open(course.id)}>
-          <BookOpen size={17} aria-hidden="true" />
-          Ouvrir la formation
-        </Button>
-      </div>
     </div>
   )
 }

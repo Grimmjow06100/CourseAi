@@ -1,4 +1,4 @@
-import type { Question } from './generation-transport'
+import type { Question } from './generation'
 import {
   answerFor,
   generationPrompt,

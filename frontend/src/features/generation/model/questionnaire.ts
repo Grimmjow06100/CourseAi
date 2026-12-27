@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { levelsAreOrdered } from './brief'
-import type { Answer, Question } from './generation-transport'
+import type { Answer, Question } from './generation'
 
 export interface AnswerStep {
   question: Question

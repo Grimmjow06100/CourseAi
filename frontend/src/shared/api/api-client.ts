@@ -43,8 +43,9 @@ export function createApiClient(baseUrl: string, accessToken: string) {
   })
 }
 
-export function withTimeout(signal: AbortSignal) {
-  return AbortSignal.any([signal, AbortSignal.timeout(requestTimeout)])
+export function withTimeout(signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(requestTimeout)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
 }
 
 /** The body is unknown: a proxy can answer in place of the API, without its error format. */

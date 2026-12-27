@@ -22,9 +22,16 @@ import static com.courseai.api.common.jdbc.Rows.*;
 @Repository
 public class CatalogRepository {
 
+    /** Share of the passed quizzes, with one quiz per lesson, one per module and the final one. */
+    private static final String PROGRESS = """
+            (select count(*) from quizzes q join quiz_states s on s.quiz_id = q.id
+             where q.course_id = c.id and s.passed) * 100
+            / ((select count(*) from lessons l join modules m on m.id = l.module_id where m.course_id = c.id)
+               + (select count(*) from modules m where m.course_id = c.id) + 1) as progress_percent""";
     private static final String SUMMARY_COLUMNS = """
             c.id, c.request_id, c.language, c.status, c.title, c.synopsis, c.current_level, c.target_level,
-            c.created_at, c.updated_at""";
+            c.created_at, c.updated_at,
+            """ + PROGRESS;
     private static final String COURSE_COLUMNS = SUMMARY_COLUMNS + """
             , c.initial_user_prompt, c.target_audience, c.prerequisites, c.goals, c.acquired_skills""";
     private static final String MODULE_COLUMNS = """
@@ -135,8 +142,8 @@ public class CatalogRepository {
     private Summary summary(ResultSet row) throws SQLException {
         return new Summary(uuid(row, "id"), uuid(row, "request_id"), row.getString("language"),
                 CourseStatus.valueOf(row.getString("status")), row.getString("title"), row.getString("synopsis"),
-                row.getString("current_level"), row.getString("target_level"), instant(row, "created_at"),
-                instant(row, "updated_at"));
+                row.getString("current_level"), row.getString("target_level"),
+                row.getInt("progress_percent"), instant(row, "created_at"), instant(row, "updated_at"));
     }
 
     private Module moduleRow(ResultSet row, int n) throws SQLException {

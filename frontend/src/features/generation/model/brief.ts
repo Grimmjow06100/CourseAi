@@ -1,5 +1,5 @@
-import { levelLabels } from '@/features/generation/model/labels'
-import type { Brief, BriefOverride } from './generation-transport'
+import { levelLabels } from './labels'
+import type { Brief, BriefOverride } from './generation'
 
 type Technology = Brief['scope']['requiredTechnologies'][number]
 type EvidenceSource = Brief['resolution']['evidence'][number]['source']

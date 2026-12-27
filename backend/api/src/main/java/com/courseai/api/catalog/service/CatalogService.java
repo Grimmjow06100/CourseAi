@@ -9,6 +9,9 @@ import java.util.stream.Collectors;
 
 import com.courseai.api.common.http.ApiException;
 import com.courseai.api.common.http.PageResponse;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,10 +23,14 @@ import static com.courseai.api.catalog.model.CatalogModels.*;
 @Transactional(readOnly = true)
 public class CatalogService {
 
-    private final CatalogRepository repository;
+    private static final Logger log = LoggerFactory.getLogger(CatalogService.class);
 
-    CatalogService(CatalogRepository repository) {
+    private final CatalogRepository repository;
+    private final MeterRegistry meters;
+
+    CatalogService(CatalogRepository repository, MeterRegistry meters) {
         this.repository = repository;
+        this.meters = meters;
     }
 
     public PageResponse<Summary> list(String owner, CourseFilter filter) {
@@ -41,7 +48,7 @@ public class CatalogService {
                 summary.title(), summary.synopsis(), summary.currentLevel(), summary.targetLevel(),
                 summary.createdAt(), summary.updatedAt(), course.initialUserPrompt(), course.targetAudience(),
                 course.prerequisites(), course.goals(), course.acquiredSkills(),
-                modules.stream().mapToInt(ModuleDetail::estimatedMinutes).sum(), progress(modules, completed), modules,
+                modules.stream().mapToInt(ModuleDetail::estimatedMinutes).sum(), summary.progressPercent(), modules,
                 quiz, completed);
     }
 
@@ -73,20 +80,20 @@ public class CatalogService {
         return repository.lesson(owner, id).orElseThrow(() -> ApiException.notFound("lesson"));
     }
 
+    /** The browser refused the MDX of a stored lesson and shows it as plain Markdown. */
+    public void recordMarkdownFallback(String owner, UUID id) {
+        var lesson = lesson(owner, id);
+        meters.counter("courseai.lesson_mdx.fallbacks", "components_version", String.valueOf(lesson.componentsVersion()))
+                .increment();
+        log.warn("lesson shown as plain Markdown: lesson_id={}", lesson.id());
+    }
+
     private Course requireCourse(String owner, UUID id) {
         return repository.course(owner, id).orElseThrow(() -> ApiException.notFound("course"));
     }
 
     private Module requireModule(String owner, UUID id) {
         return repository.module(owner, id).orElseThrow(() -> ApiException.notFound("module"));
-    }
-
-    /** Share of the passed quizzes, with one quiz per lesson, one per module and the final one. */
-    private static int progress(List<ModuleDetail> modules, boolean completed) {
-        long lessons = modules.stream().mapToLong(module -> module.lessons().size()).sum();
-        long passed = modules.stream().filter(ModuleDetail::completed).count() + (completed ? 1 : 0)
-                + modules.stream().flatMap(module -> module.lessons().stream()).filter(LessonDetail::completed).count();
-        return (int) (passed * 100 / (lessons + modules.size() + 1));
     }
 
     private static List<ModuleDetail> moduleDetails(List<Module> modules, List<LessonDetail> lessons,
