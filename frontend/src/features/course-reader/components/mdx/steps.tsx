@@ -7,7 +7,7 @@ export function Steps({ children }: MdxProps) {
       {childComponents(children).map((step, index) => (
         <li key={step.key} className="group grid grid-cols-[auto_minmax(0,1fr)] gap-x-4">
           <div className="flex flex-col items-center" aria-hidden="true">
-            <span className="grid size-8 flex-none place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+            <span className="grid size-7 flex-none place-items-center rounded-full border bg-card text-sm font-medium text-muted-foreground">
               {index + 1}
             </span>
             <span className="w-px flex-1 bg-border group-last:hidden" />

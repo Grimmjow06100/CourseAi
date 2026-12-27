@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ClipboardCheck } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import type { CourseTransport } from '@/features/course-reader/api/course-api'
 import { CourseOutline } from '@/features/course-reader/components/course-outline'
 import type { OutlineTarget } from '@/features/course-reader/components/course-outline'
@@ -66,12 +65,12 @@ export function CoursePlayground({
 
   const quizId = lesson?.quizId
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
-      <Card className="p-4">
+    <div className="gen-course">
+      <div className="gen-course-outline">
         <CourseOutline course={course.data} currentId={currentId} open={setTarget} />
-      </Card>
-      <div ref={content} tabIndex={-1} className="min-w-0 scroll-mt-4 outline-none">
-        <Card className="min-w-0 p-5 sm:p-8">
+      </div>
+      <div ref={content} tabIndex={-1} className="gen-course-content">
+        <div className="grid min-w-0 gap-8">
           {target?.kind === 'quiz' ? (
             <QuizPanel
               key={target.quizId}
@@ -102,7 +101,7 @@ export function CoursePlayground({
           ) : (
             <p role="status">Chargement de la leçon…</p>
           )}
-        </Card>
+        </div>
       </div>
     </div>
   )

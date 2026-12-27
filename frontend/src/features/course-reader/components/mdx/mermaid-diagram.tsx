@@ -9,10 +9,30 @@ function followTheme(notify: () => void) {
 
 const isDark = () => document.documentElement.classList.contains('dark')
 
+const lightColors = {
+  background: '#ffffff',
+  primaryColor: '#f3f1ea',
+  primaryTextColor: '#1f1e1b',
+  primaryBorderColor: '#8a877b',
+  lineColor: '#625f56',
+}
+const darkColors = {
+  background: '#30302e',
+  primaryColor: '#3a3936',
+  primaryTextColor: '#f5f4ee',
+  primaryBorderColor: '#858277',
+  lineColor: '#b5b2a6',
+}
+
 /** The library is only downloaded for a lesson that contains a diagram. */
 async function drawDiagram(id: string, source: string, dark: boolean) {
   const { default: mermaid } = await import('mermaid')
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral' })
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: 'base',
+    themeVariables: { darkMode: dark, ...(dark ? darkColors : lightColors) },
+  })
   const { svg } = await mermaid.render(id, source)
   return svg
 }

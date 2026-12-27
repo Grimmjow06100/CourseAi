@@ -1,21 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  ArrowDownRight,
-  ArrowUp,
-  BookOpen,
-  Check,
-  Code2,
-  Container,
-  GitBranch,
-  MessageCircle,
-  Plus,
-  Sparkles,
-  X,
-} from 'lucide-react'
+import { ArrowUp, Check, Code2, Container, GitBranch, Plus, X } from 'lucide-react'
 import type { SubmitEvent } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { requestErrorMessage } from '@/shared/api/api-client'
@@ -116,22 +103,17 @@ export function GenerationPlayground({ source, transport, restart, openCourse }:
 
   return (
     <div className="gen-layout">
-      <Card className="gen-chat gap-0 py-0" role="region" aria-label="Conversation de génération">
+      <section className="gen-chat" aria-label="Conversation de génération">
         <header className="gen-chat-header">
           <div className="gen-chat-identity">
-            <span className="gen-assistant-mark" aria-hidden="true">
-              <Sparkles size={23} strokeWidth={1.8} />
-            </span>
-            <div>
-              <h2>Assistant de formation</h2>
-              <p className="gen-chat-status" role="status">
-                <span
-                  aria-hidden="true"
-                  className={`gen-state-dot${phase === 'completed' ? ' gen-state-dot--success' : ''}`}
-                />
-                {phaseLabels[phase]}
-              </p>
-            </div>
+            <h1>Chat de génération</h1>
+            <p className="gen-chat-status" role="status">
+              <span
+                aria-hidden="true"
+                className={`gen-state-dot${phase === 'completed' ? ' gen-state-dot--success' : ''}`}
+              />
+              {phaseLabels[phase]}
+            </p>
           </div>
           <div className="flex flex-none items-center gap-2">
             {conversation.canCancel && (
@@ -148,7 +130,7 @@ export function GenerationPlayground({ source, transport, restart, openCourse }:
             )}
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               className="gen-restart"
               aria-label="Nouvelle conversation"
@@ -181,6 +163,19 @@ export function GenerationPlayground({ source, transport, restart, openCourse }:
                 poserai ensuite une seule série de questions, si besoin.
               </p>
             </ChatBubble>
+
+            {!requestStarted && (
+              <ul className="gen-examples" aria-label="Exemples de demande">
+                {examples.map(({ title, prompt, icon: Icon }) => (
+                  <li key={title}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => chooseExample(prompt)}>
+                      <Icon aria-hidden="true" />
+                      {title}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
 
             {conversation.messages.map((message) => (
               <ChatBubble key={message.id} role={message.role}>
@@ -227,11 +222,12 @@ export function GenerationPlayground({ source, transport, restart, openCourse }:
               />
               <Button
                 type="submit"
-                size="icon-lg"
+                size="icon-sm"
+                variant="brand"
                 aria-label="Envoyer ma demande"
                 disabled={!draft.trim() || Boolean(pendingCommand)}
               >
-                <ArrowUp className="size-5" strokeWidth={2.2} aria-hidden="true" />
+                <ArrowUp aria-hidden="true" />
               </Button>
             </form>
             {promptError ? (
@@ -245,62 +241,29 @@ export function GenerationPlayground({ source, transport, restart, openCourse }:
             )}
           </footer>
         )}
-      </Card>
+      </section>
 
-      <aside className="gen-aside" aria-label="Progression et exemples">
-        <Card className="gen-side-card gap-0" role="region" aria-labelledby="generation-milestones">
-          <div className="gen-side-title">
-            <span className="gen-side-icon" aria-hidden="true">
-              <BookOpen size={18} />
-            </span>
-            <h2 id="generation-milestones">Ton parcours</h2>
-          </div>
-          <ol className="gen-steps">
-            {milestones.map((label, index) => (
-              <li
-                key={label}
-                aria-current={index === milestone ? 'step' : undefined}
-                className={
-                  index === milestone ? 'gen-step-current' : index < milestone ? 'gen-step-done' : undefined
-                }
-              >
-                <span className="gen-step-number" aria-hidden="true">
-                  {index < milestone ? <Check size={14} /> : index + 1}
-                </span>
-                <span>
-                  {label}
-                  {index < milestone && <span className="sr-only"> (terminé)</span>}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </Card>
-        {!requestStarted && (
-          <Card className="gen-side-card gap-0" role="region" aria-labelledby="generation-examples">
-            <div className="gen-side-title">
-              <span className="gen-side-icon gen-side-icon--examples" aria-hidden="true">
-                <MessageCircle size={18} />
+      <aside className="gen-aside" aria-labelledby="generation-milestones">
+        <h2 id="generation-milestones">Ton parcours</h2>
+        <ol className="gen-steps">
+          {milestones.map((label, index) => (
+            <li
+              key={label}
+              aria-current={index === milestone ? 'step' : undefined}
+              className={
+                index === milestone ? 'gen-step-current' : index < milestone ? 'gen-step-done' : undefined
+              }
+            >
+              <span className="gen-step-mark" aria-hidden="true">
+                {index < milestone && <Check size={12} strokeWidth={2.5} />}
               </span>
-              <h2 id="generation-examples">Exemples de demande</h2>
-            </div>
-            <ul className="gen-examples">
-              {examples.map(({ title, prompt, icon: Icon }) => (
-                <li key={title}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-10 w-full justify-start"
-                    onClick={() => chooseExample(prompt)}
-                  >
-                    <Icon size={17} aria-hidden="true" />
-                    <span>{title}</span>
-                    <ArrowDownRight className="ml-auto" size={15} aria-hidden="true" />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
+              <span className="gen-step-label">
+                {label}
+                {index < milestone && <span className="sr-only"> (terminé)</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
       </aside>
     </div>
   )

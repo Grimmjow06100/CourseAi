@@ -1820,3 +1820,16 @@ supplémentaire.
   - Renvois corrigés vers `CLAUDE.md` ou `.claude/README.md` : `CLAUDE.md`, `.claude/agents/*.md`, `README.md`, `docs/README.md`, `docs/context-bootstrap.md`, `scripts/context-report.ps1` et un commentaire de `backend/workers/tests/architecture/dependencies_test.go`.
 - **Décisions.** Les `CLAUDE.md` sont désormais la seule source des consignes. Les entrées passées du journal et les audits datés gardent leurs mentions d'origine. Les copies de travail sous `.tmp/` ne sont pas modifiées.
 - **Vérifications.** Contenu des `AGENTS.md` comparé à celui des `CLAUDE.md` avant suppression, puis recherche des renvois restants. `context-report.ps1` et les tests Go n'ont pas été exécutés.
+
+## 2026-12-27T00:53:00+01:00 — Refaire le thème du frontend (Claude)
+
+- **Raison.** Demande du mainteneur : le thème violet « fait très IA ». Il veut un thème proche de l'application Claude Code.
+- **Fichiers.** `frontend/src/index.css`, `frontend/src/components/ui/`, l'atelier (`frontend/src/playgrounds/`), les composants de leçon et de quiz (`frontend/src/features/{course-reader,quiz}/components/`), `frontend/docs/{architecture,ui-audit}.md`.
+- **Décisions.**
+  - Fonds neutres chauds, surfaces plates, boutons encre. Dégradé, ombres de cartes, avatars et icônes en pastille retirés.
+  - Nouveau token `brand` (argile), réservé au logo, à l'envoi, à la progression et à l'étape active. Le logo et la marque Claude ne sont pas repris.
+  - L'atelier passe à une barre latérale, avec une seule colonne de lecture. Les exemples de demande rejoignent le fil et le parcours devient un panneau.
+  - Le code suit le thème clair ou sombre par des tokens `code-*`, à la place du fond toujours noir.
+  - Aucune dépendance ajoutée. Police Geist conservée.
+- **Vérifications.** TypeScript, ESLint, Prettier et build verts, 84 tests Vitest, 27 tests Playwright avec Axe sur mobile, tablette et bureau. Tests non modifiés. Captures relues dans les deux thèmes.
+- **Limites.** Playwright a tourné avec le Chromium déjà installé dans l'environnement, pas la version épinglée. L'écran de connexion n'a été vérifié que par les tests, sans relecture visuelle.

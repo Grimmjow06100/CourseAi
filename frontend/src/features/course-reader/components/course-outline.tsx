@@ -20,10 +20,10 @@ export function CourseOutline({
   return (
     <nav aria-label="Sommaire de la formation" className="grid gap-5">
       <div className="grid gap-2">
-        <h2 className="text-lg font-semibold">{course.title}</h2>
+        <h2 className="font-semibold">{course.title}</h2>
         <p className="text-sm text-muted-foreground">{durationText(course.estimatedMinutes)}</p>
         <progress
-          className="h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
+          className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-brand [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-brand"
           aria-label="Progression"
           max={100}
           value={course.progressPercent}
@@ -33,7 +33,7 @@ export function CourseOutline({
       <ol className="grid gap-5">
         {course.modules.map((module) => (
           <li key={module.id} className="grid gap-1.5">
-            <h3 className="text-sm font-semibold">
+            <h3 className="px-2 text-sm font-medium text-muted-foreground">
               {module.order}. {module.title}
               {module.completed && <span className="sr-only"> (terminé)</span>}
             </h3>
@@ -113,8 +113,8 @@ function OutlineButton({
       disabled={locked}
       onClick={open}
       className={cn(
-        'h-auto w-full justify-start py-2 text-left whitespace-normal',
-        current && 'bg-accent text-accent-foreground',
+        'h-auto w-full justify-start px-2 py-1.5 text-left font-normal whitespace-normal',
+        current && 'bg-accent font-medium text-accent-foreground',
       )}
     >
       <Icon className="flex-none" aria-hidden="true" />

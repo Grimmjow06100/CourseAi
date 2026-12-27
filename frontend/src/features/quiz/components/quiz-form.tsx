@@ -76,7 +76,7 @@ function QuestionField({
       <div
         key={option.id}
         data-selected={checked}
-        className="flex items-center gap-3 rounded-lg border px-3 data-[selected=true]:border-ring data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
+        className="flex items-center gap-3 rounded-lg border px-3 data-[selected=true]:border-input data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
       >
         {multiple ? (
           <Checkbox
@@ -96,7 +96,7 @@ function QuestionField({
   })
 
   return (
-    <fieldset className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 shadow-sm">
+    <fieldset className="grid min-w-0 gap-3 rounded-xl border bg-card p-4">
       <legend id={`${id}-question`} className="contents">
         <span className="block text-sm text-muted-foreground">
           Question {question.order} sur {total}

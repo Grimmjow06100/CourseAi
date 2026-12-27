@@ -42,7 +42,7 @@ export function QuizPanel({
     <div className="grid gap-5">
       <header className="grid gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           {(passed || attempt.data?.passed) && <Badge variant="secondary">Réussi</Badge>}
         </div>
         <p className="text-muted-foreground">{objective}</p>

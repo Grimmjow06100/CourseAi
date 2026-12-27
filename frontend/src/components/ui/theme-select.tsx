@@ -10,14 +10,14 @@ export function ThemeSelect() {
   const Icon = themeIcons[preference]
 
   return (
-    <div className="relative">
+    <div className="relative flex-none">
       <Icon
         aria-hidden="true"
         className="text-muted-foreground pointer-events-none absolute start-2.5 top-1/2 z-10 size-4 -translate-y-1/2"
       />
       <NativeSelect
         aria-label="Thème de l’application"
-        className="min-w-28 cursor-pointer ps-8"
+        className="min-w-28 cursor-pointer ps-8 pe-8"
         size="sm"
         value={preference}
         onChange={(event) => setPreference(selectTheme(event.currentTarget.value))}

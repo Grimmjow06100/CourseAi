@@ -24,9 +24,9 @@ const markdownComponents: Components = {
       // The sanitizer removed an address that is not https.
       <span>{children}</span>
     ),
-  h2: ({ children }) => <h2 className="mt-6 text-2xl font-semibold tracking-tight">{children}</h2>,
-  h3: ({ children }) => <h3 className="mt-4 text-xl font-semibold tracking-tight">{children}</h3>,
-  h4: ({ children }) => <h4 className="mt-2 text-lg font-semibold">{children}</h4>,
+  h2: ({ children }) => <h2 className="mt-6 text-xl font-semibold tracking-tight">{children}</h2>,
+  h3: ({ children }) => <h3 className="mt-4 text-lg font-semibold">{children}</h3>,
+  h4: ({ children }) => <h4 className="mt-2 font-semibold">{children}</h4>,
   ul: ({ children }) => (
     <ul className="grid list-disc gap-1.5 pl-6 has-[input]:list-none has-[input]:pl-1">{children}</ul>
   ),
@@ -46,7 +46,7 @@ const markdownComponents: Components = {
     />
   ),
   blockquote: ({ children }) => (
-    <blockquote className="border-l-4 pl-4 text-muted-foreground">{children}</blockquote>
+    <blockquote className="border-l-2 pl-4 text-muted-foreground">{children}</blockquote>
   ),
   table: ({ children }) => (
     <div className="overflow-x-auto rounded-xl border" role="region" aria-label="Tableau" tabIndex={0}>

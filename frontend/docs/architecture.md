@@ -28,7 +28,15 @@ et la préférence est stockée localement.
 Le sélecteur d’apparence compose le `NativeSelect` shadcn/ui dans
 l’atelier et sur les écrans de session. Les tokens globaux de
 `src/index.css` donnent une palette commune aux contrôles et aux cartes.
-Les styles du chat définissent ses bulles, son défilement et sa progression.
+Le thème suit les codes de l’application Claude Code : fonds neutres chauds,
+surfaces plates, boutons encre et texte sur une seule colonne. Le token `brand`
+(argile) est réservé au logo, à l’envoi, à la progression et à l’étape active. Les
+tokens `code-*` colorent le code dans les deux thèmes.
+
+L’atelier place la navigation dans une barre latérale, qui devient un bandeau sous
+64 rem. Les styles du chat définissent le fil, le composeur et la progression.
+L’assistant écrit directement sur la page et seule la demande de l’apprenant a une
+bulle.
 
 ## Primitives d’interface
 

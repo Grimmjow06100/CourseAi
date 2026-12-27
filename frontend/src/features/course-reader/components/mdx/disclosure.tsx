@@ -28,8 +28,8 @@ export function Reveal({ title, children }: MdxProps<'title'>) {
 
 export function CheckPoint({ question, children }: MdxProps<'question'>) {
   return (
-    <div className="grid gap-3 rounded-xl border border-primary/30 bg-accent/50 p-4">
-      <p className="flex items-start gap-2 text-sm font-medium text-accent-foreground">
+    <div className="grid gap-3 rounded-xl border bg-sidebar p-4">
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <MessageCircleQuestion className="size-5 flex-none" aria-hidden="true" />
         Prends un instant pour y réfléchir
       </p>

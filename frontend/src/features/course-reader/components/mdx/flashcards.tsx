@@ -17,7 +17,7 @@ export function Flashcards({ children }: MdxProps) {
   }
 
   return (
-    <section aria-label="Cartes mémoire" className="grid gap-3 rounded-xl border bg-card p-4 shadow-sm">
+    <section aria-label="Cartes mémoire" className="grid gap-3 rounded-xl border bg-card p-4">
       <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>Cartes mémoire</span>
         <span>
@@ -26,9 +26,9 @@ export function Flashcards({ children }: MdxProps) {
       </div>
       <div
         aria-live="polite"
-        className="grid min-h-36 place-content-center gap-2 rounded-lg bg-accent/50 p-5 text-center"
+        className="grid min-h-36 place-content-center gap-2 rounded-lg bg-muted p-5 text-center"
       >
-        <p className="text-xs font-medium text-accent-foreground">{answered ? 'Réponse' : 'Question'}</p>
+        <p className="text-xs font-medium text-muted-foreground">{answered ? 'Réponse' : 'Question'}</p>
         {answered ? card : <p className="text-lg font-semibold">{card.props.front}</p>}
       </div>
       <div className="flex items-center justify-between gap-2">

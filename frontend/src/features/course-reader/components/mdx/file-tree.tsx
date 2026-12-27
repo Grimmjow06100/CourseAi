@@ -18,7 +18,7 @@ function Entries({ entries }: { entries: FileEntry[] }) {
         <li key={name}>
           <span className="flex items-center gap-2 whitespace-nowrap">
             {directory ? (
-              <Folder className="size-4 flex-none text-primary" aria-label="Dossier" />
+              <Folder className="size-4 flex-none text-brand" aria-label="Dossier" />
             ) : (
               <File className="size-4 flex-none text-muted-foreground" aria-label="Fichier" />
             )}

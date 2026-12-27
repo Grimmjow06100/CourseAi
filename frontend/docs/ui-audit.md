@@ -34,7 +34,7 @@ Les variables de `src/index.css` donnent une palette commune au chat, à la
 connexion et au menu d’apparence. La préférence Système résout la palette
 claire ou sombre à la racine du document.
 
-Les fonctionnalités composent ces primitives. Les bulles portent
+Les fonctionnalités composent ces primitives. Les messages portent
 l’identité des intervenants, le fil contrôle le défilement, et le
 questionnaire contrôle la validation par tour et les dépendances entre
 questions.

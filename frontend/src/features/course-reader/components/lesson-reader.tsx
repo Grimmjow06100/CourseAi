@@ -16,7 +16,7 @@ export function LessonReader({
   return (
     <article className="grid min-w-0 gap-6" aria-labelledby={`lesson-${lesson.id}`}>
       <header className="grid gap-3">
-        <h1 id={`lesson-${lesson.id}`} className="text-3xl font-bold tracking-tight">
+        <h1 id={`lesson-${lesson.id}`} className="text-2xl font-semibold tracking-tight">
           {lesson.title}
         </h1>
         <p className="text-muted-foreground">{lesson.learningGoal}</p>
@@ -40,10 +40,10 @@ export function LessonReader({
       {lesson.keyTakeaways.length > 0 && (
         <section
           aria-labelledby={`takeaways-${lesson.id}`}
-          className="grid gap-3 rounded-xl border bg-card p-5 shadow-sm"
+          className="grid gap-3 rounded-xl border bg-card p-5"
         >
           <h2 id={`takeaways-${lesson.id}`} className="flex items-center gap-2 text-lg font-semibold">
-            <Lightbulb className="size-5 text-primary" aria-hidden="true" />À retenir
+            <Lightbulb className="size-5 text-brand" aria-hidden="true" />À retenir
           </h2>
           <ul className="grid list-disc gap-2 pl-6">
             {lesson.keyTakeaways.map((takeaway) => (

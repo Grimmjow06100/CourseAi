@@ -32,7 +32,7 @@ export function QuizResults({
           attempt.passed ? 'border-success/40 bg-success/8' : 'border-warning/40 bg-warning/8',
         )}
       >
-        <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
+        <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
           {attempt.passed ? 'Quiz réussi' : 'Pas encore réussi'} : {attempt.scorePercent} %
         </h2>
         <p>
@@ -73,7 +73,7 @@ function CorrectedQuestion({
 }) {
   const lesson = result.lessonToReview
   return (
-    <div className="grid gap-3 rounded-xl border bg-card p-4 shadow-sm">
+    <div className="grid gap-3 rounded-xl border bg-card p-4">
       <div className="flex items-start gap-2">
         {result.correct ? (
           <CircleCheck className="mt-0.5 size-5 flex-none text-success" aria-label="Bonne réponse" />
