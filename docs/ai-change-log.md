@@ -1902,3 +1902,11 @@ supplémentaire.
   - La CI se lance de nouveau à chaque envoi et pull request qui touche le code concerné.
 - **Vérifications.** Parcours complet dans un navigateur avec le build de production, la politique de sécurité, la vraie API, PostgreSQL 18.3, le worker Go avec un modèle simulé et une file SQS locale : demande, questionnaire, rechargement, brief, leçon en échec relancée, lecture, quiz raté puis réussi, formation terminée, suppression, annulation, limite de demandes. Un second compte ne voit rien du premier. TypeScript, ESLint, Prettier, 101 tests Vitest, 75 tests Playwright, 6 tests Terraform 1.17.3.
 - **Limites.** Non essayés : une vraie connexion Cognito, une génération avec OpenAI et un déploiement AWS. Il reste 5 alertes npm, 3 modérées sur Vitest (outil de test) et 2 faibles sur KaTeX, corrigées seulement par Mermaid 13.
+
+## 2026-12-28T00:45:28+01:00 — Corriger les vulnérabilités Go trouvées par la CI (Claude)
+
+- **Raison.** Le premier passage de la CI réactivée signale 6 vulnérabilités de la bibliothèque standard de Go 1.27.4.
+- **Fichiers.** `backend/workers/{go.mod,go.sum,Dockerfile}`.
+- **Décisions.** Passage à Go 1.27.5 et `golang.org/x/net` 0.64.0, les versions corrigées indiquées par `govulncheck`.
+- **Vérifications.** `go vet`, tous les tests du worker, et le détecteur d'accès concurrents sur les deux paquets de la CI.
+- **Limites.** `govulncheck` et l'image Docker sont vérifiés par la CI, pas localement.
