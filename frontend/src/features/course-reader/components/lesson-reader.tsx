@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Clock, Lightbulb } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import type { Lesson, MdxCatalog } from '../model/course'
@@ -6,16 +7,23 @@ import { LessonContent } from './lesson-content'
 
 export function LessonReader({
   lesson,
+  position,
   catalog,
+  missingContent,
   onFallback,
 }: {
   lesson: Lesson
+  /** Where the lesson stands in the course. */
+  position?: string
   catalog: MdxCatalog
+  /** Shown in place of a lesson that is not written. Only the caller knows whether it still can be. */
+  missingContent: ReactNode
   onFallback?: (problem: string) => void
 }) {
   return (
     <article className="grid min-w-0 gap-6" aria-labelledby={`lesson-${lesson.id}`}>
       <header className="grid gap-3">
+        {position && <p className="text-sm text-muted-foreground">{position}</p>}
         <h1 id={`lesson-${lesson.id}`} className="text-2xl font-semibold tracking-tight">
           {lesson.title}
         </h1>
@@ -35,7 +43,7 @@ export function LessonReader({
       {lesson.content ? (
         <LessonContent content={lesson.content} catalog={catalog} onFallback={onFallback} />
       ) : (
-        <p role="status">Cette leçon est en cours de rédaction.</p>
+        missingContent
       )}
       {lesson.keyTakeaways.length > 0 && (
         <section

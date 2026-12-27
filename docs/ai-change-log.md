@@ -1846,3 +1846,15 @@ supplémentaire.
   - En local, `/` ouvre le site quand Cognito est configuré, l'atelier sinon.
 - **Vérifications.** TypeScript, ESLint, Prettier, 90 tests Vitest et 33 tests Playwright sur mobile, tablette et bureau.
 - **Limites.** « Mes formations » n'affiche encore que son titre.
+
+## 2026-12-27T23:56:13+01:00 — Ajouter les pages formation, leçon et quiz (Claude)
+
+- **Raison.** Phase 2 du plan de finalisation du frontend.
+- **Fichiers.** `frontend/src/routes/course/` (présentation, lecteur, leçon, quiz), `frontend/src/routes/{problem,failure}.tsx`, `frontend/src/routes/layout/`, `frontend/src/app/router.ts`, `frontend/src/features/{course-reader,quiz}/`, `frontend/src/features/generation/model/labels.ts`, `frontend/src/components/ui/{progress,alert-dialog}.tsx`, `frontend/tests/e2e/product-course.spec.ts`.
+- **Décisions.**
+  - Chaque leçon et chaque quiz a son adresse. Le sommaire reçoit de l'appelant l'élément qui ouvre une cible : un lien dans le site, un bouton dans l'atelier.
+  - La prochaine étape suit l'ordre de lecture et lit les états calculés par l'API, sans les recalculer.
+  - Une leçon sans contenu distingue « en cours d'écriture » et « n'a pas pu être écrite », selon l'état de la formation.
+  - Quitter un quiz commencé demande une confirmation, car les réponses ne sont pas enregistrées avant l'envoi.
+  - Le lecteur MDX et Mermaid ne se chargent qu'avec une leçon.
+- **Vérifications.** TypeScript, ESLint, 93 tests Vitest, 48 tests Playwright avec Axe sur mobile, tablette et bureau, avec une API simulée.

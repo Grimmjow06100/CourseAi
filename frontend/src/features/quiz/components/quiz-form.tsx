@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import type { SubmitEvent } from 'react'
+import type { ReactNode, SubmitEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -11,10 +11,14 @@ export function QuizForm({
   quiz,
   busy,
   submit,
+  onStart,
+  actions,
 }: {
   quiz: Quiz
   busy: boolean
   submit: (answers: QuizAnswer[]) => void
+  onStart: (() => void) | undefined
+  actions: ReactNode
 }) {
   const [selections, setSelections] = useState<QuizSelections>({})
   const answers = quizAnswers(quiz, selections)
@@ -35,9 +39,10 @@ export function QuizForm({
               total={quiz.questions.length}
               selected={selections[question.order] ?? []}
               disabled={busy}
-              change={(optionId, checked) =>
+              change={(optionId, checked) => {
+                onStart?.()
                 setSelections((previous) => selectOption(previous, question, optionId, checked))
-              }
+              }}
             />
           </li>
         ))}
@@ -46,6 +51,7 @@ export function QuizForm({
         <Button type="submit" disabled={!answers || busy}>
           {busy ? 'Correction…' : 'Valider mes réponses'}
         </Button>
+        {actions}
         <p role="status" className="text-sm text-muted-foreground">
           {answered} sur {quiz.questions.length} questions répondues
         </p>

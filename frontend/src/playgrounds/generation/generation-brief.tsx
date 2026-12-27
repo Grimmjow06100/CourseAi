@@ -7,12 +7,11 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { languageLabels, levelLabels } from '@/features/generation/model/labels'
 import {
   briefEdits,
   briefOverrides,
   depthLabels,
-  languageLabels,
-  levelLabels,
   levelsAreOrdered,
   sourceLabel,
   technologyError,

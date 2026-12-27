@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -5,6 +6,7 @@ import { ApiRequestError, requestErrorMessage } from '@/shared/api/api-client'
 import { useQuiz } from '../hooks/use-quiz'
 import { QuizForm } from './quiz-form'
 import { QuizResults } from './quiz-results'
+import type { QuizAttempt } from '../model/quiz'
 
 type Transport = Parameters<typeof useQuiz>[0]
 
@@ -13,12 +15,18 @@ export function QuizPanel({
   transport,
   onAttempt,
   openLesson,
+  onStart,
+  actions,
 }: {
   quizId: string
   transport: Transport
   /** A graded attempt can unlock a quiz or complete a module: the caller reloads the course. */
   onAttempt: () => void
   openLesson: (lessonId: string) => void
+  /** The first answer is given: leaving now would lose it. */
+  onStart?: () => void
+  /** Ways out of the quiz, shown beside its own buttons. */
+  actions?: (attempt: QuizAttempt | undefined) => ReactNode
 }) {
   const { quiz, attempt, restart } = useQuiz(transport, quizId, onAttempt)
 
@@ -57,9 +65,16 @@ export function QuizPanel({
           restarting={quiz.isFetching}
           restart={() => void restart()}
           openLesson={openLesson}
+          actions={actions?.(attempt.data)}
         />
       ) : (
-        <QuizForm quiz={quiz.data} busy={attempt.isPending} submit={(answers) => attempt.mutate(answers)} />
+        <QuizForm
+          quiz={quiz.data}
+          busy={attempt.isPending}
+          submit={(answers) => attempt.mutate(answers)}
+          onStart={onStart}
+          actions={actions?.(undefined)}
+        />
       )}
       {attempt.isError && <QuizAlert message={requestErrorMessage(attempt.error)} />}
     </div>

@@ -7,6 +7,10 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { readApplicationMode } from '@/features/authentication/model/auth-config'
+import { CourseOverviewRoute } from '@/routes/course/overview'
+import { QuizRoute } from '@/routes/course/quiz'
+import { ReaderLayout } from '@/routes/course/reader-layout'
+import { FailureRoute } from '@/routes/failure'
 import { MainLayout } from '@/routes/layout/main-layout'
 import { ProductLayout } from '@/routes/layout/product-layout'
 import { MyCoursesRoute } from '@/routes/my-courses'
@@ -50,6 +54,31 @@ const indexRoute = createRoute({
   },
 })
 
+const courseRoute = createRoute({
+  getParentRoute: () => mainRoute,
+  path: '/courses/$courseId',
+  component: CourseOverviewRoute,
+})
+
+const readerRoute = createRoute({
+  getParentRoute: () => productRoute,
+  id: 'reader',
+  component: ReaderLayout,
+})
+
+const lessonRoute = createRoute({
+  getParentRoute: () => readerRoute,
+  path: '/courses/$courseId/lessons/$lessonId',
+  // The MDX reader and Mermaid only load with a lesson.
+  component: lazyRouteComponent(() => import('@/routes/course/lesson'), 'LessonRoute'),
+})
+
+const quizRoute = createRoute({
+  getParentRoute: () => readerRoute,
+  path: '/courses/$courseId/quizzes/$quizId',
+  component: QuizRoute,
+})
+
 // Cognito comes back to these two. The session layout reads the answer, then the page leaves.
 const callbackRoute = createRoute({
   getParentRoute: () => productRoute,
@@ -64,7 +93,12 @@ const logoutRoute = createRoute({
 })
 
 const routeTree = rootRoute.addChildren([
-  productRoute.addChildren([mainRoute.addChildren([indexRoute]), callbackRoute, logoutRoute]),
+  productRoute.addChildren([
+    mainRoute.addChildren([indexRoute, courseRoute]),
+    readerRoute.addChildren([lessonRoute, quizRoute]),
+    callbackRoute,
+    logoutRoute,
+  ]),
   ...(PlaygroundRoute
     ? [
         createRoute({
@@ -76,7 +110,13 @@ const routeTree = rootRoute.addChildren([
     : []),
 ])
 
-export const router = createRouter({ routeTree, notFoundMode: 'root', scrollRestoration: true })
+export const router = createRouter({
+  routeTree,
+  notFoundMode: 'root',
+  scrollRestoration: true,
+  defaultPreload: 'intent',
+  defaultErrorComponent: FailureRoute,
+})
 
 declare module '@tanstack/react-router' {
   interface Register {

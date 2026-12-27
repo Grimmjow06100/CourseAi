@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { BookOpen, Check, CircleCheck, CircleX, RotateCcw, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,12 +14,14 @@ export function QuizResults({
   restarting,
   restart,
   openLesson,
+  actions,
 }: {
   quiz: Quiz
   attempt: QuizAttempt
   restarting: boolean
   restart: () => void
   openLesson: (lessonId: string) => void
+  actions: ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
@@ -39,11 +42,18 @@ export function QuizResults({
           {attempt.correctCount} {attempt.correctCount > 1 ? 'bonnes réponses' : 'bonne réponse'} sur{' '}
           {quiz.questions.length}. Il faut {attempt.passingScorePercent} % pour réussir.
         </p>
-        <div>
-          <Button type="button" variant="outline" disabled={restarting} onClick={restart}>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {attempt.passed && actions}
+          <Button
+            type="button"
+            variant={attempt.passed ? 'outline' : 'default'}
+            disabled={restarting}
+            onClick={restart}
+          >
             <RotateCcw aria-hidden="true" />
             Refaire le quiz
           </Button>
+          {!attempt.passed && actions}
         </div>
       </div>
       <ol className="grid gap-4">

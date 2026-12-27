@@ -1,3 +1,4 @@
+import { levelLabels } from '@/features/generation/model/labels'
 import type { Brief, BriefOverride } from './generation-transport'
 
 type Technology = Brief['scope']['requiredTechnologies'][number]
@@ -12,15 +13,6 @@ export interface BriefEdits {
   requiredTechnologies: Technology[]
   forbiddenTechnologies: string[]
 }
-
-export const levelLabels = {
-  beginner: 'Débutant',
-  intermediate: 'Intermédiaire',
-  advanced: 'Avancé',
-  expert: 'Expert',
-} as const
-
-export const languageLabels = { fr: 'Français', en: 'Anglais' } as const
 
 export const depthLabels = {
   overview: 'Vue d’ensemble',

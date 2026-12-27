@@ -7,6 +7,7 @@ import type { VerifiedApiSession } from '@/features/authentication/model/verifie
 import { createApiCourseTransport } from '@/features/course-reader/api/course-api'
 import { createApiQuizTransport } from '@/features/quiz/api/quiz-api'
 import { isSessionRejected } from '@/shared/api/api-client'
+import { usePageFocus } from './page-focus'
 import { ProductContext } from './product-context'
 
 export function ProductLayout() {
@@ -23,6 +24,7 @@ export function ProductLayout() {
 /** CognitoSession mounts this once per user, so a cache never outlives the user it belongs to. */
 function ProductSession({ session }: { session: VerifiedApiSession }) {
   const { apiBaseUrl, accessToken, signOut, expire } = session
+  usePageFocus()
   const [client] = useState(() => {
     const onError = (error: Error) => {
       if (isSessionRejected(error)) expire()

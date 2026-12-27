@@ -1,34 +1,41 @@
 import { BookOpen, CircleCheck, ClipboardCheck, Lock } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 import { cn } from '@/shared/lib/cn'
-import type { Course, QuizState } from '../model/course'
+import type { Course, CourseTarget, QuizState } from '../model/course'
 import { durationText } from '../model/course'
 
-export type OutlineTarget = { kind: 'lesson'; lessonId: string } | { kind: 'quiz'; quizId: string }
+export interface OutlineItemProps {
+  className: string
+  'aria-current': 'page' | undefined
+  children: ReactNode
+}
+
+/** The caller chooses the element that opens a target: a link in the site, a button in the workbench. */
+type RenderItem = (target: CourseTarget, item: OutlineItemProps) => ReactNode
 
 /** Order, locks and completion come from the server: nothing is recomputed here. */
 export function CourseOutline({
   course,
+  title = course.title,
   currentId,
-  open,
+  renderItem,
 }: {
   course: Course
+  title?: ReactNode
   currentId: string | undefined
-  open: (target: OutlineTarget) => void
+  renderItem: RenderItem
 }) {
   return (
     <nav aria-label="Sommaire de la formation" className="grid gap-5">
       <div className="grid gap-2">
-        <h2 className="font-semibold">{course.title}</h2>
-        <p className="text-sm text-muted-foreground">{durationText(course.estimatedMinutes)}</p>
-        <progress
-          className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-brand [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-brand"
-          aria-label="Progression"
-          max={100}
-          value={course.progressPercent}
-        />
-        <p className="text-sm">{course.progressPercent} % terminé</p>
+        <h2 className="font-semibold">{title}</h2>
+        <Progress aria-label="Progression" value={course.progressPercent} />
+        <p className="text-sm text-muted-foreground">
+          {course.progressPercent} % terminé · {durationText(course.estimatedMinutes)}
+        </p>
       </div>
       <ol className="grid gap-5">
         {course.modules.map((module) => (
@@ -40,18 +47,23 @@ export function CourseOutline({
             <ul className="grid gap-1">
               {module.lessons.map((lesson) => (
                 <li key={lesson.id}>
-                  <OutlineButton
+                  <OutlineItem
                     icon={BookOpen}
                     label={lesson.title}
                     done={lesson.completed}
                     current={lesson.id === currentId}
-                    open={() => open({ kind: 'lesson', lessonId: lesson.id })}
+                    render={(item) => renderItem({ kind: 'lesson', lessonId: lesson.id }, item)}
                   />
                 </li>
               ))}
               {module.quiz && (
                 <li>
-                  <QuizButton label="Quiz du module" quiz={module.quiz} currentId={currentId} open={open} />
+                  <QuizItem
+                    label="Quiz du module"
+                    quiz={module.quiz}
+                    currentId={currentId}
+                    renderItem={renderItem}
+                  />
                 </li>
               )}
             </ul>
@@ -60,70 +72,73 @@ export function CourseOutline({
       </ol>
       {course.quiz && (
         <div className="border-t pt-4">
-          <QuizButton label="Quiz final" quiz={course.quiz} currentId={currentId} open={open} />
+          <QuizItem label="Quiz final" quiz={course.quiz} currentId={currentId} renderItem={renderItem} />
         </div>
       )}
     </nav>
   )
 }
 
-function QuizButton({
+function QuizItem({
   label,
   quiz,
   currentId,
-  open,
+  renderItem,
 }: {
   label: string
   quiz: QuizState
   currentId: string | undefined
-  open: (target: OutlineTarget) => void
+  renderItem: RenderItem
 }) {
   return (
-    <OutlineButton
+    <OutlineItem
       icon={quiz.unlocked ? ClipboardCheck : Lock}
       label={label}
       done={quiz.passed}
       locked={!quiz.unlocked}
       current={quiz.id === currentId}
-      open={() => open({ kind: 'quiz', quizId: quiz.id })}
+      render={(item) => renderItem({ kind: 'quiz', quizId: quiz.id }, item)}
     />
   )
 }
 
-function OutlineButton({
+function OutlineItem({
   icon: Icon,
   label,
   done,
   locked = false,
   current,
-  open,
+  render,
 }: {
   icon: LucideIcon
   label: string
   done: boolean
   locked?: boolean
   current: boolean
-  open: () => void
+  render: (item: OutlineItemProps) => ReactNode
 }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      aria-current={current ? 'page' : undefined}
-      disabled={locked}
-      onClick={open}
-      className={cn(
-        'h-auto w-full justify-start px-2 py-1.5 text-left font-normal whitespace-normal',
-        current && 'bg-accent font-medium text-accent-foreground',
-      )}
-    >
-      <Icon className="flex-none" aria-hidden="true" />
+  const className = cn(
+    buttonVariants({ variant: 'ghost' }),
+    'h-auto min-h-9 w-full justify-start px-2 py-1.5 text-left font-normal whitespace-normal',
+    current && 'bg-accent font-medium text-accent-foreground',
+  )
+  const children = (
+    <>
+      <Icon className="flex-none text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1">
         {label}
         {locked && <span className="sr-only"> (verrouillé)</span>}
         {done && <span className="sr-only"> (terminé)</span>}
       </span>
       {done && <CircleCheck className="flex-none text-success" aria-hidden="true" />}
-    </Button>
+    </>
   )
+  if (locked) {
+    return (
+      <button type="button" disabled className={className}>
+        {children}
+      </button>
+    )
+  }
+  return render({ className, 'aria-current': current ? 'page' : undefined, children })
 }

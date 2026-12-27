@@ -5,9 +5,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import type { CourseTransport } from '@/features/course-reader/api/course-api'
 import { CourseOutline } from '@/features/course-reader/components/course-outline'
-import type { OutlineTarget } from '@/features/course-reader/components/course-outline'
 import { LessonReader } from '@/features/course-reader/components/lesson-reader'
 import { useCourse, useMdxCatalog } from '@/features/course-reader/hooks/use-course'
+import type { CourseTarget } from '@/features/course-reader/model/course'
 import type { QuizTransport } from '@/features/quiz/api/quiz-api'
 import { QuizPanel } from '@/features/quiz/components/quiz-panel'
 import { requestErrorMessage } from '@/shared/api/api-client'
@@ -26,7 +26,7 @@ export function CoursePlayground({
 }) {
   const client = useQueryClient()
   const course = useCourse(transport, courseId)
-  const [target, setTarget] = useState<OutlineTarget>()
+  const [target, setTarget] = useState<CourseTarget>()
   const content = useRef<HTMLDivElement>(null)
 
   const lessons = course.data?.modules.flatMap((module) => module.lessons) ?? []
@@ -67,7 +67,13 @@ export function CoursePlayground({
   return (
     <div className="gen-course">
       <div className="gen-course-outline">
-        <CourseOutline course={course.data} currentId={currentId} open={setTarget} />
+        <CourseOutline
+          course={course.data}
+          currentId={currentId}
+          renderItem={(destination, item) => (
+            <button type="button" onClick={() => setTarget(destination)} {...item} />
+          )}
+        />
       </div>
       <div ref={content} tabIndex={-1} className="gen-course-content">
         <div className="grid min-w-0 gap-8">
@@ -87,6 +93,7 @@ export function CoursePlayground({
                 key={lesson.id}
                 lesson={lesson}
                 catalog={catalog.data}
+                missingContent={<p role="status">Cette leçon est en cours de rédaction.</p>}
                 onFallback={reportFallback}
               />
               {quizId && (

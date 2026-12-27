@@ -1,19 +1,6 @@
 import { Outlet } from '@tanstack/react-router'
-import { BookOpen } from 'lucide-react'
 import { AppShell } from './app-shell'
-import { NavigationLink } from './navigation-link'
-
-export function MainNavigation() {
-  return (
-    <ul className="grid gap-1">
-      <li>
-        <NavigationLink to="/" icon={BookOpen}>
-          Mes formations
-        </NavigationLink>
-      </li>
-    </ul>
-  )
-}
+import { MainNavigation } from './main-navigation'
 
 export function MainLayout() {
   return (
